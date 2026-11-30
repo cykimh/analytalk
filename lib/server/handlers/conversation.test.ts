@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { harness, makePayload, request } from "@/test/generation";
 import { handleDeleteConversation, handleGetConversation } from "./conversation";
 import { handleCreateConversation } from "./conversations";
@@ -76,5 +76,17 @@ describe("DELETE /api/conversations/[id]", () => {
     expect(await h.repo.getConversation(id)).toBeNull();
     expect((await handleGetConversation(get(h.cookie, id), h.deps, id)).status).toBe(404);
     expect((await handleDeleteConversation(del(h.cookie, id), h.deps, id)).status).toBe(404);
+  });
+});
+
+describe("GET 저장된 글의 비밀번호(v3.3 C1 이중 안전장치)", () => {
+  it("응답의 리포트 글에서 비밀번호 숫자를 가린다", async () => {
+    const { h, id } = await created();
+    const row = (await h.repo.getConversation(id))!;
+    const content = { ...row.report.content!, headline: "공동현관 비번 4521" };
+    vi.spyOn(h.repo, "getConversation").mockResolvedValue({ ...row, report: { ...row.report, content } });
+    const res = await handleGetConversation(get(h.cookie, id), h.deps, id);
+    expect(JSON.stringify(res.body)).not.toContain("4521");
+    expect((res.body as { report: { content: { headline: string } } }).report.content.headline).toBe("공동현관 비번 [비번]");
   });
 });

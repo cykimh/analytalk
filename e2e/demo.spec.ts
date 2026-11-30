@@ -163,3 +163,14 @@ test("/demo: [이미지로 저장]은 리포트 바깥, 표지·사람마다 버
   }
   expect(external).toEqual([]);
 });
+
+test("/demo HTML(RSC 페이로드 포함)에 화면에 없는 리포트 필드가 실리지 않는다(reading_notes·declined_topics·checks)", async ({ request }) => {
+  const res = await request.get("/demo");
+  expect(res.status()).toBe(200);
+  const html = await res.text();
+  expect(html).not.toContain("새벽 라면 사진이 늘어난 초여름");
+  expect(html).not.toContain("reading_notes");
+  expect(html).not.toContain("declined_topics");
+  expect(html).not.toContain("checks");
+  expect(html).not.toContain("safety");
+});

@@ -1,4 +1,5 @@
 // GET·DELETE /api/conversations/[id] 본체. 같은 초대 코드로 만든 대화만 읽고 지운다(다르면 404).
+import { maskStoredReport } from "@/lib/llm/maskStored";
 import "server-only";
 import type { AppRepo, ConversationRow } from "@/lib/server/repo";
 import { fail, type HandlerDeps, type HandlerResult } from "@/lib/server/route";
@@ -31,7 +32,7 @@ export async function handleGetConversation(req: Request, deps: HandlerDeps, id:
       expiresAt: row.expiresAt,
       // 링크가 살아 있는지만 알린다. 토큰 해시는 내보내지 않는다
       shared: row.shareTokenHash !== null,
-      report: { status: row.report.status, content: row.report.content, errorCode: row.report.errorCode },
+      report: { status: row.report.status, content: maskStoredReport(row.report.content), errorCode: row.report.errorCode },
     },
     headers: NO_STORE,
   };

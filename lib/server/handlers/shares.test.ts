@@ -193,3 +193,16 @@ describe("next.config /s/* 헤더", () => {
     expect(map["Referrer-Policy"]).toBe("no-referrer");
   });
 });
+
+describe("저장된 글의 비밀번호(v3.3 C1 이중 안전장치)", () => {
+  it("공유 화면 데이터에서 비밀번호 숫자는 서버 밖으로 나가지 않는다", async () => {
+    const { h, id, token } = await shared();
+    const row = (await h.repo.getConversation(id))!;
+    const content = { ...row.report.content!, headline: "현관 비번 4521 알려줌", dek: "그대로" };
+    vi.spyOn(h.repo, "getByShareHash").mockResolvedValue({ ...row, report: { ...row.report, content } });
+    const view = await loadSharedView(h.repo, token);
+    expect(view!.report!.headline).toBe("현관 비번 [비번] 알려줌");
+    expect(view!.report!.dek).toBe("그대로");
+    expect(JSON.stringify(view)).not.toContain("4521");
+  });
+});

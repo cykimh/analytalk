@@ -1,5 +1,6 @@
-// POST·DELETE /api/shares 본체와 공유 화면(/s/[token])이 읽는 loadSharedView.
 // 토큰은 16바이트 난수(base64url)이고 DB에는 sha256만 둔다. 원문 토큰은 URL을 만든 응답에만 한 번 나간다.
+// POST·DELETE /api/shares 본체와 공유 화면(/s/[token])이 읽는 loadSharedView.
+import { maskStoredReport } from "@/lib/llm/maskStored";
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -77,5 +78,5 @@ export async function loadSharedView(repo: AppRepo, token: string): Promise<Shar
   if (!TOKEN_SHAPE.test(token)) return null;
   const row = await repo.getByShareHash(sha256(token));
   if (!row) return null;
-  return { concept: row.concept, tone: row.tone, displayNames: row.displayNames, stats: row.stats, report: row.report.content };
+  return { concept: row.concept, tone: row.tone, displayNames: row.displayNames, stats: row.stats, report: maskStoredReport(row.report.content) };
 }

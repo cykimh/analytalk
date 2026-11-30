@@ -4,14 +4,12 @@
 // 휴대폰은 공유 시트(파일 공유가 되면), 아니면 내려받기. 만드는 중에는 그 버튼만 쉬고 알림 줄(role=status)에 안내한다
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { StoredReport } from "@/lib/llm/schema";
 import { deliver, fileNameFor, renderCover, renderPerson } from "./captureImage";
-import { personSections } from "./model";
 
 type Busy = "cover" | number | null;
 
-export function ImageSave({ content, byPerson }: { content: StoredReport; byPerson: Record<string, number> }) {
-  const people = personSections(content.sections, byPerson);
+/** 리포트 전체가 아니라 서버가 계산한 사람 목록만 받는다(클라이언트 컴포넌트 prop은 공개 HTML에 직렬화된다) */
+export function ImageSave({ people }: { people: { name: string; index: number }[] }) {
   const [busy, setBusy] = useState<Busy>(null);
   const [message, setMessage] = useState("");
   const running = useRef(false);
