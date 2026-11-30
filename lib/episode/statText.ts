@@ -2,6 +2,7 @@
 // 값은 validateReport와 같은 resolveStat으로 풀어서, 저장 전 검증이 남긴 문단은 화면에서도 같은 값으로 보인다.
 // 화면은 조각을 React 텍스트 노드로만 그린다(components/episode/StatText). <title>·OG처럼 문자열이 필요하면 renderStatPlain.
 import { formatCount, formatDuration, formatPercent } from "@/components/stats/format";
+import { maskPasswords } from "@/lib/payload/mask";
 import type { ChatStats } from "@/lib/stats/compute";
 import { resolveStat, type StatUnit } from "@/lib/stats/paths";
 
@@ -34,7 +35,9 @@ const REPEATED_UNIT: Record<StatUnit, RegExp | null> = {
  * 글 조각과 채운 통계 조각. 풀리지 않는 자리표시자(모르는 경로·값 없음·stat이 아닌 것)는 빼고,
  * 그 양옆 글자는 한 조각으로 잇는다. 빈 글자 조각은 넣지 않는다
  */
-export function renderStatText(text: string, stats: ChatStats): (string | StatToken)[] {
+export function renderStatText(raw: string, stats: ChatStats): (string | StatToken)[] {
+  // v3.3: 예전에 저장된 리포트에 든 비밀번호도 그릴 때 가린다
+  const text = maskPasswords(raw);
   const out: (string | StatToken)[] = [];
   const pushText = (s: string) => {
     if (s === "") return;

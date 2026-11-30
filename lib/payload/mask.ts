@@ -1,7 +1,7 @@
-// 개인정보 가리기: 이메일·주민번호·전화번호·계좌를 [가림:…] 표시로, 링크를 [링크:사이트]로 바꾼다(경로·쿼리는 버린다). DOM 없이 브라우저·node 공용.
+// 개인정보 가리기: 이메일·주민번호·전화번호·계좌·비밀번호(v3.3)를 [가림:…] 표시로, 링크를 [링크:사이트]로 바꾼다(경로·쿼리는 버린다). DOM 없이 브라우저·node 공용.
 // 결과를 다시 넣어도 바뀌지 않는다(validatePayload가 이것으로 가리기 누락을 검사한다).
 
-export type MaskKind = "phone" | "email" | "account" | "rrn" | "url";
+export type MaskKind = "phone" | "email" | "account" | "rrn" | "url" | "password";
 export type MaskCounts = Record<MaskKind, number>;
 
 const digitCount = (s: string) => s.replace(/\D/g, "").length;
@@ -74,6 +74,19 @@ export function linkMark(hit: string): string {
 const maskRest = (text: string) => maskWith(text, RULES.filter((r) => r.kind !== "url")).text;
 
 /**
+ * 비밀번호(v3.3). 키워드 바로 뒤(이음말 12자 안)에 나오는 숫자·*·# 3자 이상 덩어리만 [비번]으로 바꾼다(키워드와 이음말은 둔다).
+ * 이음말은 빈칸·구분 기호·조사·"번호"·"입니다"류와 다른 키워드("공동현관 비번 1234")뿐이라 "비번 바꿨어 2024년"처럼 말이 끼면 가리지 않는다.
+ * 덩어리 뒤에 숫자·원·년·월·일·시·분·개·명·%가 이어지면("비번 12000원") 값이 아니라 보고, 앞 메시지의 키워드에 이어진 숫자만 있는 메시지는 다루지 않는다(과탐 위험)
+ */
+const PW_KEYWORD = String.raw`비밀번호|비번|패스워드|패쓰워드|password|passwd|pwd|(?<![a-z])pw|도어락|공동현관|현관|출입\s?번호|출입문|문\s?번호|문비번`;
+const PW_GAP = String.raw`(?:[\s:：=\-–>~.,"'()\[\]]|[은는이가]|번호|번|입니다|이에요|예요|이야|이다|임|${PW_KEYWORD})`;
+const PASSWORD_RULE = {
+  kind: "password" as const,
+  re: new RegExp(String.raw`(?<=(?:${PW_KEYWORD})${PW_GAP}{0,12})[\d*#]{3,}(?![\d원년월일시분개명%])`, "gi"),
+  mark: "[비번]",
+};
+
+/**
  * 앞의 규칙이 먼저 가린다: 링크 속 이메일·숫자, 주민번호 속 전화번호 모양을 먼저 처리하려는 순서다.
  * head가 있으면 찾은 것의 앞 head(hit)글자만 가리고(0이면 그대로 둔다), 남은 뒷부분부터 다시 찾는다
  */
@@ -101,6 +114,7 @@ const RULES: { kind: MaskKind; re: RegExp; mark: string | ((hit: string) => stri
     re: /(?<!\d)(?:\+82[- ]?|0)(?:1[016789]|2|[3-6][1-5]|70)[- .)]?\d{3,4}[- .]?\d{4}(?!\d)/g,
     mark: "[가림:전화]",
   },
+  PASSWORD_RULE,
   // 하이픈·빈칸으로 나뉜 숫자 묶음이나 이어진 숫자 중 숫자가 10~16자리인 것(정산 메시지의 "110 123 456789", 카드 번호).
   // 마지막 묶음은 한 자리여도 된다(새마을금고 "9002-1234-5678-9", 3-4-4-2-1). 전화번호는 앞 규칙이 먼저 가린다.
   // 빈칸으로 나뉜 것은 세 자리 이상인 묶음이 하나는 있어야 한다. 연도로 시작하는 날짜·시각(DATE_TIME)은 둔다.
@@ -121,13 +135,19 @@ const SKIP_EXACT = new RegExp(`^${LINK_MARK.source}$`);
 /** 가릴 개인정보가 남아 있다(모델 출력 재검사용. 이미 바꾼 [가림:…]·[링크:사이트] 표시는 다시 걸리지 않는다) */
 export const hasPII = (text: string) => maskPII(text).text !== text;
 
+/**
+ * 비밀번호만 가린 글(v3.3). 이미 저장된 리포트를 화면에 그릴 때 쓴다: 다른 규칙은 통계 값·시각을 건드릴 수 있어 쓰지 않는다.
+ * 서버·클라이언트 공용 순수 함수
+ */
+export const maskPasswords = (text: string): string => maskWith(text, SKIP.filter((r) => r.kind === "password")).text;
+
 /** 개인정보를 가린 본문과 종류별 개수. 더 가릴 것이 없을 때까지 되풀이한다 */
 export function maskPII(text: string): { text: string; counts: MaskCounts } {
   return maskWith(text, SKIP);
 }
 
 function maskWith(text: string, rules: typeof SKIP): { text: string; counts: MaskCounts } {
-  const counts: MaskCounts = { phone: 0, email: 0, account: 0, rrn: 0, url: 0 };
+  const counts: MaskCounts = { phone: 0, email: 0, account: 0, rrn: 0, url: 0, password: 0 };
   let out = text;
   // 가릴 때마다 숫자·@·링크 머리가 줄어들어 반드시 끝난다
   for (let changed = true; changed; ) {

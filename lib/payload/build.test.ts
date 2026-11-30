@@ -138,19 +138,19 @@ describe("buildPayload", () => {
       "m5|00:03|A|내 번호 [가림:전화]",
     ]);
     expect(p.anchors).toBe("");
-    expect(p.maskCounts).toEqual({ phone: 1, email: 0, account: 0, rrn: 0, url: 0 });
+    expect(p.maskCounts).toEqual({ phone: 1, email: 0, account: 0, rrn: 0, url: 0, password: 0 });
     expect(p).toMatchObject({ v: 2, tone: "warm", concept: "couple", kind: "pair", members: ["P1", "P2"], msgTotal: 5, msgSent: 5 });
     expect("me" in p).toBe(false);
   });
 
-  it("maskCounts 키는 phone·email·account·rrn·url뿐이고, 링크는 사이트 이름만 남는다", () => {
+  it("maskCounts 키는 phone·email·account·rrn·url·password뿐이고, 링크는 사이트 이름만 남는다", () => {
     const p = build(
       chat([
         ["P1", kst(2026, 10, 1, 9), "이거 봐 https://www.youtube.com/watch?v=abc"],
         ["P2", kst(2026, 10, 1, 9, 1), "ㅇㅋ"],
       ]),
     );
-    expect(Object.keys(p.maskCounts).sort()).toEqual(["account", "email", "phone", "rrn", "url"]);
+    expect(Object.keys(p.maskCounts).sort()).toEqual(["account", "email", "password", "phone", "rrn", "url"]);
     expect(p.maskCounts.url).toBe(1);
     expect(lines(p.transcript)[1]).toBe("m0|09:00|A|이거 봐 [링크:youtube.com]");
     expect(p.transcript).not.toContain("watch");

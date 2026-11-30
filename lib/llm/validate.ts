@@ -34,7 +34,7 @@ import "server-only";
 import { MAX_QUOTES_PER_REPORT, PARTIAL_DROP_RATIO } from "@/lib/config";
 import { isBannedFor } from "@/lib/payload/banned";
 import { memberCodes, type payloadIndex } from "@/lib/payload/build";
-import { hasPII } from "@/lib/payload/mask";
+import { hasPII, maskPasswords } from "@/lib/payload/mask";
 import type { ChatStats } from "@/lib/stats/compute";
 import { resolveStat } from "@/lib/stats/paths";
 import { type Tone, TONES } from "./concepts";
@@ -287,8 +287,9 @@ const toNewlines = (text: string) => text.replaceAll(LINE_BREAK_MARK, "\n");
 function codesToNames(members: string[]): (text: string) => string {
   const codes = memberCodes(members);
   const nameOf = new Map(codes.map((code, i) => [code, members[i]]));
+  // v3.3: 모델이 쓴 글에 비밀번호가 있으면 저장 전에 가린다(대화 본문은 이미 같은 규칙으로 가려 따옴표 대조는 그대로 맞는다)
   return (text) =>
-    text.replace(PLACEHOLDER, (whole, inner: string) =>
+    maskPasswords(text).replace(PLACEHOLDER, (whole, inner: string) =>
       inner.startsWith(STAT)
         ? `{{${STAT}${inner
             .slice(STAT.length)

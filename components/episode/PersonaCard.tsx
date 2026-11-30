@@ -3,6 +3,7 @@
 // 모델이 쓴 글은 StatText(React 텍스트 노드)로 그린다. 버튼은 없다(#report-capture 안)
 import { ChatRoom } from "@/components/scrap/ChatBubble";
 import { Sticker } from "@/components/scrap/Sticker";
+import { maskPasswords } from "@/lib/payload/mask";
 import type { StoredPersona } from "@/lib/llm/schema";
 import type { ChatStats } from "@/lib/stats/compute";
 import { Evidence } from "./Evidence";
@@ -47,7 +48,7 @@ export function PersonaCard({ name, persona, stats }: { name: string; persona: S
             <ul role="list" aria-label="관심사" className="flex min-w-0 flex-wrap gap-1.5">
               {persona.interests.map((t) => (
                 <li key={t} className="min-w-0">
-                  <Sticker>{t}</Sticker>
+                  <Sticker>{maskPasswords(t)}</Sticker>
                 </li>
               ))}
             </ul>
@@ -56,7 +57,7 @@ export function PersonaCard({ name, persona, stats }: { name: string; persona: S
             <ul role="list" aria-label="가치관 해시태그" className="flex min-w-0 flex-wrap gap-1.5">
               {persona.values.map((t) => (
                 <li key={t} className="min-w-0">
-                  <Sticker>#{t}</Sticker>
+                  <Sticker>#{maskPasswords(t)}</Sticker>
                 </li>
               ))}
             </ul>

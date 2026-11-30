@@ -54,7 +54,7 @@ export interface Payload {
    * 가장 최근 줄이 예산보다 길면 가장 최근 메시지 하나만, 그래도 길면 그 본문을 자른(끝에 …) 한 줄이다
    */
   transcript: string;
-  /** anchors·transcript에서 가린 개수. 키: phone·email·account·rrn·url */
+  /** anchors·transcript에서 가린 개수. 키: phone·email·account·rrn·url·password */
   maskCounts: Record<string, number>;
 }
 
@@ -207,7 +207,7 @@ export function payloadTokens(
 }
 
 const LINE_BREAK = /\r\n|[\r\n\p{Zl}\p{Zp}]/gu;
-const MASK_KINDS: MaskKind[] = ["phone", "email", "account", "rrn", "url"];
+const MASK_KINDS: MaskKind[] = ["phone", "email", "account", "rrn", "url", "password"];
 
 const KST_OFFSET_MS = 9 * 3_600_000;
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -304,7 +304,7 @@ function compactUnits(chat: ChatLine[], pieces: Piece[], stamp: Stamp[], style: 
   const unitOf = (i: number): Unit => {
     const part = partOf(i);
     const m = pieces[i].masked;
-    const masked: MaskCounts = m ? { ...m } : { phone: 0, email: 0, account: 0, rrn: 0, url: 0 };
+    const masked: MaskCounts = m ? { ...m } : { phone: 0, email: 0, account: 0, rrn: 0, url: 0, password: 0 };
     return { from: i, to: i + 1, parts: [part], chars: part.text.length, masked };
   };
   if (style === "plain") return chat.map((_, i) => unitOf(i));
@@ -499,7 +499,7 @@ function assemble(chat: ChatLine[], stats: ChatStats, input: BuildInput): Payloa
   const fitsAlone = (r: Rendered) => lineChars(r) + HEADER_CHARS <= budget;
   if (!fitsAlone(rendered[lastIdx])) {
     const newestAt = chat.length - 1;
-    const masked = pieces[newestAt].masked ?? { phone: 0, email: 0, account: 0, rrn: 0, url: 0 };
+    const masked = pieces[newestAt].masked ?? { phone: 0, email: 0, account: 0, rrn: 0, url: 0, password: 0 };
     const only: Part = { kind: pieces[newestAt].kind, body: pieces[newestAt].body, n: 1, key: "", text: pieces[newestAt].body };
     const alone = renderUnit({ from: newestAt, to: chat.length, parts: [only], chars: only.text.length, masked }, chat, stamp, codes);
     if (fitsAlone(alone)) rendered[lastIdx] = alone;
@@ -527,7 +527,7 @@ function assemble(chat: ChatLine[], stats: ChatStats, input: BuildInput): Payloa
   );
   const sent = ranges.flatMap(([a, b]) => rendered.slice(a, b));
 
-  const maskCounts: Record<string, number> = { phone: 0, email: 0, account: 0, rrn: 0, url: 0 };
+  const maskCounts: Record<string, number> = { phone: 0, email: 0, account: 0, rrn: 0, url: 0, password: 0 };
   for (const r of sent) for (const k of MASK_KINDS) maskCounts[k] += r.masked[k];
 
   // 메시지가 10만 개를 넘을 수 있어 Math.min(...배열) 대신 한 번 훑는다

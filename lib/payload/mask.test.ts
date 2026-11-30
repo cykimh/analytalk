@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { hasPII, linkMark, maskPII } from "./mask";
+import { hasPII, linkMark, maskPasswords, maskPII } from "./mask";
 
-const ZERO = { phone: 0, email: 0, account: 0, rrn: 0, url: 0 };
+const ZERO = { phone: 0, email: 0, account: 0, rrn: 0, url: 0, password: 0 };
 
 describe("maskPII", () => {
   it("전화번호와 이메일을 하나씩 가리고 센다", () => {
@@ -215,5 +215,53 @@ describe("링크는 사이트 이름만 남긴다 (G3)", () => {
   it("hasPII: 표시는 통과, 날 링크는 걸린다", () => {
     expect(hasPII("[링크:naver.me] 봐")).toBe(false);
     expect(hasPII("youtube.com 봐")).toBe(true);
+  });
+});
+
+describe("비밀번호 가리기(v3.3)", () => {
+  it.each([
+    ["범스바 비번 120958*", "범스바 비번 [비번]"],
+    ["도어락 4521#", "도어락 [비번]"],
+    ["비밀번호는 1234입니다", "비밀번호는 [비번]입니다"],
+    ["공동현관 비번 1234", "공동현관 비번 [비번]"],
+    ["출입번호: 7788", "출입번호: [비번]"],
+    ["wifi password: 12345678", "wifi password: [비번]"],
+    ["PW=0000", "PW=[비번]"],
+    ["pw 9876", "pw [비번]"],
+    ["현관 번호 2580*", "현관 번호 [비번]"],
+    ["비번이 ****야", "비번이 [비번]야"],
+  ])("%s → %s", (input, out) => {
+    const r = maskPII(input);
+    expect(r.text).toBe(out);
+    expect(r.counts.password).toBe(1);
+    expect(maskPII(r.text).text).toBe(r.text);
+    expect(maskPasswords(input)).toBe(out);
+  });
+
+  it.each([
+    "비번 바꿨어",
+    "비번 바꿨어 2024년에",
+    "2024년 12월에 만나",
+    "비번 12000원이야",
+    "도어락 사고 싶다 오후 3:30에",
+    "점심 12000원",
+    "pwa 1234",
+    "비번 12",
+  ])("오탐 아님: %s", (input) => {
+    expect(maskPII(input).text).toBe(input);
+    expect(maskPasswords(input)).toBe(input);
+  });
+
+  it("비밀번호만 있는 다음 메시지는 다루지 않는다(과탐 위험)", () => {
+    expect(maskPII("비번 알려줘").text).toBe("비번 알려줘");
+    expect(maskPII("1209").text).toBe("1209");
+  });
+
+  it("전화번호는 비번이 아니라 전화로 가린다", () => {
+    expect(maskPII("도어락 번호 010-1234-5678").text).toBe("도어락 번호 [가림:전화]");
+  });
+
+  it("maskPasswords는 다른 개인정보를 건드리지 않는다", () => {
+    expect(maskPasswords("계좌 110-123-456789 비번 1234")).toBe("계좌 110-123-456789 비번 [비번]");
   });
 });
