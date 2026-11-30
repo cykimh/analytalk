@@ -30,7 +30,7 @@ export function SharedReport({ view, notice }: { view: SharedReportData; notice?
   const stickers = <CoverStickers tone={view.tone} names={view.displayNames} dailyCounts={view.stats.dailyCounts} />;
   const snapshot = <KpiPolaroids stats={view.stats} />;
   return (
-    <PageFrame>
+    <PageFrame width="report">
       {notice}
       <ReportCapture>
         {view.report ? (
@@ -59,7 +59,7 @@ export function SharedReport({ view, notice }: { view: SharedReportData; notice?
         )}
       </ReportCapture>
 
-      <Link href="/" className={buttonVariants({ size: "lg" })}>
+      <Link href="/" className={buttonVariants({ size: "lg", className: "md:min-w-64 md:justify-self-center" })}>
         나도 해보기
       </Link>
     </PageFrame>

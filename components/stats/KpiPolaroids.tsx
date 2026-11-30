@@ -10,7 +10,8 @@ export function KpiPolaroids({ stats, className }: { stats: Pick<ChatStats, "tot
   const period = periodOf(stats.dailyCounts);
   return (
     <div className={cn("grid gap-2", className)}>
-      <PolaroidStrip>
+      {/* 넓은 화면에서 사진이 너무 커지지 않게 */}
+      <PolaroidStrip className="md:mx-auto md:w-full md:max-w-[36rem]">
         <Polaroid index={0} tone="butter" caption="주고받은 메시지" value={formatCount(stats.total)} unit="개" />
         <Polaroid index={1} tone="mint" caption="함께한 날" value={period ? formatCount(period.days) : "-"} unit={period ? "일" : undefined} />
         <Polaroid

@@ -11,7 +11,7 @@ const LINKS = [
 
 export function PreviewNav({ current }: { current: string }) {
   return (
-    <nav aria-label="미리보기" className="mx-auto flex max-w-[430px] flex-wrap gap-x-3 gap-y-1 px-4 pt-4 text-sm">
+    <nav aria-label="미리보기" className="mx-auto flex max-w-[430px] md:max-w-[680px] lg:max-w-[1120px] flex-wrap gap-x-3 gap-y-1 px-4 pt-4 text-sm">
       <span className="text-ink-soft">dev 미리보기</span>
       {LINKS.map((l) => (
         <Link

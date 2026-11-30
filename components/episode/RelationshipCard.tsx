@@ -14,7 +14,7 @@ export function RelationshipCard({ relationship: r, stats, pair, color }: { rela
     ["부딪히는 법과 푸는 법", r.conflict],
   ].filter((x): x is [string, string] => x[1] !== "");
   return (
-    <Paper as="section" aria-labelledby="report-relationship" className="grid grid-cols-1 gap-4 px-5 pt-7 pb-6">
+    <Paper as="section" aria-labelledby="report-relationship" className="grid grid-cols-1 gap-4 px-5 pt-7 pb-6 md:px-8 md:pt-8 md:pb-7">
       <h2 id="report-relationship" className="flex min-w-0 items-start gap-2 text-[1.25rem] leading-tight font-bold wrap-anywhere tracking-tight">
         <Sticker aria-hidden className="mt-0.5 shrink-0 px-1.5 font-sans text-lg leading-none">
           🤝

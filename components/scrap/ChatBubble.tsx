@@ -26,7 +26,7 @@ export function ChatBubble({
   return (
     <figure className={cn("grid min-w-0 grid-cols-1 justify-items-start gap-1", className)}>
       <figcaption className="max-w-full pl-1 text-[0.8125rem] leading-5 text-ink wrap-anywhere">{sender}</figcaption>
-      <div className="flex min-w-0 max-w-full items-end gap-1.5 pl-1.5">
+      <div className="flex min-w-0 max-w-full items-end gap-1.5 pl-1.5 md:max-w-[36rem]">
         <blockquote className="bubble min-w-0 px-3 py-2 text-base leading-6 wrap-anywhere whitespace-pre-wrap">{children}</blockquote>
         {time.length > 0 && (
           <time dateTime={dateTime} className="shrink-0 pb-0.5 text-xs leading-4 whitespace-nowrap text-ink-soft tabular-nums">

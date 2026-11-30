@@ -188,7 +188,7 @@ export function ConversationHomeView({
   reload: () => Promise<void>;
 }) {
   return (
-    <PageFrame>
+    <PageFrame width="page">
       <ReportCapture>
         <Paper as="header" tilt="left" tape={tapeAt(0)} className="grid gap-3 px-5 pt-7 pb-5">
           <p className="text-[0.8125rem] text-ink-soft">{AI_NOTICE}</p>

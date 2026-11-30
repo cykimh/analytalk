@@ -18,7 +18,7 @@ export function ReportReaderView({ id, conversation: c }: { id: string; conversa
   const { status, content } = c.report;
 
   return (
-    <PageFrame>
+    <PageFrame width="report">
       <nav>
         <Link href={`/c/${id}`} className="inline-flex min-h-11 items-center text-base text-ink-soft underline-offset-4 hover:underline">
           ← 대화 홈

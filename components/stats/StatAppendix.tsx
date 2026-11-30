@@ -7,6 +7,10 @@ import type { ChatStats } from "@/lib/stats/compute";
 import { habitTable, unansweredRows, wordRows } from "@/lib/stats/details";
 import { ChartCard } from "./charts";
 
+/** 부록에 그릴 카드가 하나라도 있는지(ReportView가 PC 두 칸의 줄 수를 셀 때 쓴다) */
+export const hasStatAppendix = (stats: ChatStats) =>
+  unansweredRows(stats).length + habitTable(stats).rows.length + wordRows(stats).length > 0;
+
 export function StatAppendix({ stats }: { stats: ChatStats }) {
   const unanswered = unansweredRows(stats);
   const habits = habitTable(stats);

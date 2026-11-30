@@ -81,3 +81,52 @@ test.describe("375px", () => {
     await expectNoHorizontalScroll(page);
   });
 });
+
+// v3.2: PC에서는 1120px 틀에 두 칸(왼쪽 본문, 오른쪽 하이라이트·칭호). 태블릿은 680px 한 줄
+test.describe("PC 1280px", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("/demo가 넓은 두 칸으로 보이고, 옆 칸은 표지 아래에서 시작해 스크롤해도 화면 안에 남는다", async ({ page }) => {
+    await page.goto("/demo");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+    const capture = await box("#report-capture");
+    expect(capture.width).toBeGreaterThan(1000);
+    const cover = await box("#report-capture header");
+    const intro = await box('[aria-labelledby="report-stage-intro"]');
+    const side = await box("#report-highlights");
+    // 표지는 두 칸을 가로지르고, 옆 칸은 본문 오른쪽·표지 아래
+    expect(cover.width).toBeGreaterThan(1000);
+    expect(side.x).toBeGreaterThan(intro.x + intro.width);
+    expect(side.y).toBeGreaterThan(cover.y + cover.height);
+    // 본문 중간까지 내려도 칭호 카드(옆 칸 바닥)가 화면 안에 보인다(sticky bottom)
+    await page.locator('[aria-labelledby="report-stage-people"]').scrollIntoViewIfNeeded();
+    await page.mouse.wheel(0, 600);
+    await expect(page.locator("#report-titles")).toBeInViewport();
+  });
+
+  test("처음 화면이 두 칸(소개 · 카드)이다", async ({ page }) => {
+    await page.goto("/");
+    const title = (await page.getByRole("heading", { level: 1, name: "analytalk" }).boundingBox())!;
+    const demo = (await page.getByRole("link", { name: "데모 리포트 보기" }).boundingBox())!;
+    expect(demo.x).toBeGreaterThan(title.x + title.width);
+    await expectNoHorizontalScroll(page);
+  });
+});
+
+test.describe("768px", () => {
+  test.use({ viewport: { width: 768, height: 1024 } });
+
+  test("/demo가 한 줄로 넓어지고 가로 스크롤이 없다", async ({ page }) => {
+    await page.goto("/demo");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    const capture = (await page.locator("#report-capture").boundingBox())!;
+    expect(capture.width).toBeGreaterThan(600);
+    const intro = (await page.locator('[aria-labelledby="report-stage-intro"]').boundingBox())!;
+    const side = (await page.locator("#report-highlights").boundingBox())!;
+    // 한 줄: 하이라이트가 본문 위(폴라로이드 다음)
+    expect(side.y).toBeLessThan(intro.y);
+  });
+});

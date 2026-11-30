@@ -38,11 +38,15 @@ export function Polaroid({
         {caption}
       </dt>
       <dd className={cn("polaroid-photo @container order-1 grid aspect-square min-w-0 content-center justify-items-center gap-1 px-1", PHOTO[tone])}>
-        {/* 사진 칸 너비(cqi)에 맞춰 숫자 크기를 정한다. 긴 숫자(15,234)는 한 단계 작게 */}
+        {/* 사진 칸 너비(cqi)에 맞춰 숫자 크기를 정한다. 긴 숫자(15,234)는 한 단계, 더 긴 숫자(121,465)는 두 단계 작게 */}
         <span
           className={cn(
             "max-w-full truncate leading-none font-bold tabular-nums",
-            value.length <= 4 ? "text-[clamp(1.375rem,30cqi,2.25rem)]" : "text-[clamp(1.125rem,21cqi,1.75rem)]",
+            value.length <= 4
+              ? "text-[clamp(1.375rem,30cqi,2.25rem)]"
+              : value.length <= 6
+                ? "text-[clamp(1.125rem,21cqi,1.75rem)]"
+                : "text-[clamp(1rem,17cqi,1.75rem)]",
           )}
         >
           {value}
