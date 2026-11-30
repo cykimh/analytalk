@@ -50,6 +50,8 @@ type Built = {
   safetyDropped: number;
   /** 분석 기간(최근 MAX_ANALYSIS_MONTHS개월) 앞이라 빼는 메시지 수. 0이면 전체를 읽는다 */
   cut: number;
+  /** 최근 5년에 두 사람이 안 남아 어쩔 수 없이 전체 기간으로 만들었다(확인 화면이 한 줄로 알린다) */
+  wholeFallback: boolean;
 };
 
 const NOT_KAKAO = "카카오톡 대화 내보내기 파일이 아닌 것 같아요. 내보낸 .txt·.csv·.zip 파일을 그대로 올려 주세요.";
@@ -145,15 +147,17 @@ export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget
       // 413 재빌드(retryBuildInput)도 같은 input이라 같은 기간이다. 그 기간에 두 사람이 안 남는 드문 방만 전체로 만든다
       let sinceMonths: SinceMonths = MAX_ANALYSIS_MONTHS;
       let cut = cutBefore(r.messages, MAX_ANALYSIS_MONTHS);
+      let wholeFallback = false;
       let payload = await buildInWorker({ ...input, sinceMonths });
       if (payload.members.length < 2 && cut > 0) {
         sinceMonths = null;
         cut = 0;
+        wholeFallback = true;
         payload = await buildInWorker({ ...input, sinceMonths });
       }
       // 위험 신호 메시지를 빼고 나니 한 사람만 남았으면 리포트를 만들 수 없다
       if (payload.members.length < 2) throw new Error(NAME_PROBLEM_TEXT.too_few);
-      setBuilt({ payload, input: { ...input, sinceMonths }, safetyDropped: r.safetyDropped, cut });
+      setBuilt({ payload, input: { ...input, sinceMonths }, safetyDropped: r.safetyDropped, cut, wholeFallback });
       setStep("review");
     });
 
@@ -229,6 +233,7 @@ export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget
         onBack={back("kind")}
         onCreate={create}
         cut={built.cut}
+        wholeFallback={built.wholeFallback}
       />
     );
   }

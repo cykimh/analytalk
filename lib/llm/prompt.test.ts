@@ -204,8 +204,11 @@ describe("buildRequest", () => {
     const eight = eightPayload();
     const calls = buildRequests(eight);
     expect(calls.map((c) => c.part)).toEqual(["intro", "people", "people_2", "people_3", "outro"]);
-    expect(calls.map((c) => c.stages)).toEqual([["intro"], ["people", "others"], ["people", "others"], ["people", "others"], ["outro"]]);
     const order = peopleOrder(eight);
+    // 리뷰 M5: others 구성은 그 밖의 멤버를 맡은(others가 비지 않은) 마지막 호출만 쓴다
+    const lastStages = order.others.length > 0 ? ["people", "others"] : ["people"];
+    expect(calls.map((c) => c.stages)).toEqual([["intro"], ["people"], ["people"], lastStages, ["outro"]]);
+    expect(calls.map((c) => c.others)).toEqual([[], [], [], order.others.map((i) => eight.members[i]), []]);
     const names = (who: number[]) => who.map((i) => eight.members[i]);
     expect(calls.slice(1, 4).map((c) => c.people)).toEqual([names(order.persons.slice(0, 3)), names(order.persons.slice(3, 6)), names(order.persons.slice(6))]);
     // 호출마다 자기 사람을 범례 기호로 받는다(지시에 실명을 싣지 않는다)

@@ -113,13 +113,15 @@ export const DROP_REASONS = [
 ] as const;
 export type DropReason = (typeof DROP_REASONS)[number];
 /**
- * 저장하는 검증 기록. 숫자·열거값뿐이다(대화 원문·이름 없음).
+ * 저장하는 검증 기록. 숫자·열거값이 대부분이지만 repeats는 모델이 쓴 글의 짧은 구(문자열)를 담는다(대화 원문·이름은 아니다).
+ * 그래서 checks는 리포트 내용처럼 다룬다: 로그(console.*)·usage_events·claims·OG 같은 곳으로 옮기지 않고(lib/llm/checksLeak.test가 지킨다),
+ * 공유·대화 응답으로 나가는 것은 저장된 리포트 그대로뿐이다(공유 화면은 checks를 HTML에 싣지 않는다: e2e/demo.spec).
  * - relinked: m번호가 틀려 quote가 든 다른 메시지로 다시 이은 근거 수
  * - requoted(v2.5): 정규화·글자 겹침으로 맞춰 quote를 그 메시지의 원문 글자로 바꾼 근거 수
  * - unquoted(v2.5): 원문과 안 맞아 따옴표 문자만 뗀 글 안 인용 수
  * - calls(v2.5): 나눠 쓴 호출마다 결과(ok, 자기 몫 섹션이 없으면 empty, 아니면 오류 코드: max_tokens·timeout·refused·retryable·fatal·limit·invalid_output·not_started)
  * - off_stage(v2.5): 다른 호출 몫의 구성이거나 앞 호출과 같은 사람이라 뺀 섹션 수(삭제율에 넣지 않는다)
- * - repeats(v3.3, 측정용·화면 없음): 리포트 문단(모델 글)에서 가장 많이 되풀이된 짧은 구(어절 1~3개, 공백 빼고 2~6자) 상위 3개와 횟수.
+ * - repeats(v3.3, 측정용·화면 없음, 모델 글의 구라 문자열이 든다): 리포트 문단(모델 글)에서 가장 많이 되풀이된 짧은 구(어절 1~3개, 공백 빼고 2~6자) 상위 3개와 횟수.
  *   따옴표 속 원문 인용·자리표시자·멤버 이름과 호칭이 든 구는 세지 않는다(2번 이상인 것만). 지우지 않고 세기만 한다
  */
 export type ValidationChecks = {

@@ -422,7 +422,7 @@ const ORDINAL_BEONJJAE = new RegExp(`^(${alt(ORDINAL_COUNT)})\\s?번째`);
 /** 첫째·둘째 …: 뒤에 문장부호나 '로' (첫째 날·첫째는 맏이 같은 말은 서수로 보지 않는다) */
 const ORDINAL_JJAE_RE = new RegExp(`^(${alt(ORDINAL_JJAE)})(?:로)?[,.:·)]|^(${alt(ORDINAL_JJAE)})로\\s`);
 /** '잔소리 하나.'·'하나:'·'잔소리 1.'·'1)': 앞에 두 글자 이상 말 하나까지('이 둘,'·'그 셋은'은 서수가 아니다), 서수 바로 뒤에 문장부호 */
-const ORDINAL_COUNTED = new RegExp(`^(?:[^\\s.!?]{2,8}\\s)?(${alt(ORDINAL_NATIVE)}|\\d{1,2})[.:·,)!]`);
+const ORDINAL_COUNTED = new RegExp(`^(?:[^\\s.!?,]{2,8}\\s)?(${alt(ORDINAL_NATIVE)}|\\d{1,2})(?:[.:·)!]|,(?!\\d))`);
 
 /** 문단 첫머리의 서수(1부터). 없으면 null. 앞의 따옴표·괄호·이모지 같은 기호는 건너뛴다 */
 export function ordinalOf(text: string): number | null {
@@ -439,7 +439,8 @@ export function ordinalOf(text: string): number | null {
 }
 
 /**
- * 서수로 시작하는 문단이 둘 이상이면 그 문단들만 서수 순서로 안정 정렬한다(같은 서수는 원래 순서). 서수 없는 문단은 제자리.
+ * 서수로 시작하는 문단이 둘 이상이고 서수가 1부터 겹침 없이 이어질 때(1,2,3 …)만 그 문단들을 서수 순서로 정렬한다. 서수 없는 문단은 제자리.
+ * "두 번째로 많은 …"·"결국 둘, …"처럼 서술 문장이 서수로 읽힌 것(1부터 아니거나 겹침)은 순서를 바꾸지 않는다.
  * 예: [소개, 둘째, 첫째, 맺음] → [소개, 첫째, 둘째, 맺음]
  */
 export function sortByOrdinal<T extends { text: string }>(paragraphs: T[]): T[] {
@@ -448,6 +449,7 @@ export function sortByOrdinal<T extends { text: string }>(paragraphs: T[]): T[] 
     return n === null ? [] : [{ p, n, i }];
   });
   if (ranked.length < 2) return paragraphs;
+  if (![...ranked].sort((a, b) => a.n - b.n).every((x, k) => x.n === k + 1)) return paragraphs;
   const slots = ranked.map((x) => x.i);
   const sorted = [...ranked].sort((a, b) => a.n - b.n || a.i - b.i);
   const out = [...paragraphs];

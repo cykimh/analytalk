@@ -121,9 +121,10 @@ const MEDIA: Record<Exclude<MsgKind, "text">, string> = {
   system: "[알림]",
 };
 /** 묶음 칸 중 미디어: `[사진]` 또는 접은 `[사진×3]` */
-const MEDIA_PART = new RegExp(`^\\[(${Object.values(MEDIA).map((m) => m.slice(1, -1)).join("|")})(?:×([1-9]\\d*))?\\]$`, "u");
+const MEDIA_PART = new RegExp(`^\\[(${Object.values(MEDIA).map((m) => m.slice(1, -1)).join("|")})(?:×([2-9]|[1-9]\\d+))?\\]$`, "u");
 /** 묶음 칸 중 접은 짧은 반응·같은 글: `ㅋㅋ×5`, `네 알겠습니다×3`(v3.3) */
-const REACTION_RUN = /^(.+)×([1-9]\d*)$/u;
+// ×1은 접은 칸이 아니다("아메리카노 ×1"은 그냥 글): n은 2 이상일 때만 접은 표시로 센다
+const REACTION_RUN = /^(.+)×([2-9]|[1-9]\d+)$/u;
 
 /** 묶음 줄의 한 칸이 미디어·짧은 반응이면 그 칸이 덮는 메시지 수(×n이면 n, 아니면 1), 글이면 null */
 export function foldedCount(part: string): number | null {

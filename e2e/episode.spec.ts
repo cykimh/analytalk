@@ -852,6 +852,9 @@ test.describe("AI 리포트", () => {
       // 표 안 글자(이름 포함)가 칸 밖으로 넘치지 않는다
       const overflow = await table.evaluate((t) => [...t.querySelectorAll("th,td")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent));
       expect(overflow).toEqual([]);
+      // 리뷰 M4: 100%는 세 자리로 칸을 넘지 않게 "99+"로 보인다(가짜 대화에는 늘 "!"를 쓰는 사람이 있다)
+      await expect(table.locator("td", { hasText: /^100$/ })).toHaveCount(0);
+      await expect(table.locator("td", { hasText: "99+" }).first()).toBeVisible();
     });
 
     test("미리보기 공유 화면에 가로 스크롤이 없다", async ({ page }) => {

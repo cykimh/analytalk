@@ -83,6 +83,36 @@ describe("v3.3 개인별 호출 n개 돌리고 합치기", () => {
     expect(merged.usage?.input_tokens).toBe(600);
   });
 
+  it("리뷰 M5: 그 밖의 멤버 섹션은 마지막 호출만 쓴다. 다른 호출이 쓴 것·두 번째 것은 빠지고, 그 밖의 멤버의 사람 섹션도 마지막 호출 몫이다", async () => {
+    const calls = buildRequests(payload);
+    const people = calls.filter((c) => isPeoplePart(c.part));
+    // 마지막 호출만 others가 비지 않고, 그 호출의 구성에만 others가 든다
+    expect(people.map((c) => c.others.length > 0)).toEqual([false, false, false, true]);
+    expect(people.map((c) => c.stages)).toEqual([["people"], ["people"], ["people"], ["people", "others"]]);
+    const [first, second] = people;
+    const replies: Partial<Record<CallPart, ReturnType<typeof whole>>> = {
+      intro: whole(JSON.stringify(reportJson({ sections: [block("nag_open")] }))),
+      outro: whole(JSON.stringify(reportJson({ ...blank, sections: [block("nag_last")] }))),
+    };
+    people.forEach((c, k) => {
+      const sections: unknown[] = c.people.map((n) => person(n));
+      // 첫째 호출이 그 밖의 멤버 섹션을 따로 썼다(뺀다) · 둘째 호출이 그 밖의 멤버 한 명에게 사람 섹션을 썼다(마지막 호출 몫이라 뺀다)
+      if (c === first) sections.push(othersSection(names(order.others)));
+      if (c === second) sections.push(person(names(order.others)[0], "남의 몫"));
+      if (k === people.length - 1) sections.push(othersSection(names(order.others)), othersSection(["둘째"]));
+      replies[c.part] = whole(JSON.stringify(reportJson({ ...blank, sections })));
+    });
+    const { client } = fakeAnthropic(staged(payload, replies));
+    const results = await runReportCalls(client, calls, { deadlineAt: Date.now() + 60_000, now: Date.now, retryWindowMs: 60_000, onNotes: () => {} });
+    const merged = mergeReportCalls(payload, results);
+    expect(merged.status).toBe("done");
+    const c = merged.content!;
+    expect(c.sections.filter((s) => s.part === "nag_others")).toHaveLength(1);
+    expect(c.sections.map((s) => s.about)).toEqual(["group", ...names(order.persons), "group", "group"]);
+    expect(c.sections.find((s) => s.part === "nag_others")!.paragraphs.map((p) => p.text)).toEqual(names(order.others).map((n) => `${n}는 가끔 나타나 한마디씩 했다`));
+    expect(c.checks?.off_stage).toBe(3);
+  });
+
   it("개인별 호출 하나가 응답 전에 실패하면 그 호출의 사람만 빠지고 partial이다(나머지 다섯은 그대로)", async () => {
     const calls = buildRequests(payload);
     const { client } = fakeAnthropic(

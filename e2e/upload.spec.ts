@@ -80,10 +80,28 @@ test.describe("업로드 흐름", () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test("최근 5년에 두 사람이 안 남으면 전체 기간으로 만들고 안내 한 줄을 보인다(리뷰 M7)", async ({ page }) => {
+    // 2020-11 ~ 2021-03은 민지·철수, 그 뒤 2026-11까지는 민지 혼자
+    const rows: string[] = [];
+    for (let d = new Date(Date.UTC(2020, 10, 1)), n = 0; d <= new Date(Date.UTC(2026, 10, 30)); d = new Date(d.getTime() + 7 * 86_400_000), n++) {
+      const who = d < new Date(Date.UTC(2021, 3, 1)) && n % 2 ? "철수" : "민지";
+      rows.push(`${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 오후 3:10, ${who} : ${n}번째 이야기`);
+    }
+    const text = ["테스트방 님과 카카오톡 대화", "저장한 날짜 : 2026년 12월 1일 오전 11:29", "", ...rows, ""].join("\n");
+    await upload(page, textUpload("KakaoTalkChats.txt", text));
+    await toReview(page);
+    const line = page.getByText("최근 5년에는 두 사람 이상 말하지 않아서 대화 전체로 만들어요.");
+    await expect(line).toBeVisible();
+    expect(await line.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+    await expect(page.getByText(/최근 5년\(그 앞/)).toHaveCount(0);
+    await expect(page.getByText("2020-11-01 ~ 2026-11-29")).toBeVisible();
+  });
+
   test("대화가 5년 이하면 전체를 읽고 기간 안내 줄이 없다", async ({ page }) => {
     await upload(page, textUpload("KakaoTalkChats.txt", androidChat()));
     await toReview(page);
     await expect(page.getByText(/최근 5년\(/)).toHaveCount(0);
+    await expect(page.getByText(/두 사람 이상 말하지 않아서/)).toHaveCount(0);
     await expect(page.getByText("전체 기간에서 11개")).toBeVisible();
   });
 

@@ -1229,6 +1229,10 @@ describe("validateReport", () => {
         ["하나도 안 빼고 답한다", null],
         ["셋이 모이면 시끄럽다", null],
         ["2024년 봄에", null],
+        // 리뷰 M3: 숫자 바로 뒤 ',숫자'는 서수가 아니다
+        ["12,000원짜리 야식을 시킨다", null],
+        ["1,2번 방이 시끄럽다", null],
+        ["3, 2, 1 카운트다운을 센다", 3],
         ["", null],
       ];
       for (const [text, n] of cases) expect(ordinalOf(text), text).toBe(n);
@@ -1239,8 +1243,17 @@ describe("validateReport", () => {
       const t = (xs: { text: string }[]) => xs.map((x) => x.text);
       expect(t(sortByOrdinal([p("소개"), p("잔소리 둘. b"), p("잔소리 하나. a"), p("맺음")]))).toEqual(["소개", "잔소리 하나. a", "잔소리 둘. b", "맺음"]);
       expect(t(sortByOrdinal([p("셋째, c"), p("사이"), p("첫째, a"), p("둘째, b")]))).toEqual(["첫째, a", "사이", "둘째, b", "셋째, c"]);
-      // 같은 서수는 원래 순서
-      expect(t(sortByOrdinal([p("둘째, x"), p("첫째, a"), p("둘째, y")]))).toEqual(["첫째, a", "둘째, x", "둘째, y"]);
+      // 리뷰 M3: 서수가 1부터 겹침 없이 이어질 때만 정렬한다. 겹치거나 1에서 시작하지 않거나 건너뛰면(서술 문장일 수 있다) 그대로
+      for (const xs of [
+        ["둘째, x", "첫째, a", "둘째, y"],
+        ["두 번째로 많은 말은 ㅋㅋ다", "결국 둘, 같이 웃는다"],
+        ["셋째, c", "둘째, b"],
+        ["셋째, c", "첫째, a"],
+        ["3, 2, 1 카운트", "소개", "5. 마무리"],
+      ]) {
+        const input = xs.map(p);
+        expect(sortByOrdinal(input), xs.join("|")).toBe(input);
+      }
       const one = [p("둘째, b"), p("a")];
       expect(sortByOrdinal(one)).toBe(one);
     });

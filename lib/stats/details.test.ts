@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type ChatStats, computeStats } from "./compute";
-import { DETAIL_RULES, habitTable, KEYWORD_GROUP_FROM, keywordRows, keywordYears, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "./details";
+import { DETAIL_RULES, habitTable, percentCell, KEYWORD_GROUP_FROM, keywordRows, keywordYears, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "./details";
 
 const stats = (over: Partial<ChatStats>): ChatStats => ({ ...computeStats([]), ...over });
 const HOUR = 3_600_000;
@@ -60,6 +60,16 @@ describe("숫자 부록(v2.9): 읽씹 리포트·대화 버릇·자주 쓰는 �
     // 이모티콘은 전체 메시지 중 비율(민지 60/300 = 20%). 동률 1위는 앞사람
     expect(t.tops).toEqual([0, 1, 0, 1, 3, 0]);
     expect(habitTable(computeStats([]))).toEqual({ people: [], columns: [], rows: [], tops: [] });
+  });
+
+  it("대화 버릇: 100%는 세 자리가 칸을 넘지 않게 '99+'로 보인다(리뷰 M4)", () => {
+    expect([0, 0.004, 0.5, 0.994, 0.995, 1].map(percentCell)).toEqual(["0", "0", "50", "99", "99+", "99+"]);
+    const s = stats({
+      byPerson: { 가영: 100, 나영: 90 },
+      habits: { 가영: habits({ exclaim: 100 }), 나영: habits({ exclaim: 30 }) },
+      style: { 가영: { texts: 100, chars: 1, long: 0, short: 0 }, 나영: { texts: 90, chars: 1, long: 0, short: 0 } },
+    });
+    expect(habitTable(s).rows.map((r) => r.values)).toEqual([["99+"], ["33"]]);
   });
 
   it("대화 버릇: 20명까지 모두(메시지 많은 순), 21번째부터는 자른다", () => {

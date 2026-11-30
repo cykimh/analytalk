@@ -210,12 +210,13 @@ export function mergeReportCalls(payload: Payload, results: CallResult[]): Merge
   // 한 호출 안에서 같은 사람을 두 번 쓴 것은 그 호출의 구성으로 보고 둔다
   const stageOf = new Map<string, string>(TONES[payload.tone].parts.map((p) => [p.key, p.stage]));
   const assigned = new Map<string, ReportCall>();
-  for (const x of pieces) for (const name of x.call.people) assigned.set(name, x.call);
+  for (const x of pieces) for (const name of [...x.call.people, ...x.call.others]) assigned.set(name, x.call);
   const members = new Set(payload.members);
   // 지시가 사람을 범례 기호로 부르므로 about에 기호(B, G…)를 그대로 쓸 수 있다. 맡은 사람 판정 전에 표시 이름으로 바꾼다(리뷰 minor 6)
   const nameOfCode = new Map(memberCodes(payload.members).map((code, i) => [code, payload.members[i]]));
   const writer = new Map<string, ReportCall>();
   let offStage = 0;
+  let othersSeen = false;
   const sections = pieces.flatMap((x) => {
     const named = (x.report?.sections ?? []).map((s) => (members.has(s.about) || !nameOfCode.has(s.about) ? s : { ...s, about: nameOfCode.get(s.about)! }));
     const kept = named.filter((s) => {
@@ -223,9 +224,12 @@ export function mergeReportCalls(payload: Payload, results: CallResult[]): Merge
       const person = x.call.stages.includes("people") && members.has(s.about);
       const other = (owner: ReportCall | undefined) => owner !== undefined && owner !== x.call;
       const mine = (stage === undefined || (x.call.stages as string[]).includes(stage)) && !(person && (other(assigned.get(s.about)) || other(writer.get(s.about))));
-      if (!mine) offStage++;
+      // 그 밖의 멤버 섹션은 한 편에 하나다(모델이 둘 쓰면 먼저 온 것만)
+      const duplicate = mine && stage === "others" && othersSeen;
+      if (!mine || duplicate) offStage++;
       else if (person) writer.set(s.about, x.call);
-      return mine;
+      else if (stage === "others") othersSeen = true;
+      return mine && !duplicate;
     });
     if (x.code === "ok" && kept.length === 0) x.code = "empty";
     return kept;

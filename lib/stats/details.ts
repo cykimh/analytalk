@@ -52,6 +52,12 @@ export function unansweredRows(stats: ChatStats): UnansweredRow[] {
     });
 }
 
+/** 버릇 표 칸의 %: 세 자리("100")는 375px의 좁은 칸을 넘어 옆 칸과 겹치므로 100은 "99+"로 줄인다 */
+export const percentCell = (ratio: number): string => {
+  const n = Math.round(ratio * 100);
+  return n >= 100 ? "99+" : String(n);
+};
+
 /**
  * 대화 버릇 표(v3.3): 줄은 사람(글 메시지 DETAIL_RULES.minHabitTexts개 이상, 메시지 많은 순 최대 maxPeople명), 칸은 버릇(HABIT_COLUMNS).
  * 값은 글 메시지 중 그 버릇이 든 %(숫자만, 표 위 설명이 %라고 알린다), 이모티콘만 전체 메시지 중 이모티콘 메시지 %(카톡은 유니코드 이모지가 거의 없다). 모든 사람 값이 같은 칸(모두 0 포함)은 뺀다.
@@ -70,7 +76,7 @@ export function habitTable(stats: ChatStats): { people: string[]; columns: (type
   return {
     people,
     columns: kept.map(({ c }) => c),
-    rows: people.map((name, i) => ({ name, values: kept.map(({ v }) => String(Math.round(v[i] * 100))) })),
+    rows: people.map((name, i) => ({ name, values: kept.map(({ v }) => percentCell(v[i])) })),
     tops: kept.map(({ v }) => v.indexOf(Math.max(...v))),
   };
 }

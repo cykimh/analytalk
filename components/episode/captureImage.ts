@@ -143,21 +143,8 @@ const SAFE_NAME = /[\\/:*?"<>|\u0000-\u001f]/g;
 /** analytalk-<라벨>.png */
 export const fileNameFor = (label: string) => `analytalk-${label.replace(SAFE_NAME, "_").trim() || "card"}.png`;
 
-/**
- * 휴대폰(손가락으로 누르는 기기)에서 파일 공유가 되면 공유 시트(카톡으로 바로), 아니면 내려받기.
- * 공유 시트를 닫은 것(AbortError)은 조용히 끝내고, 그 밖의 공유 실패는 내려받기로 넘긴다
- */
-export async function deliver(blob: Blob, fileName: string): Promise<"shared" | "downloaded" | "cancelled"> {
-  const file = new File([blob], fileName, { type: "image/png" });
-  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-  if (touch && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] });
-      return "shared";
-    } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") return "cancelled";
-    }
-  }
+/** 내려받기(파일 저장). 공유 시트를 못 쓰는 곳의 기본 */
+export function download(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -166,5 +153,47 @@ export async function deliver(blob: Blob, fileName: string): Promise<"shared" | 
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** 이 기기에서 파일 공유 시트를 쓸 수 있나(손가락으로 누르는 기기 + Web Share 파일 공유) */
+function canShareFile(file: File): boolean {
+  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  return touch && typeof navigator !== "undefined" && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
+}
+
+const errorName = (e: unknown) => (e instanceof DOMException || e instanceof Error ? e.name : "");
+
+/**
+ * 휴대폰(손가락으로 누르는 기기)에서 파일 공유가 되면 공유 시트(카톡으로 바로), 아니면 내려받기.
+ * 공유 시트를 닫은 것(AbortError)은 조용히 끝낸다. 그림을 만드느라 사용자 동작(탭)이 끝나 공유가 막히면(NotAllowedError, iOS Safari·느린 기기)
+ * 몰래 내려받지 않고 "needs_tap"을 돌려준다: 화면이 [공유하기] 버튼을 보이고 그 탭에서 shareAgain을 부른다. 그 밖의 공유 실패는 내려받기로 넘긴다
+ */
+export async function deliver(blob: Blob, fileName: string): Promise<"shared" | "downloaded" | "cancelled" | "needs_tap"> {
+  const file = new File([blob], fileName, { type: "image/png" });
+  if (canShareFile(file)) {
+    try {
+      await navigator.share({ files: [file] });
+      return "shared";
+    } catch (e) {
+      if (errorName(e) === "AbortError") return "cancelled";
+      if (errorName(e) === "NotAllowedError") return "needs_tap";
+    }
+  }
+  download(blob, fileName);
+  return "downloaded";
+}
+
+/**
+ * [공유하기] 탭에서 바로 부른다(탭과 share 사이에 await가 없어야 사용자 동작이 남는다). 또 막히거나 실패하면 내려받기로 마무리한다
+ */
+export async function shareAgain(blob: Blob, fileName: string): Promise<"shared" | "downloaded" | "cancelled"> {
+  const file = new File([blob], fileName, { type: "image/png" });
+  try {
+    await navigator.share({ files: [file] });
+    return "shared";
+  } catch (e) {
+    if (errorName(e) === "AbortError") return "cancelled";
+  }
+  download(blob, fileName);
   return "downloaded";
 }

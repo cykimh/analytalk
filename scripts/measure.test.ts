@@ -169,12 +169,12 @@ describe("summarize / judge", () => {
   });
   it("통과 기준: p95 240초 이하, 평균 원가 추정 ±30%, fallback 0, ok 아닌 회차 0", () => {
     expect(judge(summarize([rep()]))).toEqual({ p95: true, cost: true, fallback: true, ok: true, pass: true });
-    // v3.3 추정 $2.0(입력 예산 70만 = 실제 약 51만 토큰, 8명 기준 호출 5개) ±30% = $1.4~$2.6
-    expect(DEFAULT_EST_COST_USD).toBe(2.0);
-    expect(judge(summarize([rep({ costUsd: 2.55 })])).cost).toBe(true);
-    expect(judge(summarize([rep({ costUsd: 2.65 })])).cost).toBe(false);
-    expect(judge(summarize([rep({ costUsd: 1.45 })])).cost).toBe(true);
-    expect(judge(summarize([rep({ costUsd: 1.35 })])).cost).toBe(false);
+    // 추정 $2.2(실측 3건이 쌓이기 전까지 유지: 호출이 최대 6개로 늘었다) ±30% = $1.54~$2.86
+    expect(DEFAULT_EST_COST_USD).toBe(2.2);
+    expect(judge(summarize([rep({ costUsd: 2.85 })])).cost).toBe(true);
+    expect(judge(summarize([rep({ costUsd: 2.87 })])).cost).toBe(false);
+    expect(judge(summarize([rep({ costUsd: 1.55 })])).cost).toBe(true);
+    expect(judge(summarize([rep({ costUsd: 1.53 })])).cost).toBe(false);
     expect(judge(summarize([rep({ fallback: true })])).pass).toBe(false);
     expect(judge(summarize([rep({ totalMs: 240_001 })])).p95).toBe(false);
     expect(judge(summarize([rep({ kind: "partial" })])).ok).toBe(false);

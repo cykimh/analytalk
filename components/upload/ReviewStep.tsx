@@ -31,6 +31,7 @@ export function ReviewStep({
   onBack,
   onCreate,
   cut,
+  wholeFallback = false,
 }: {
   payload: Payload;
   /** 분석에서 뺀 멤버(카톡 이름·메시지 수). 화면에만 보이고 보내지 않는다 */
@@ -42,6 +43,8 @@ export function ReviewStep({
   onCreate: () => void;
   /** 분석 기간(최근 MAX_ANALYSIS_MONTHS개월) 앞이라 빼는 메시지 수. 0이면 대화 전체다 */
   cut: number;
+  /** 최근 5년에 두 사람 이상 말하지 않아 대화 전체로 만든 경우 */
+  wholeFallback?: boolean;
 }) {
   const [told, setTold] = useState(false);
   const s = sendSummary(payload, excluded);
@@ -64,6 +67,9 @@ export function ReviewStep({
             <dd className="text-base text-muted-foreground">
               최근 {MAX_ANALYSIS_MONTHS / 12}년(그 앞 {formatCount(cut)}개 메시지는 빼요)
             </dd>
+          )}
+          {wholeFallback && (
+            <dd className="text-base text-muted-foreground">최근 {MAX_ANALYSIS_MONTHS / 12}년에는 두 사람 이상 말하지 않아서 대화 전체로 만들어요.</dd>
           )}
         </div>
         <div className="grid gap-0.5">

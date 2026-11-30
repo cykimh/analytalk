@@ -677,6 +677,8 @@ export interface ReportCall {
   stages: Stage[];
   /** 개인별 호출이 맡은 사람(표시 이름). 합칠 때 다른 개인별 호출이 맡은 사람의 섹션을 뺀다 */
   people: string[];
+  /** 개인별 호출 가운데 그 밖의 멤버(others 섹션)를 맡은 호출만 비지 않는다(표시 이름). 합칠 때 이 사람들도 이 호출 몫이다 */
+  others: string[];
   req: BetaMessageStreamParams;
 }
 
@@ -695,8 +697,10 @@ export function buildRequests(p: Payload, s: ModelSettings = modelSettings()): R
     const isPeople = isPeoplePart(plan.part);
     return {
       part: plan.part,
-      stages: isPeople ? ["people", "others"] : [plan.part === "intro" ? "intro" : "outro"],
+      // others 섹션은 그 밖의 멤버를 맡은 호출(마지막 개인별 호출)만 쓴다. 다른 개인별 호출이 쓴 others 섹션은 합칠 때 뺀다
+      stages: isPeople ? (plan.others.length > 0 ? ["people", "others"] : ["people"]) : [plan.part === "intro" ? "intro" : "outro"],
       people: plan.persons.map((i) => p.members[i]),
+      others: plan.others.map((i) => p.members[i]),
       req: {
         model: s.model,
         max_tokens: s.maxTokens,

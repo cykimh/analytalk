@@ -10,6 +10,7 @@ import {
   BUNDLE_SEP,
   buildPayload,
   buildPayloadForBudget,
+  bundleSize,
   foldedCount,
   isReaction,
   legendText,
@@ -543,6 +544,10 @@ describe("isReaction·foldedCount", () => {
     expect(foldedCount("ㅋㅋ")).toBe(1);
     // v3.3: 같은 글을 접은 칸(`글×n`)도 그 메시지 수다. 글 속 ×는 partText가 x로 바꿔 둔다
     expect(foldedCount("ㅋㅋ 진짜×2")).toBe(2);
+    expect(foldedCount("아메리카노×10")).toBe(10);
+    // 리뷰 M2: ×1은 접은 칸이 아니라 글이다(근거로 인용할 수 있다)
+    for (const s of ["아메리카노 ×1", "아메리카노×1", "[사진×1]", "ㅋㅋ×1", "글×0"]) expect([s, foldedCount(s)]).toEqual([s, null]);
+    expect(bundleSize("아메리카노 ×1 ¦ 네×2")).toBe(3);
     for (const s of ["치킨?", "ㅋㅋx5", "[사진x3]", "[링크:youtube.com]", "[가림:전화]", "이거 ×2 해"]) expect([s, foldedCount(s)]).toEqual([s, null]);
   });
 });
