@@ -92,6 +92,7 @@ const payloadSchema = z.strictObject({
   tone: z.enum(PICKABLE_TONES),
   members: z.array(z.string()).min(2),
   period: z.strictObject({ start: z.string().regex(DAY), end: z.string().regex(DAY) }),
+  chatStart: z.string().regex(DAY).optional(),
   cutoffAt: z.string().regex(ISO_KST),
   msgTotal: count,
   msgSent: count.min(1),
@@ -164,6 +165,8 @@ export function validatePayload(raw: unknown): { ok: true; payload: Payload } | 
   // 프롬프트의 <stats>·<conversation> 태그를 닫거나 열 수 없게 한다
   if (/[<>]/.test(json)) return fail("꺾쇠 괄호가 있다");
   if (CONCEPT_KIND[p.concept] !== p.kind) return fail("concept·kind 불일치");
+  // 대화 전체 첫 날은 분석 기간 시작보다 앞이어야 한다(같거나 뒤면 자른 기간이 아니다)
+  if (p.chatStart !== undefined && p.chatStart >= p.period.start) return fail("chatStart가 기간 시작보다 앞이 아니다");
 
   const members = new Set(p.members);
   if (members.size !== p.members.length || p.members.some((n) => checkDisplayName(n) !== null)) {

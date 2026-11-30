@@ -29,7 +29,7 @@ import type { ChatMessage, MsgKind } from "@/lib/parse/parse";
 import { type ChatStats, computeStats } from "@/lib/stats/compute";
 import { statsForPrompt } from "@/lib/stats/view";
 import { type MaskCounts, type MaskKind, maskPII } from "./mask";
-import { filterSince, type SinceMonths } from "./period";
+import { filterSince, type SinceMonths, trimmedStart } from "./period";
 
 export interface Payload {
   v: 2;
@@ -41,6 +41,11 @@ export interface Payload {
   members: string[];
   /** 첫·마지막 메시지의 KST 날짜 YYYY-MM-DD */
   period: { start: string; end: string };
+  /**
+   * v3.3: 분석 기간(sinceMonths) 앞이라 뺀 메시지가 있을 때만, 대화 전체 첫 메시지의 KST 날짜 YYYY-MM-DD(period.start보다 앞).
+   * 모델에게 기간 시작이 방이 생긴 때가 아니라고 알린다(prompt의 기간 줄). 대화 전체를 썼으면 없다
+   */
+  chatStart?: string;
   /** transcript 첫 메시지 시각(ISO +09:00). 고르게 고르면 보통 대화 첫 메시지 근처다 */
   cutoffAt: string;
   /** 시스템 메시지를 뺀 전체 메시지 수 */
@@ -570,6 +575,7 @@ function assemble(chat: ChatLine[], stats: ChatStats, input: BuildInput): Payloa
     if (m.ts < first) first = m.ts;
     if (m.ts > last) last = m.ts;
   }
+  const earlier = trimmedStart(input.messages, input.sinceMonths);
   return {
     v: 2,
     concept,
@@ -577,6 +583,7 @@ function assemble(chat: ChatLine[], stats: ChatStats, input: BuildInput): Payloa
     tone,
     members,
     period: { start: kst(first).day, end: kst(last).day },
+    ...(earlier === null ? {} : { chatStart: kst(earlier).day }),
     cutoffAt: kst(chat[sent[0].from].ts).iso,
     msgTotal: stats.total,
     msgSent: sent.reduce((n, r) => n + r.count, 0),

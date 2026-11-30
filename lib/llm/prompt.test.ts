@@ -164,7 +164,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-11-report-15");
+    expect(PROMPT_VERSION).toBe("2026-11-report-16");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -898,6 +898,24 @@ describe("buildRequest", () => {
     expect(peopleShape(four)).toEqual({ persons: 3, others: 0 });
     expect(instructionOf(buildRequest(four))).not.toMatch(/기호 [^)]*D/);
   });
+  it("앞을 자른 기간(chatStart)이면 최근 5년만 본다고 알리고 기간 시작을 방의 시작으로 쓰지 말라고 한다", () => {
+    const p = { ...payload(), chatStart: "2016-03-02" };
+    const body = instructionOf(buildRequest(p));
+    expect(body).toContain(`기간: ${p.period.start}~${p.period.end}(최근 5년). 이 방은 2016-03-02부터 있었지만 대화가 길어 최근 5년만 분석한다.`);
+    expect(body).toContain("함께한 세월은 2016년부터 센다.");
+    expect(body).toContain(`이 기간 전체 ${p.msgTotal}개를 보냈다.`);
+    expect(body).not.toContain("대화 전체");
+    const big = { ...bigPayload(), chatStart: "2016-03-02" };
+    expect(instructionOf(buildRequest(big))).toContain(`이 기간 ${big.msgTotal}개 중 ${big.msgSent}개를 처음부터 끝까지 고르게 골라 보냈다.`);
+    // 자르지 않은 대화는 예전 문구 그대로
+    expect(instructionOf(buildRequest(payload()))).not.toContain("최근 5년");
+  });
+
+  it("사람 호출: 명대사는 근거 인용 개수와 따로 사람마다 3개 이상 채우라고 한다", () => {
+    const ins = allIns(payload()).join("\n");
+    expect(ins).toContain("persona.quotes 명대사는 아래 분량 줄의 근거 인용 개수에 들어가지 않는다: 그와 따로 사람마다 3~5개를 꼭 채운다");
+  });
+
   it("전부 보낸 대화는 '대화 전체 N개', 일부만 보냈으면 전체 중 몇 개를 고르게 골랐다고 알린다", () => {
     const p = payload();
     expect(p.anchors).toBe("");

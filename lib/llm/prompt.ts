@@ -25,7 +25,7 @@
 import "server-only";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { BetaJSONOutputFormat, BetaMessageParam, BetaMessageStreamParams } from "@anthropic-ai/sdk/resources/beta/messages";
-import { MAX_QUOTES_PER_REPORT, NOTE_MAX_CHARS } from "@/lib/config";
+import { MAX_ANALYSIS_MONTHS, MAX_QUOTES_PER_REPORT, NOTE_MAX_CHARS } from "@/lib/config";
 import { legendText, memberCodes, type Payload, readBlock } from "@/lib/payload/build";
 import { STAT_PATHS } from "@/lib/stats/paths";
 import { type PromptStats, statsForPrompt } from "@/lib/stats/view";
@@ -35,7 +35,7 @@ import { type ModelSettings, modelSettings } from "./settings";
 import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS, PERSONA_TITLE_MIN } from "./validate";
 
 /** 프롬프트·스키마를 바꾸면 올린다. 중복 요청 판정(페이로드 해시 + 컨셉 + 말투 + 버전)에 들어간다 */
-export const PROMPT_VERSION = "2026-11-report-15";
+export const PROMPT_VERSION = "2026-11-report-16";
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /**
@@ -419,9 +419,26 @@ function omittedLines(stats: PromptStats): string[] {
 
 /** 보낸 범위: 전부 보냈는지, 전체 기간에서 골라 보냈는지(예전 사본이면 최근 구간과 발췌) */
 function sentLine(p: Payload): string {
-  if (p.anchors === "" && p.msgSent === p.msgTotal) return `대화 전체 ${p.msgTotal}개를 보냈다.`;
+  const all = p.chatStart === undefined ? "대화 전체" : "이 기간 전체";
+  if (p.anchors === "" && p.msgSent === p.msgTotal) return `${all} ${p.msgTotal}개를 보냈다.`;
   if (p.anchors !== "") return `전체 ${p.msgTotal}개 중 최근 ${p.msgSent}개와 발췌를 보냈다.`;
-  return `전체 ${p.msgTotal}개 중 ${p.msgSent}개를 처음부터 끝까지 고르게 골라 보냈다.`;
+  return `${p.chatStart === undefined ? "전체" : "이 기간"} ${p.msgTotal}개 중 ${p.msgSent}개를 처음부터 끝까지 고르게 골라 보냈다.`;
+}
+
+/**
+ * 지시의 기간 줄. v3.3: 대화가 분석 기간(최근 MAX_ANALYSIS_MONTHS개월)보다 길어 앞을 잘랐으면(chatStart) 그 사실을 알린다.
+ * 모델이 기간 시작을 방이 생긴 때로, 기간 길이를 함께한 전체 세월로 쓰던 것(2026-11-30 실제 리포트: "방 개설 직후", "5년을 채웠다")을 막는다
+ */
+export function periodLine(p: Payload): string {
+  const range = `기간: ${p.period.start}~${p.period.end}.`;
+  if (p.chatStart === undefined) return `${range} ${sentLine(p)}`;
+  const years = MAX_ANALYSIS_MONTHS / 12;
+  return [
+    `기간: ${p.period.start}~${p.period.end}(최근 ${years}년).`,
+    `이 방은 ${p.chatStart}부터 있었지만 대화가 길어 최근 ${years}년만 분석한다. <stats>·<conversation>은 모두 이 기간의 것이다.`,
+    `기간 시작을 방이 생긴 때·처음 만난 때로 쓰지 않고, 이 기간의 길이를 함께한 전체 세월로 쓰지 않는다(안 되는 예: "${years}년째", "${years}년을 채웠다", "방을 만들자마자"). 함께한 세월은 ${p.chatStart.slice(0, 4)}년부터 센다.`,
+    sentLine(p),
+  ].join(" ");
 }
 
 /** <conversation>(예전 사본이면 <anchors>도)에 한 줄이라도 쓴 사람의 범례 기호 */
@@ -617,7 +634,7 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
   ].join(", ");
   const personaNote =
     call.persons.length > 0
-      ? ` 사람마다 그 섹션의 persona에 그 사람의 페르소나(title 별명 칩 포함)를 쓴다${call.others.length > 0 ? "(그 밖의 멤버 섹션은 빈 글·null)" : ""}.`
+      ? ` 사람마다 그 섹션의 persona에 그 사람의 페르소나(title 별명 칩 포함)를 쓴다${call.others.length > 0 ? "(그 밖의 멤버 섹션은 빈 글·null)" : ""}. persona.quotes 명대사는 아래 분량 줄의 근거 인용 개수에 들어가지 않는다: 그와 따로 사람마다 3~${PERSONA_LIMITS.quotes}개를 꼭 채운다(그 사람 글 가운데 그 사람다운 말, 문단 근거와 다른 말이면 더 좋다).`
       : " 그 밖의 멤버 섹션의 persona는 null이다.";
   const peopleMine = `이번 응답: [2. 개인별 특징 리포트]의 섹션 ${sections}개만 쓴다: ${peopleWhat}.${someone} 인트로·마무리 섹션은 쓰지 않는다.${personaNote} headline·dek는 빈 글(""), reading_notes는 빈 배열, chemistry는 null로 둔다. relationship은 null로 둔다.`;
 
@@ -637,7 +654,7 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
     `${label}. ${guide.persona} ${guide.judge} 예: ${examples} ${TONE_COMMON} ${TONE_NUMBERS}`,
     "",
     `방: ${KIND_LABEL[p.kind]} · 참여자 ${p.members.length}명(<members>의 범례)`,
-    `기간: ${p.period.start}~${p.period.end}. ${sentLine(p)}`,
+    periodLine(p),
     ...omittedLines(stats),
     CONCEPT_MATERIAL[p.concept],
     peopleLine(p, people, others, order),

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "@/lib/parse/parse";
 import { buildPayload, buildPayloadForBudget } from "./build";
 import { MAX_ANALYSIS_MONTHS } from "@/lib/config";
-import { cutBefore, filterSince, sinceStart } from "./period";
+import { cutBefore, filterSince, sinceStart, trimmedStart } from "./period";
 import { validatePayload } from "./validate";
 
 const kst = (y: number, mo: number, d: number, h = 0, mi = 0) => Date.UTC(y, mo - 1, d, h, mi) - 9 * 3_600_000;
@@ -54,6 +54,38 @@ describe("cutBefore(v3.3 최종: 고르지 않고 최근 60개월)", () => {
   it("시스템 메시지는 세지 않는다(기간 계산에도)", () => {
     const m = [msg(0, kst(2015, 1, 1), null), ...span([2026, 10, 1], [2026, 11, 30]).map((x, i) => ({ ...x, id: i + 1 }))];
     expect(cutBefore(m, MAX_ANALYSIS_MONTHS)).toBe(0);
+  });
+});
+
+describe("trimmedStart·chatStart(앞을 자른 기간이면 대화 전체 첫 날을 모델에게 알린다)", () => {
+  it("기간 앞에 메시지가 있을 때만 대화 전체 첫 메시지 ts(시스템 메시지는 빼고), 아니면 null", () => {
+    const six = span([2020, 11, 1], [2026, 11, 30]);
+    expect(trimmedStart(six, MAX_ANALYSIS_MONTHS)).toBe(six[0].ts);
+    expect(trimmedStart(six, null)).toBeNull();
+    expect(trimmedStart(six, undefined)).toBeNull();
+    expect(trimmedStart(span([2021, 12, 1], [2026, 11, 30]), MAX_ANALYSIS_MONTHS)).toBeNull();
+    expect(trimmedStart([], MAX_ANALYSIS_MONTHS)).toBeNull();
+    const sysOnly = [msg(0, kst(2015, 1, 1), null), ...span([2026, 10, 1], [2026, 11, 30]).map((x, i) => ({ ...x, id: i + 1 }))];
+    expect(trimmedStart(sysOnly, MAX_ANALYSIS_MONTHS)).toBeNull();
+  });
+
+  it("페이로드: 자른 기간이면 chatStart(KST 날짜)가 있고 검증을 지난다. 전체면 chatStart가 없다", () => {
+    const six = span([2020, 11, 1], [2026, 11, 30]);
+    const base = { messages: six, concept: "group" as const, kind: "group" as const, tone: "fact" as const, tokensPerChar: 1 };
+    const cut = buildPayloadForBudget({ ...base, inputBudget: 200_000, sinceMonths: MAX_ANALYSIS_MONTHS });
+    expect(cut.chatStart).toBe("2020-11-01");
+    expect(cut.period.start > "2021-11-20" && cut.period.start < "2021-12-10").toBe(true); // 마지막 메시지에서 60개월 전 무렵
+    expect(validatePayload(cut).ok).toBe(true);
+    const whole = buildPayloadForBudget({ ...base, inputBudget: 200_000 });
+    expect("chatStart" in whole).toBe(false);
+    const short = buildPayloadForBudget({ ...base, messages: span([2023, 1, 1], [2026, 11, 30]), inputBudget: 200_000, sinceMonths: MAX_ANALYSIS_MONTHS });
+    expect("chatStart" in short).toBe(false);
+  });
+
+  it("검증: chatStart가 기간 시작과 같거나 뒤면 막는다", () => {
+    const six = span([2020, 11, 1], [2026, 11, 30]);
+    const p = buildPayloadForBudget({ messages: six, concept: "group", kind: "group", tone: "fact", tokensPerChar: 1, inputBudget: 200_000, sinceMonths: MAX_ANALYSIS_MONTHS });
+    expect(validatePayload({ ...p, chatStart: p.period.start }).ok).toBe(false);
   });
 });
 

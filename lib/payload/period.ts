@@ -47,3 +47,14 @@ export function cutBefore(messages: readonly ChatMessage[], since: number): numb
   for (const m of messages) if (m.sender !== null && m.kind !== "system" && m.ts < from) n++;
   return n;
 }
+
+/**
+ * since개월 기간 앞에도 메시지가 있으면(대화가 기간보다 길어 앞을 잘랐으면) 대화 전체 첫 메시지의 ts, 아니면 null(since가 null·생략이어도 null).
+ * 페이로드의 chatStart: 모델이 기간 시작을 방이 생긴 때로 쓰지 않게 알린다
+ */
+export function trimmedStart(messages: readonly ChatMessage[], since: SinceMonths | undefined): number | null {
+  if (since === null || since === undefined) return null;
+  const s = span(messages);
+  if (!s) return null;
+  return s.first < sinceStart(s.last, since) ? s.first : null;
+}

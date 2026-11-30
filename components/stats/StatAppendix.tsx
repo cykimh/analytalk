@@ -135,7 +135,10 @@ export function StatAppendix({ stats }: { stats: ChatStats }) {
                         <span aria-hidden className="text-ink-soft">
                           {" · "}
                         </span>
-                        <span className="tabular-nums text-ink-soft">{m.month}월</span> <span className="font-bold">{m.word}</span>
+                        {/* "N월 단어"를 한 덩어리로: 줄은 ' · ' 사이에서만 바뀐다(아주 긴 단어만 덩어리 안에서 꺾인다) */}
+                        <span className="inline-block max-w-full">
+                          <span className="tabular-nums text-ink-soft">{m.month}월</span> <span className="font-bold">{m.word}</span>
+                        </span>
                       </span>
                     ))}
                   </li>

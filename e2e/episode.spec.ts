@@ -39,7 +39,15 @@ const bigMessages: ChatMessage[] = (() => {
   }
   return out;
 })();
-const bigStats = computeStats(bigMessages);
+// 월별 키워드는 30달(연도별 한 줄 묶음이 보이게, 긴 단어 섞어서). 가짜 대화는 5달뿐이라 덮어쓴다
+const LONG_WORDS = ["퇴근하고싶다", "결혼공격", "포르투갈이", "또또체스", "longnameword", "받아갔어요", "디디치킨", "모유수유"];
+const bigStats = {
+  ...computeStats(bigMessages),
+  monthKeywords: Array.from({ length: 30 }, (_, i) => {
+    const m = 5 + i; // 2024-06부터
+    return { month: `${2024 + Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, "0")}`, word: LONG_WORDS[i % LONG_WORDS.length], count: 5 + i };
+  }),
+};
 
 /**
  * 저장된 리포트. statText면 문단 밖 글(헤드라인·dek·섹션 제목·메모)에도 {{stat:…}}을 넣는다.
@@ -855,6 +863,13 @@ test.describe("AI 리포트", () => {
       // 리뷰 M4: 100%는 세 자리로 칸을 넘지 않게 "99+"로 보인다(가짜 대화에는 늘 "!"를 쓰는 사람이 있다)
       await expect(table.locator("td", { hasText: /^100$/ })).toHaveCount(0);
       await expect(table.locator("td", { hasText: "99+" }).first()).toBeVisible();
+      // 월별 키워드(연도별 묶음): "N월 단어"가 두 줄로 갈라지지 않는다
+      const months = appendix.locator("li span.inline-block");
+      expect(await months.count()).toBeGreaterThan(12);
+      const split = await months.evaluateAll((els) =>
+        els.filter((e) => e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).lineHeight) * 1.5).map((e) => e.textContent),
+      );
+      expect(split).toEqual([]);
     });
 
     test("미리보기 공유 화면에 가로 스크롤이 없다", async ({ page }) => {

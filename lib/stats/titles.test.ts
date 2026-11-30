@@ -26,6 +26,8 @@ describe("titleCards (v2.9 '누가 더 ___' 칭호, v3.3 공정하게)", () => {
       minReplyMessages: 10,
       minLaughChars: 10,
       minLongTexts: 20,
+      minLaughRate: 0.3,
+      minLongRate: 0.02,
       minNight: 5,
       minNightMessages: 20,
       shareRatio: 0.7,
@@ -95,6 +97,43 @@ describe("titleCards (v2.9 '누가 더 ___' 칭호, v3.3 공정하게)", () => {
       ["laugh", "영희"],
       ["owl", "민지"],
     ]);
+  });
+
+  it("의미 없는 비율은 칭호를 주지 않는다: 모두 ㅋ·장문이 거의 없는 단톡에서 '글 하나에 ㅋ 0개'·'글의 0%'가 나오지 않는다", () => {
+    // 실제 리포트(2026-11-30)에서 본 모양: 셋 다 ㅋ를 거의 안 쓰고 장문도 거의 없다. 1위가 집착왕이라 다음 사람에게 넘어가던 것
+    const quiet = stats({
+      total: 3000,
+      byPerson: { 형: 1000, 창: 1000, 인: 1000 },
+      initiations: { 형: 60, 창: 20, 인: 20 },
+      laughChars: { 형: 40, 창: 30, 인: 35 },
+      style: { 형: style(900, 3), 창: style(900, 2), 인: style(900, 4) },
+    });
+    const keys = titleCards(quiet).map((t) => t.key);
+    expect(keys).not.toContain("laugh");
+    expect(keys).not.toContain("essay");
+    expect(titleCards(quiet).map((t) => t.value).join(" ")).not.toMatch(/ㅋ 0개|글의 0%/);
+  });
+
+  it("단톡은 하한 아래 사람에게 칭호를 넘기지 않는다: 1위만 하한을 넘으면 1위가 겹쳐 받는다", () => {
+    const g = stats({
+      total: 900,
+      byPerson: { 민지: 300, 영희: 300, 철수: 300 },
+      initiations: { 민지: 30, 영희: 5, 철수: 5 }, // 집착왕 민지
+      laughChars: { 민지: 100, 영희: 25, 철수: 0 }, // ㅋ 민지 1.0, 영희 0.25(하한 0.3 아래)
+      style: { 민지: style(100, 5), 영희: style(100, 1), 철수: style(100, 0) }, // 장문 민지 5%, 영희 1%(하한 2% 아래)
+    });
+    const t = Object.fromEntries(titleCards(g).map((c) => [c.key, c.value]));
+    expect(t.laugh).toBe("민지 · 글 하나에 ㅋ 1개");
+    expect(t.essay).toBe("민지 · 글의 5%");
+  });
+
+  it("1:1은 1위가 하한을 넘을 때만 두 사람을 견준다", () => {
+    const low = stats({ ...pair, laughChars: { 민지: 60, 철수: 20 }, style: { 민지: style(300, 3), 철수: style(250, 2) } });
+    const keys = titleCards(low).map((c) => c.key);
+    expect(keys).not.toContain("laugh"); // 민지 0.2 < 0.3
+    expect(keys).not.toContain("essay"); // 민지 1% < 2%
+    const vs = stats({ ...pair, laughChars: { 민지: 100, 철수: 20 } }); // 민지 0.33 ≥ 0.3, 철수 0.08도 vs에 남는다
+    expect(titleCards(vs).find((c) => c.key === "laugh")?.value).toBe("민지 0.3개 vs 철수 0.1개");
   });
 
   it("spread: 70% 선, 작을수록 좋은 칭호는 1/0.7 선, 아직 칭호 없는 다음 순위를 본다", () => {

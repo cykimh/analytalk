@@ -29,6 +29,10 @@ export const TITLE_RULES = {
   minLaughChars: 10,
   /** ㅋ 비율·장문 비율을 견줄 사람의 글 메시지 수 하한 */
   minLongTexts: 20,
+  /** ㅋ 폭격기: 글 메시지당 ㅋ 글자 수 하한. 이보다 적은 사람은 견주지 않는다(모두 적으면 칭호를 뺀다. "글 하나에 ㅋ 0개" 방지) */
+  minLaughRate: 0.3,
+  /** 장문 장인: 장문 비율 하한. 이보다 적은 사람은 견주지 않는다(모두 적으면 칭호를 뺀다. "글의 0%" 방지) */
+  minLongRate: 0.02,
   /** 새벽요정의 밤 메시지 수 하한(그 사람) */
   minNight: 5,
   /** 새벽요정 비율을 견줄 사람의 메시지 수 하한 */
@@ -84,6 +88,8 @@ export function titleCards(stats: ChatStats): TitleCard[] {
   const people = Object.keys(stats.byPerson);
   const pair = people.length === 2;
   const drafts: Draft[] = [];
+  /** 비율 하한: 1:1은 1위가 하한을 넘을 때만 두 사람을 견주고, 단톡은 하한 아래 사람을 순위에서 뺀다(그 사람에게 칭호가 넘어가지 않게) */
+  const atLeast = (ranked: Row[], min: number): Row[] => (pair ? (ranked.length > 0 && ranked[0][1] >= min ? ranked : []) : ranked.filter(([, v]) => v >= min));
 
   const starts = desc(rowsOf(stats.initiations));
   const totalStarts = starts.reduce((n, [, v]) => n + v, 0);
@@ -106,21 +112,27 @@ export function titleCards(stats: ChatStats): TitleCard[] {
     }
   }
 
-  const laughs = desc(
-    Object.entries(stats.laughChars ?? {})
-      .filter(([name, n]) => n >= TITLE_RULES.minLaughChars && (stats.style?.[name]?.texts ?? 0) >= TITLE_RULES.minLongTexts)
-      .map(([name, n]): Row => [name, n / stats.style![name].texts]),
+  const laughs = atLeast(
+    desc(
+      Object.entries(stats.laughChars ?? {})
+        .filter(([name, n]) => n >= TITLE_RULES.minLaughChars && (stats.style?.[name]?.texts ?? 0) >= TITLE_RULES.minLongTexts)
+        .map(([name, n]): Row => [name, n / stats.style![name].texts]),
+    ),
+    TITLE_RULES.minLaughRate,
   );
-  if (laughs.length > 0 && laughs[0][1] > 0) {
+  if (laughs.length > 0) {
     drafts.push({ base: { key: "laugh", emoji: "🤣", title: "ㅋ 폭격기", desc: "글 메시지당 ㅋ가 가장 많다" }, ranked: laughs, show: oneDecimal, solo: (v) => `글 하나에 ㅋ ${oneDecimal(v)}` });
   }
 
-  const long = desc(
-    Object.entries(stats.style ?? {})
-      .filter(([, st]) => st.texts >= TITLE_RULES.minLongTexts)
-      .map(([name, st]): Row => [name, st.long / st.texts]),
+  const long = atLeast(
+    desc(
+      Object.entries(stats.style ?? {})
+        .filter(([, st]) => st.texts >= TITLE_RULES.minLongTexts)
+        .map(([name, st]): Row => [name, st.long / st.texts]),
+    ),
+    TITLE_RULES.minLongRate,
   );
-  if (long.length > 0 && long[0][1] > 0) {
+  if (long.length > 0) {
     drafts.push({ base: { key: "essay", emoji: "📜", title: "장문 장인", desc: `${LONG_MESSAGE_CHARS}자 이상 메시지 비율 1위` }, ranked: long, show: formatPercent, solo: (v) => `글의 ${formatPercent(v)}` });
   }
 
