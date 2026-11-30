@@ -84,6 +84,20 @@ export function wordsOf(text: string, hidden?: (word: string) => boolean): strin
   return out;
 }
 
+/**
+ * 글 메시지 하나에서 야·아를 붙여 부른 꼴(조사를 뗀 것): "엽이야 뭐해" → 엽이, "준형아" → 준형.
+ * 호칭 지도(nicknames)가 '부르는 증거'로만 쓴다(저장하지 않는다)
+ */
+export function vocativeBases(text: string): string[] {
+  const body = text.replace(URL_RE, " ").replace(EMAIL_RE, " ");
+  const out: string[] = [];
+  for (const [raw] of body.matchAll(TOKEN_RE)) {
+    if (/^[A-Za-z]/.test(raw) || raw.length < 3 || raw.length > WORD_MAX_CHARS) continue;
+    if (raw.endsWith("야") || raw.endsWith("아")) out.push(raw.slice(0, -1));
+  }
+  return out;
+}
+
 /** 단어 수 표 → 두 번 이상 쓴 단어 TOP n(많은 순, 같으면 가나다·알파벳 순) */
 export function topOf(counts: Map<string, number>, n: number): [string, number][] {
   return [...counts]

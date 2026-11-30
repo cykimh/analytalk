@@ -4,6 +4,9 @@
 //   exact  같은 꼴(찬희, 으리형 → 으리)           N1 같은 글자 수에 받침·초성 계열·모음이 거의 같음(밈수 → 민수)
 //   N2 받침이 다음 글자로 넘어간 애칭(차니·짜니 → 찬희, 미누 → 민수)   N3 끝 글자(받침 있음) + 이(엽이 → 창엽)
 //   N4 이름이 끝에 붙은 긴 말(클밍정찬희 → 찬희, 앞이 세 글자 이상)
+// 퍼지 짝짓기(N1~N3)는 부르는 증거가 있을 때만 인정한다: 같은 보낸 사람이 그 꼴을 야·아·형·오빠·누나·언니·님·쌤과 같이 쓰거나 @멘션으로 쓴 적이 있어야 한다(N4는 이름이 통째로 들어 있어 증거가 필요 없다).
+// 흔한 낱말·흔한 다른 이름 꼴·흔한 한 글자 명사(형이·일이)는 증거가 있어도 막는다. 분석에서 뺀 멤버의 이름 꼴은 미끼 후보로 같이 견준다:
+// 1위가 뺀 멤버이거나 뺀 멤버와 비용 차가 AMBIGUOUS_GAP 미만이면 그 말은 어디에도 남기지 않는다.
 // 두 멤버에 비슷하면(비용 차이가 AMBIGUOUS_GAP 미만) 버린다. 보낸 사람 자신·분석에서 뺀 멤버는 처음부터 없다(대상은 stats의 멤버 키뿐,
 // 단어는 이미 뺀 멤버 이름을 거른 것).
 // 결과: nicknames(보낸 사람 → 대상 → [호칭, 횟수]), called(대상 → 불린 횟수: 호칭 + 이름을 그대로 쓴 것), words(호칭·이름으로 잡힌 단어 — 단어 목록·월별 키워드에서 뺀다)
@@ -30,7 +33,19 @@ const HONORIFICS = ["이형", "형님", "누나", "언니", "오빠", "선배", 
 /** 이름 뒤에 붙는 조사·애칭 꼬리. 떼어도 이름을 그대로 쓴 것으로 센다(호칭이 아니다) */
 const PLAIN_TAILS = ["아", "야", "이", "가"];
 /** 이름과 모양이 닮았을 뿐인 흔한 말 */
-const COMMON = new Set(["미니", "하니", "아니", "어니", "이니", "다니", "가니", "그니", "저니", "사니", "보니", "아이", "하나", "나나"]);
+const COMMON = new Set([
+  "미니", "하니", "아니", "어니", "이니", "다니", "가니", "그니", "저니", "사니", "보니", "아이", "하나", "나나",
+  // 흔한 낱말
+  "현지", "수지", "유지", "미수", "소리", "정미", "지금", "시기", "소지", "주소", "고수", "보수", "도수",
+  // 흔한 다른 이름 꼴(멤버와 한두 소리만 다른 다른 사람)
+  "지영", "서영", "유나", "윤지", "은지", "예지", "지은", "소영", "수영", "지연", "지현", "혜진", "하은", "서윤",
+]);
+/** N3(끝 글자 + 이)에서 끝 글자가 이것이면 말(형이·일이·정이·운이)이지 별명이 아니다. 받침 있는 흔한 한 글자 명사 */
+const COMMON_ONE_SYLLABLE = new Set(
+  [..."형일정진운결선산강남돈말길집잠맛물밥힘꿈몸맘빛복눈손발팔밤낮빚뜻값삶숨땀짐꽃옷살술벌탈일국문답돌들솜곰판약장감방상공봄춤환흥몫꼴멋참안"],
+);
+/** 뒤에 붙어 부르는 증거가 되는 호칭 */
+const EVIDENCE_TAILS = new Set(["아", "야"]);
 
 const SYL_BASE = 0xac00;
 const parts = (c: string) => {
@@ -61,20 +76,23 @@ function sylCost(a: string, b: string): number {
 
 const isHangul = (s: string) => /^[가-힣]+$/.test(s);
 
-/** 단어 b가 이름 꼴 f와 얼마나 닮았나: 비용(작을수록 닮음). 안 닮으면 null */
-function fuzzyCost(b: string, f: string): number | null {
+/** 단어 b가 이름 꼴 f와 얼마나 닮았나: 비용(작을수록 닮음)과 부르는 증거가 필요한지(N4만 불필요). 안 닮으면 null */
+function fuzzyCost(b: string, f: string): { cost: number; needsEvidence: boolean } | null {
   if (!isHangul(b) || !isHangul(f) || COMMON.has(b)) return null;
   const bs = [...b];
   const fs = [...f];
   // N4: 이름이 끝에 붙은 긴 말
-  if (bs.length >= fs.length + NICKNAME_RULES.minPrefix && b.endsWith(f)) return 0.4;
-  // N3: 끝 글자(받침 있음) + 이
-  if (bs.length === 2 && b[1] === "이" && fs.length >= 2 && parts(fs[fs.length - 1]).final !== 0 && b[0] === fs[fs.length - 1]) return 0.5;
+  if (bs.length >= fs.length + NICKNAME_RULES.minPrefix && b.endsWith(f)) return { cost: 0.4, needsEvidence: false };
+  const withEvidence = (cost: number | null) => (cost === null ? null : { cost, needsEvidence: true });
+  // N3: 끝 글자(받침 있음) + 이. 흔한 한 글자 명사는 말이라 뺀다
+  if (bs.length === 2 && b[1] === "이" && fs.length >= 2 && parts(fs[fs.length - 1]).final !== 0 && b[0] === fs[fs.length - 1]) {
+    return COMMON_ONE_SYLLABLE.has(b[0]) ? null : withEvidence(0.5);
+  }
   if (bs.length !== fs.length) return null;
   // N1: 글자마다 비용을 더한다
   let sum = 0;
   for (let i = 0; i < bs.length; i++) sum += sylCost(bs[i], fs[i]);
-  if (sum <= NICKNAME_RULES.maxCost) return sum;
+  if (sum <= NICKNAME_RULES.maxCost) return withEvidence(sum);
   // N2: 첫 글자의 받침이 다음 글자 초성으로 넘어간다(찬희 → 차니). 다음 글자 모음은 ㅣ 또는 이름 것과 같을 때만
   if (bs.length >= 2) {
     const f0 = parts(fs[0]);
@@ -92,7 +110,7 @@ function fuzzyCost(b: string, f: string): number | null {
       (b1.vowel === V_I || b1.vowel === f1.vowel) &&
       bs.slice(2).join("") === fs.slice(2).join("")
     ) {
-      return 0.4 + (b0.init === f0.init ? 0 : 0.3);
+      return withEvidence(0.4 + (b0.init === f0.init ? 0 : 0.3));
     }
   }
   return null;
@@ -105,16 +123,16 @@ interface Match {
   cost: number;
 }
 
-/** 단어에서 호칭을 뗀 꼴들: [꼴, 호칭을 뗐나(호칭이면 'honor', 조사 꼴이면 'plain')] */
-function bases(word: string): { base: string; tail: "none" | "honor" | "plain" }[] {
-  const out: { base: string; tail: "none" | "honor" | "plain" }[] = [{ base: word, tail: "none" }];
+/** 단어에서 호칭을 뗀 꼴들: [꼴, 호칭을 뗐나(호칭이면 'honor', 조사 꼴이면 'plain'), 부르는 증거(호칭이나 아·야를 뗐다)] */
+function bases(word: string): { base: string; tail: "none" | "honor" | "plain"; called: boolean }[] {
+  const out: { base: string; tail: "none" | "honor" | "plain"; called: boolean }[] = [{ base: word, tail: "none", called: false }];
   for (const [list, tail] of [
     [HONORIFICS, "honor"],
     [PLAIN_TAILS, "plain"],
   ] as const) {
     for (const t of list) {
       if (word.endsWith(t) && word.length - t.length >= 2) {
-        out.push({ base: word.slice(0, -t.length), tail });
+        out.push({ base: word.slice(0, -t.length), tail, called: tail === "honor" || EVIDENCE_TAILS.has(t) });
         break;
       }
     }
@@ -133,6 +151,14 @@ export interface NicknameResult {
   callWords: Set<string>;
 }
 
+/** 호칭 짝짓기의 곁가지 입력 */
+export interface NicknameOptions {
+  /** 보낸 사람 → 그 사람이 야·아를 붙여 부른 꼴(조사를 뗀 것). 호칭(형·오빠 …)·@멘션은 words·mentions에서 읽는다 */
+  vocatives?: Record<string, ReadonlySet<string>>;
+  /** 분석에서 뺀 멤버의 표시 이름·원래 이름. 퍼지 짝짓기에서 미끼 후보로만 쓴다(결과에는 나오지 않는다) */
+  excluded?: readonly string[];
+}
+
 /**
  * @param words 보낸 사람 → 단어 → 쓴 횟수(words.ts, 뺀 멤버 이름은 이미 거른 것)
  * @param mentions 보낸 사람 → @멘션으로 쓴 단어 → 횟수
@@ -142,6 +168,7 @@ export function findNicknames(
   words: Record<string, ReadonlyMap<string, number>>,
   mentions: Record<string, ReadonlyMap<string, number>>,
   members: readonly string[],
+  opts: NicknameOptions = {},
 ): NicknameResult {
   // 이름 꼴 → 멤버. 둘 이상에 겹치는 꼴은 누구인지 몰라 뺀다
   const formOwner = new Map<string, string | null>();
@@ -151,12 +178,37 @@ export function findNicknames(
     ownForms.set(m, forms);
     for (const f of forms) formOwner.set(f, formOwner.has(f) && formOwner.get(f) !== m ? null : m);
   }
-  const cache = new Map<string, Match | null>();
+  // 뺀 멤버의 꼴(넣은 멤버와 같은 꼴은 누구인지 몰라 미끼로 쓰지 않는다)
+  const decoyForms = [...new Set((opts.excluded ?? []).flatMap((n) => [...nameForms(n), n.toLowerCase()]).filter((f) => f.length >= 2 && !formOwner.has(f)))];
 
-  const classify = (word: string, fuzzy: boolean): Match | null => {
-    const key = `${fuzzy ? 1 : 0}${word}`;
-    const hit = cache.get(key);
-    if (hit !== undefined) return hit;
+  interface Rank {
+    target: string;
+    cost: number;
+    decoy: boolean;
+    needsEvidence: boolean;
+  }
+  // 꼴 하나가 멤버·미끼마다 얼마나 닮았나(보낸 사람과 무관하니 꼴마다 한 번만 센다)
+  const rankCache = new Map<string, Rank[]>();
+  const ranksOf = (base: string): Rank[] => {
+    const hit = rankCache.get(base);
+    if (hit) return hit;
+    const best = new Map<string, Rank>();
+    const consider = (target: string, f: string, decoy: boolean) => {
+      const c = fuzzyCost(base, f);
+      if (!c) return;
+      const key = `${decoy ? 1 : 0}${target}`;
+      const prev = best.get(key);
+      if (!prev || c.cost < prev.cost) best.set(key, { target, cost: c.cost, decoy, needsEvidence: c.needsEvidence });
+    };
+    for (const [m, forms] of ownForms) for (const f of forms) consider(m, f, false);
+    for (const f of decoyForms) consider(f, f, true);
+    const out = [...best.values()].sort((a, b) => a.cost - b.cost);
+    rankCache.set(base, out);
+    return out;
+  };
+
+  /** evidence: 그 보낸 사람이 부르는 말(야·아·호칭·@멘션)과 같이 쓴 꼴들. null이면 이 단어는 뺀 멤버와 얽혀 어디에도 남기지 않는다 */
+  const classify = (word: string, fuzzy: boolean, evidence: ReadonlySet<string>): Match | null | "drop" => {
     let best: Match | null = null;
     // 같은 꼴(조사·호칭 꼬리를 떼고도)
     for (const { base, tail } of bases(word)) {
@@ -168,21 +220,26 @@ export function findNicknames(
       }
     }
     if (!best && fuzzy) {
-      const costs = new Map<string, number>();
-      for (const { base } of bases(word)) {
-        for (const [m, forms] of ownForms) {
-          for (const f of forms) {
-            const c = fuzzyCost(base, f);
-            if (c !== null && c < (costs.get(m) ?? Infinity)) costs.set(m, c);
-          }
+      const merged = new Map<string, Rank>();
+      for (const { base, called } of bases(word)) {
+        for (const r of ranksOf(base)) {
+          if (r.needsEvidence && !called && !evidence.has(base)) continue;
+          const key = `${r.decoy ? 1 : 0}${r.target}`;
+          const prev = merged.get(key);
+          if (!prev || r.cost < prev.cost) merged.set(key, r);
         }
       }
-      const ranked = [...costs].sort((a, b) => a[1] - b[1]);
-      if (ranked.length > 0 && (ranked.length === 1 || ranked[1][1] - ranked[0][1] >= NICKNAME_RULES.ambiguousGap)) {
-        best = { target: ranked[0][0], kind: "nick", cost: ranked[0][1] };
+      const ranked = [...merged.values()].sort((a, b) => a.cost - b.cost);
+      if (ranked.length > 0) {
+        const top = ranked[0];
+        // 1위가 뺀 멤버이거나 뺀 멤버와 비슷하면 누구 얘기인지 몰라 버린다
+        const nearDecoy = ranked.some((r) => r.decoy && r.cost - top.cost < NICKNAME_RULES.ambiguousGap);
+        if (top.decoy || nearDecoy) return "drop";
+        if (ranked.length === 1 || ranked[1].cost - top.cost >= NICKNAME_RULES.ambiguousGap) {
+          best = { target: top.target, kind: "nick", cost: top.cost };
+        }
       }
     }
-    cache.set(key, best);
     return best;
   };
 
@@ -192,10 +249,13 @@ export function findNicknames(
   const callWords = new Set<string>();
   for (const [sender, counts] of Object.entries(words)) {
     const ment = mentions[sender];
+    // 부르는 증거: 이 사람이 야·아·호칭을 붙여 쓴 꼴, @멘션으로 쓴 꼴
+    const evidence = new Set<string>([...(opts.vocatives?.[sender] ?? []), ...(ment?.keys() ?? [])]);
+    for (const word of counts.keys()) for (const { base, called } of bases(word)) if (called) evidence.add(base);
     for (const [word, n] of counts) {
       const candidate = n >= NICKNAME_RULES.minCount || (ment?.get(word) ?? 0) >= NICKNAME_RULES.minMentions;
-      const m = classify(word, candidate);
-      if (!m || m.target === sender) continue;
+      const m = classify(word, candidate, evidence);
+      if (!m || m === "drop" || m.target === sender) continue;
       called[m.target] = (called[m.target] ?? 0) + n;
       callWords.add(word);
       if (m.kind === "nick" && candidate) {

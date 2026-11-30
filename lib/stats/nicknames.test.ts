@@ -2,8 +2,18 @@ import { describe, expect, it } from "vitest";
 import { findNicknames, NICKNAME_RULES, nicknamesByTarget, nicknameRows } from "./nicknames";
 
 const M = (o: Record<string, number>) => new Map(Object.entries(o));
-const find = (sender: string, words: Record<string, number>, members: string[], mentions: Record<string, number> = {}) =>
-  findNicknames({ [sender]: M(words) }, { [sender]: M(mentions) }, members);
+/** voc: 그 보낸 사람이 야·아를 붙여 부른 꼴. 기본은 words의 모든 꼴(= 모두 "차니야"처럼 불러 본 것). [] 면 증거 없음 */
+const find = (
+  sender: string,
+  words: Record<string, number>,
+  members: string[],
+  mentions: Record<string, number> = {},
+  extra: { voc?: string[]; excluded?: string[] } = {},
+) =>
+  findNicknames({ [sender]: M(words) }, { [sender]: M(mentions) }, members, {
+    vocatives: { [sender]: new Set(extra.voc ?? Object.keys(words)) },
+    excluded: extra.excluded,
+  });
 const MEMBERS = ["민수", "찬희", "으리", "창엽"];
 
 describe("호칭 지도(v3.3)", () => {
@@ -81,5 +91,80 @@ describe("호칭 지도(v3.3)", () => {
     const n = { 철수: { 민지: [["민찌", 5]] as [string, number][] } };
     expect(nicknameRows(n, ["민지", "철수"], 3)).toEqual([{ name: "철수", targets: [{ target: "민지", terms: [["민찌", 5]], total: 5 }] }]);
     expect(nicknameRows(undefined, ["민지"], 3)).toEqual([]);
+  });
+
+  // ── v3.3 리뷰 I1·I2 ──
+
+  const REVIEW_TABLE: [string, string, string][] = [
+    ["준형", "형이", "형이 해줄게"],
+    ["준일", "일이", "일이 너무 많아"],
+    ["은정", "정이", "정이 많이 들었다"],
+    ["수진", "진이", "진이 다 빠졌어"],
+    ["수진", "수지", "수지 신곡"],
+    ["지운", "운이", "운이 좋았네"],
+    ["한결", "결이", "결이 다르다"],
+    ["현진", "현지", "현지에서 먹은"],
+    ["유진", "유지", "현상 유지 중"],
+    ["민수", "미수", "미수 처리됐어"],
+    ["솔비", "소리", "소리 좀 줄여"],
+    ["서연", "서영", "서영이랑"],
+    ["윤아", "유나", "유나 결혼한대"],
+  ];
+
+  it.each(REVIEW_TABLE)("오탐(I1, 증거 없음): %s에게 '%s'(%s)를 10번 써도 별명이 아니다", (member, word) => {
+    const r = find("영희", { [word]: 10 }, [member, "철수"], {}, { voc: [] });
+    expect(r.nicknames).toEqual({});
+    expect(r.called).toEqual({});
+    expect(r.nickWords.size).toBe(0);
+  });
+
+  it.each(REVIEW_TABLE)("오탐(I1, 야를 붙여 써도): %s에게 '%s'는 흔한 말·다른 이름·한 글자 명사라 별명이 아니다", (member, word) => {
+    const r = find("영희", { [word]: 10 }, [member, "철수"], {}, { voc: [word] });
+    expect(r.nicknames).toEqual({});
+    expect(r.called).toEqual({});
+  });
+
+  it("증거가 있으면 받는다: 엽이야·엽이형·@엽이(N3), 차니야(N2), 밈수야(N1)", () => {
+    expect(find("영희", { 엽이: 6 }, MEMBERS, {}, { voc: ["엽이"] }).nicknames.영희.창엽).toEqual([["엽이", 6]]);
+    expect(find("영희", { 엽이: 6 }, MEMBERS, {}, { voc: [] }).nicknames).toEqual({});
+    // 같은 꼴을 호칭(형)과 같이 쓴 적이 있으면 증거다
+    expect(find("영희", { 엽이: 6, 엽이형: 5 }, MEMBERS, {}, { voc: [] }).nicknames.영희.창엽).toEqual([["엽이", 6], ["엽이형", 5]]);
+    // @멘션도 증거다
+    expect(find("영희", { 엽이: 6 }, MEMBERS, { 엽이: 1 }, { voc: [] }).nicknames.영희.창엽).toEqual([["엽이", 6]]);
+    expect(find("영희", { 차니: 6 }, MEMBERS, {}, { voc: [] }).nicknames).toEqual({});
+    expect(find("영희", { 밈수: 6 }, MEMBERS, {}, { voc: [] }).nicknames).toEqual({});
+    expect(find("영희", { 밈수: 6 }, MEMBERS, {}, { voc: ["밈수"] }).nicknames.영희.민수).toEqual([["밈수", 6]]);
+  });
+
+  it("증거는 같은 보낸 사람 것만: 다른 사람이 야를 붙인 꼴은 쓰지 않는다", () => {
+    const r = findNicknames({ 영희: M({ 엽이: 6 }), 철수: M({ 대전: 1 }) }, {}, MEMBERS, { vocatives: { 철수: new Set(["엽이"]) } });
+    expect(r.nicknames).toEqual({});
+  });
+
+  it("N4(이름이 통째로 든 긴 말)는 증거가 필요 없다", () => {
+    expect(find("영희", { 클밍정찬희: 6 }, MEMBERS, {}, { voc: [] }).nicknames.영희.찬희).toEqual([["클밍정찬희", 6]]);
+  });
+
+  it("I2: 뺀 멤버와 비슷하면 그 말은 map·called·nickWords 어디에도 없다", () => {
+    const members = ["민수", "윤진"];
+    // 증거는 있어도 윤지(뺀 멤버)와 윤진에 똑같이 비슷해 버린다
+    const r = find("민수", { 유니: 10 }, members, {}, { excluded: ["윤지"] });
+    expect(r.nicknames).toEqual({});
+    expect(r.called).toEqual({});
+    expect(r.nickWords.size).toBe(0);
+    expect(r.callWords.size).toBe(0);
+    // 뺀 멤버가 없으면 같은 말이 윤진의 별명이다(대조)
+    expect(find("민수", { 유니: 10 }, members).nicknames.민수.윤진).toEqual([["유니", 10]]);
+  });
+
+  it("I2: 차니는 뺀 멤버 찬희와 넣은 멤버 찬우에 똑같이 비슷해 버린다", () => {
+    const r = find("민수", { 차니: 10 }, ["민수", "찬우"], {}, { excluded: ["찬희"] });
+    expect(r.nicknames).toEqual({});
+    expect(r.called).toEqual({});
+  });
+
+  it("I2: 뺀 멤버의 이름꼴이 넣은 멤버와 같으면 미끼로 쓰지 않는다", () => {
+    const r = find("영희", { 차니: 10 }, MEMBERS, {}, { excluded: ["찬희"] });
+    expect(r.nicknames.영희.찬희).toEqual([["차니", 10]]);
   });
 });

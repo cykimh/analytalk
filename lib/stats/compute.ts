@@ -6,7 +6,7 @@ import { findCrossedPatterns } from "./crossed";
 import { type MonthKeyword, type MonthWordStat, KEYWORD_RULES, monthlyKeywords } from "./keywords";
 import { findNicknames } from "./nicknames";
 import { countReplyPairs, type ReplyPairs } from "./pairs";
-import { hiddenWordFilter, topOf, wordsOf } from "./words";
+import { hiddenWordFilter, topOf, vocativeBases, wordsOf } from "./words";
 
 export interface MonthStats {
   count: Record<string, number>;
@@ -225,6 +225,8 @@ export function computeStats(messages: ChatMessage[], opts: { hiddenNames?: read
   const habits: Record<string, Habits> = {};
   const words: Record<string, Map<string, number>> = {};
   const mentions: Record<string, Map<string, number>> = {};
+  /** 보낸 사람 → 야·아를 붙여 부른 꼴(호칭 지도의 '부르는 증거'. 저장하지 않는다) */
+  const vocatives: Record<string, Set<string>> = {};
   const allIntervals: number[] = [];
   const media: ChatStats["media"] = {};
   const addressTerms: ChatStats["addressTerms"] = {};
@@ -311,6 +313,7 @@ export function computeStats(messages: ChatMessage[], opts: { hiddenNames?: read
       if (plain !== m.text) hb.link++;
       const counts = (words[who] ??= new Map());
       for (const w of wordsOf(m.text, hidden)) counts.set(w, (counts.get(w) ?? 0) + 1);
+      for (const v of vocativeBases(m.text)) (vocatives[who] ??= new Set()).add(v);
       for (const at of m.text.matchAll(MENTION_RE)) {
         const ment = (mentions[who] ??= new Map());
         for (const w of wordsOf(at[1], hidden)) ment.set(w, (ment.get(w) ?? 0) + 1);
@@ -409,7 +412,7 @@ export function computeStats(messages: ChatMessage[], opts: { hiddenNames?: read
   }
 
   // v3.3 호칭 지도·단짝 지도·월별 키워드. 호칭으로 잡힌 단어는 자주 쓰는 단어에서 뺀다(호칭 지도로 옮긴다)
-  const nick = findNicknames(words, mentions, Object.keys(byPerson));
+  const nick = findNicknames(words, mentions, Object.keys(byPerson), { vocatives, excluded: opts.hiddenNames });
   const monthKeywords = keywordsOf(msgs, words, new Set([...nick.callWords, ...Object.keys(byPerson).flatMap(nameForms)]), hidden);
   const topWords = Object.fromEntries(
     Object.entries(words).map(([who, counts]) => [who, topOf(new Map([...counts].filter(([w]) => !nick.nickWords.has(w))), TOP_WORDS)]),
