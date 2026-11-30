@@ -22,6 +22,12 @@ function fixture() {
 }
 const { idx, stats, members } = fixture();
 
+describe("renderStatText: 비밀번호 가리기(v3.3)", () => {
+  it("예전에 저장된 글 속 비밀번호는 그릴 때 가린다", () => {
+    expect(renderStatPlain("범스바 비번 120958* 였어요, 답장 {{stat:replyMedianMs.민지}}", stats)).toBe("범스바 비번 [비번] 였어요, 답장 4분");
+  });
+});
+
 describe("renderStatText", () => {
   it("자리표시자를 통계 값으로 채운다: ms → N분", () => {
     expect(renderStatText("답장 {{stat:replyMedianMs.민지}}", stats)).toEqual([

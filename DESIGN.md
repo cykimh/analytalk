@@ -121,6 +121,7 @@ UI 작업 전에 이 문서를 읽고 따른다. 값의 원본은 코드다: 토
 ## 버튼·누르는 영역·포커스
 
 - `Button`(`components/ui/button.tsx`) default는 44px, lg는 48px, 글자 16px. 리포트 화면에서 sm·xs를 쓰지 않는다
+- 업로드 확인 단계의 '분석 기간' 라디오(전체·최근 12/6/3개월, 대화보다 짧은 것만): 설명 16px, 한 줄 `min-h-11`. 기간을 바꾸면 페이로드를 다시 만든다
 - 버튼이 아닌 링크·체크박스·라디오도 누르는 영역을 44px 이상으로(`min-h-11`, 감싼 label에 `py-2.5`). 체크박스·라디오는 18px
 - 키보드 포커스는 모든 버튼·링크·입력칸이 같은 2px 잉크 테두리(`outline-2 outline-offset-2 outline-foreground`). 옅은 ring(`ring-ring/50`·`ring-destructive/20`)은 종이 위에서 안 보여 쓰지 않는다
 

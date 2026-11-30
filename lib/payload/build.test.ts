@@ -350,8 +350,9 @@ describe("buildPayload: 마지막 메시지 한 줄이 예산보다 길 때", ()
   const MSG = /^m(\d+)\|\d{2}:\d{2}\|[A-Z]{1,3}\|(.*)$/;
   /** transcript의 메시지 줄 본문들 */
   const bodies = (block: string) => lines(block).flatMap((l) => MSG.exec(l)?.slice(2) ?? []);
+  // compact: false = v2.6까지의 줄 모양. v3.3의 긴 글 자르기(TEXT_MAX_CHARS)가 끼지 않아 가장 최근 줄 자르기만 본다
   const group = (messages: ChatMessage[], tokenBudget: number) =>
-    buildPayload({ messages, tone: "warm", concept: "group", kind: "group", tokenBudget, tokensPerChar: 1 });
+    buildPayload({ messages, tone: "warm", concept: "group", kind: "group", tokenBudget, tokensPerChar: 1, compact: false });
 
   it("5000자 메시지 1건, 예산 1,000: 본문을 잘라 …로 끝내고 transcript에 1건 넣는다", () => {
     const text = "오늘 있었던 일을 길게 적어 볼게 ".repeat(300).slice(0, 5000);
@@ -540,7 +541,9 @@ describe("isReaction·foldedCount", () => {
     expect(foldedCount("[삭제된 메시지×2]")).toBe(2);
     expect(foldedCount("ㅋㅋ×5")).toBe(5);
     expect(foldedCount("ㅋㅋ")).toBe(1);
-    for (const s of ["치킨?", "ㅋㅋx5", "[사진x3]", "[링크:youtube.com]", "[가림:전화]", "ㅋㅋ 진짜×2"]) expect([s, foldedCount(s)]).toEqual([s, null]);
+    // v3.3: 같은 글을 접은 칸(`글×n`)도 그 메시지 수다. 글 속 ×는 partText가 x로 바꿔 둔다
+    expect(foldedCount("ㅋㅋ 진짜×2")).toBe(2);
+    for (const s of ["치킨?", "ㅋㅋx5", "[사진x3]", "[링크:youtube.com]", "[가림:전화]", "이거 ×2 해"]) expect([s, foldedCount(s)]).toEqual([s, null]);
   });
 });
 
@@ -734,11 +737,15 @@ describe("buildPayload v2.7: 몰아 보내는 큰 단톡방(전체 기간에서 
       expect([ref, m.kind, isReaction(m.text)]).toEqual([ref, "text", false]);
       expect([ref, line.sender]).toEqual([ref, m.sender]);
       expect([ref, line.at]).toEqual([ref, `${iso(m.ts).slice(0, 16)}:00+09:00`]);
-      expect([ref, line.text]).toEqual([ref, m.text.replace(/\n/g, " ⏎ ")]);
+      // v3.3: 긴 글은 앞 TEXT_MAX_CHARS자에서 잘려 …로 끝난다
+      const full = m.text.replace(/\n/g, " ⏎ ");
+      expect([ref, line.text === full || (line.text.endsWith("…") && full.startsWith(line.text.slice(0, -1)))]).toEqual([ref, true]);
     }
     // 접은 것만 든 줄은 마지막 줄뿐이다(혼자인 반응·미디어는 앞 줄에 접거나 뺀다)
     const bodies = readBlock(p.transcript).flatMap((l) => (l.type === "message" ? [l.body] : []));
-    for (const b of bodies.slice(0, -1)) expect(b.split(BUNDLE_SEP).some((part) => foldedCount(part) === null)).toBe(true);
+    // (v3.3: 같은 글을 접은 `글×n` 칸은 글 칸이다)
+    const isText = (part: string) => foldedCount(part) === null || (!part.startsWith("[") && !isReaction(part.replace(/×\d+$/, "")));
+    for (const b of bodies.slice(0, -1)) expect(b.split(BUNDLE_SEP).some(isText)).toBe(true);
   });
 
   it("회귀: 같은 예산에서 한 줄에 하나씩일 때보다 원본 메시지를 20% 넘게 더 보낸다", () => {
@@ -790,7 +797,13 @@ describe("buildPayload v2.7: 까다로운 본문 섞어 보기", () => {
           // 한 메시지 줄의 미디어는 표시 그대로다. 묶음 안 글은 구분자 글자만 전각으로, ×숫자 꼬리만 x로 바뀐다
           const marks: Partial<Record<ChatMessage["kind"], string>> = { photo: "[사진]", emoticon: "[이모티콘]", video: "[동영상]", deleted: "[삭제된 메시지]", file: "[파일]" };
           const body = m.kind === "text" ? maskPII(m.text.replace(/\n/g, " ⏎ ")).text : marks[m.kind]!;
-          const ok = line.text === body || line.text === body.replaceAll("¦", "￤") || line.text === body.replaceAll("¦", "￤").replace(/×(?=\d+\]?$)/, "x");
+          const swapped = body.replaceAll("¦", "￤");
+          const ok =
+            line.text === body ||
+            line.text === swapped ||
+            line.text === swapped.replace(/×(?=\d+\]?$)/, "x") ||
+            // v3.3: 긴 글은 앞 TEXT_MAX_CHARS자에서 잘려 …로 끝난다
+            (line.text.endsWith("…") && swapped.startsWith(line.text.slice(0, -1)));
           expect([seed, ref, ok]).toEqual([seed, ref, true]);
         }
       }

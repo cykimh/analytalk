@@ -7,22 +7,29 @@
 //   2단계 접기: 미디어·짧은 반응만 따로 보낸 것(같은 분 덩어리에 글이 없는 것)은 같은 사람의 바로 앞 줄 끝에 접고, 접을 곳이 없으면 뺀다.
 //     마지막 메시지는 빼지 않는다. 짧은 반응은 ㅋ 개수가 달라도 같은 반응으로 접는다(ㅋㅋ·ㅋㅋㅋ → ㅋㅋ×2).
 //   한 줄에 하나씩(예전 모양) → 1단계 → 2단계 순서로, 대화 전체가 처음 들어가는 단계를 쓰고 셋 다 안 들어가면 2단계에서 고른다(sampleRanges).
+//   v3.3: 이 셋으로도 안 들어가 고를 때는 3단계(dense)를 쓴다: 2단계 줄에 더해 긴 글을 앞 TEXT_MAX_CHARS자 + "…"로 자르고,
+//     같은 사람이 같은 분에 같은 글을 연달아 보낸 것(정확히 같은 글)을 한 칸 `글×n`으로 접는다(첫 번째가 그 메시지, 근거로 쓸 수 있다).
 //   payloadIndex는 묶음을 메시지마다 풀어 제 번호·본문을 기억한다(접은 칸은 근거로 쓰지 않는다). msgSent는 줄이 덮는 원본 메시지 수다.
 import {
   MAX_PAYLOAD_BYTES,
+  MEMBER_FLOOR,
   PROMPT_RESERVE_TOKENS,
   SAMPLE_BUSY_DAYS,
   SAMPLE_BUSY_SHARE,
   SAMPLE_CHUNKS_PER_MONTH,
+  SAMPLE_FLOOR_SHARE,
   SAMPLE_MIN_CHUNK_CHARS,
+  SAMPLE_RECENT_WEIGHT,
   SAMPLE_TAIL_SHARE,
   SILENCE_GAP_MS,
+  TEXT_MAX_CHARS,
 } from "@/lib/config";
 import type { PickableTone } from "@/lib/llm/concepts";
 import type { ChatMessage, MsgKind } from "@/lib/parse/parse";
 import { type ChatStats, computeStats } from "@/lib/stats/compute";
 import { statsForPrompt } from "@/lib/stats/view";
 import { type MaskCounts, type MaskKind, maskPII } from "./mask";
+import { filterSince, type SinceMonths } from "./period";
 
 export interface Payload {
   v: 2;
@@ -115,7 +122,7 @@ const MEDIA: Record<Exclude<MsgKind, "text">, string> = {
 };
 /** 묶음 칸 중 미디어: `[사진]` 또는 접은 `[사진×3]` */
 const MEDIA_PART = new RegExp(`^\\[(${Object.values(MEDIA).map((m) => m.slice(1, -1)).join("|")})(?:×([1-9]\\d*))?\\]$`, "u");
-/** 묶음 칸 중 접은 짧은 반응: `ㅋㅋ×5` */
+/** 묶음 칸 중 접은 짧은 반응·같은 글: `ㅋㅋ×5`, `네 알겠습니다×3`(v3.3) */
 const REACTION_RUN = /^(.+)×([1-9]\d*)$/u;
 
 /** 묶음 줄의 한 칸이 미디어·짧은 반응이면 그 칸이 덮는 메시지 수(×n이면 n, 아니면 1), 글이면 null */
@@ -123,7 +130,7 @@ export function foldedCount(part: string): number | null {
   const media = MEDIA_PART.exec(part);
   if (media) return media[2] ? Number(media[2]) : 1;
   const run = REACTION_RUN.exec(part);
-  if (run && isReaction(run[1])) return Number(run[2]);
+  if (run) return Number(run[2]);
   return isReaction(part) ? 1 : null;
 }
 
@@ -180,6 +187,11 @@ export function payloadIndex(p: Payload): Map<string, IndexEntry> {
     for (const part of line.body.split(BUNDLE_SEP)) {
       const n = foldedCount(part);
       if (n === null) index.set(`m${id}`, { sender, at, text: part, lineRef: line.ref });
+      else {
+        // v3.3: 같은 글을 접은 칸(`글×n`)은 첫 메시지를 인용할 수 있다. 미디어·짧은 반응을 접은 칸은 근거로 쓰지 않는다
+        const run = REACTION_RUN.exec(part);
+        if (run && !isReaction(run[1]) && !MEDIA_PART.test(run[1])) index.set(`m${id}`, { sender, at, text: run[1], lineRef: line.ref });
+      }
       id += n ?? 1;
     }
   }
@@ -238,9 +250,15 @@ interface Piece {
   body: string;
   masked: MaskCounts | null;
 }
-function piece(m: ChatLine): Piece {
+function piece(m: ChatLine, cut = false): Piece {
   if (m.kind !== "text") return { kind: "media", body: MEDIA[m.kind], masked: null };
   const r = maskPII(m.text.replace(LINE_BREAK, " ⏎ ").replace(/</g, "＜").replace(/>/g, "＞"));
+  // v3.3: 긴 글은 앞 TEXT_MAX_CHARS자만(붙여 넣은 기사·공지). 자른 앞부분은 다시 가려도 바뀌지 않게 CUT_TAIL을 뗀다(cutLine과 같다)
+  if (cut && r.text.length > TEXT_MAX_CHARS) {
+    let body = r.text.slice(0, TEXT_MAX_CHARS);
+    if (/[\uD800-\uDBFF]$/.test(body)) body = body.slice(0, -1);
+    return { kind: "text", body: `${body.replace(CUT_TAIL, "")}…`, masked: r.counts };
+  }
   return { kind: isReaction(r.text) ? "reaction" : "text", body: r.text, masked: r.counts };
 }
 
@@ -271,6 +289,8 @@ interface Unit {
  */
 function partText(p: Pick<Part, "kind" | "body" | "n">): string {
   if (p.kind === "text") {
+    // v3.3: 같은 글을 접은 칸 `글×n`(글 속 "¦"는 전각으로, 끝의 "×숫자"는 그대로 둔다: 마지막 ×가 접은 표시다)
+    if (p.n > 1) return `${p.body.replaceAll("¦", "￤")}×${p.n}`;
     if (!p.body.includes("¦") && !p.body.includes("×")) return p.body;
     const out = p.body.replaceAll("¦", "￤");
     return (foldedCount(out) ?? 1) > 1 ? out.replace(/×(?=[1-9]\d*\]?$)/u, "x") : out;
@@ -294,12 +314,13 @@ type Stamp = ReturnType<typeof kst>;
  * compact는 글 없는 덩어리(미디어·반응뿐)를 같은 사람의 바로 앞 줄(번호가 이어지고 같은 날)에 접고, 접을 곳이 없으면 뺀다.
  * 마지막 메시지가 든 덩어리는 빼지 않는다
  */
-function compactUnits(chat: ChatLine[], pieces: Piece[], stamp: Stamp[], style: LineStyle): Unit[] {
+function compactUnits(chat: ChatLine[], pieces: Piece[], stamp: Stamp[], style: LineStyle, dense = false): Unit[] {
   const n = chat.length;
   const keyOf = (p: Piece) => (p.kind === "reaction" && style === "compact" ? reactionKey(p.body) : p.body);
+  // dense(v3.3)면 같은 글도 같은 것으로 접는다(글 칸의 key는 본문 그대로)
   const partOf = (i: number): Part => {
     const p = pieces[i];
-    return { kind: p.kind, body: p.body, n: 1, key: p.kind === "text" ? "" : keyOf(p), text: partText({ kind: p.kind, body: p.body, n: 1 }) };
+    return { kind: p.kind, body: p.body, n: 1, key: p.kind === "text" && !dense ? "" : keyOf(p), text: partText({ kind: p.kind, body: p.body, n: 1 }) };
   };
   const unitOf = (i: number): Unit => {
     const part = partOf(i);
@@ -313,7 +334,7 @@ function compactUnits(chat: ChatLine[], pieces: Piece[], stamp: Stamp[], style: 
   const add = (u: Unit, i: number): boolean => {
     const p = pieces[i];
     const last = u.parts[u.parts.length - 1];
-    if (p.kind !== "text" && last.kind === p.kind && last.key === keyOf(p)) {
+    if ((p.kind !== "text" || dense) && last.kind === p.kind && last.key === keyOf(p)) {
       last.n++;
       u.chars -= last.text.length;
       last.text = partText(last);
@@ -424,14 +445,16 @@ export type BuildInput = {
    * 페이로드에는 싣지 않는다(뺀 멤버의 이름은 페이로드 어디에도 없다)
    */
   hiddenNames?: readonly string[];
+  /** v3.3 분석 기간: 마지막 메시지에서 이 개월 수 안의 메시지만 쓴다(통계·transcript·msgTotal·period 모두). null·생략은 전체 */
+  sinceMonths?: SinceMonths;
 };
 
 /** buildPayloadForBudget이 anchors + transcript에 남겨야 하는 최소 몫 */
 const MIN_TEXT_BUDGET = 1000;
 
 /** 시스템 메시지를 뺀 메시지(id 순서). 없으면 던진다 */
-function chatLines(messages: ChatMessage[]): ChatLine[] {
-  const chat = messages.filter((m): m is ChatLine => m.sender !== null && m.kind !== "system").sort((a, b) => a.id - b.id);
+function chatLines(messages: ChatMessage[], since?: SinceMonths): ChatLine[] {
+  const chat = filterSince(messages, since).filter((m): m is ChatLine => m.sender !== null && m.kind !== "system").sort((a, b) => a.id - b.id);
   if (chat.length === 0) throw new Error("보낼 메시지가 없다");
   return chat;
 }
@@ -448,7 +471,7 @@ function chatLines(messages: ChatMessage[]): ChatLine[] {
  * 시스템 메시지를 뺀 메시지가 없거나, 잘라도 날짜 헤더와 줄 머리조차 안 들어가는 tokenBudget이면 던진다.
  */
 export function buildPayload(input: BuildInput): Payload {
-  const chat = chatLines(input.messages);
+  const chat = chatLines(input.messages, input.sinceMonths);
   return assemble(chat, computeStats(chat, { hiddenNames: input.hiddenNames }), input);
 }
 
@@ -459,7 +482,7 @@ export function buildPayload(input: BuildInput): Payload {
  */
 export function buildPayloadForBudget(input: Omit<BuildInput, "tokenBudget"> & { inputBudget: number }): Payload {
   const { inputBudget, ...rest } = input;
-  const chat = chatLines(rest.messages);
+  const chat = chatLines(rest.messages, rest.sinceMonths);
   const stats = computeStats(chat, { hiddenNames: rest.hiddenNames });
   const { tokensPerChar } = rest;
   const legend = blockTokens(legendText([...new Set(chat.map((m) => m.sender))]), tokensPerChar);
@@ -475,7 +498,7 @@ function assemble(chat: ChatLine[], stats: ChatStats, input: BuildInput): Payloa
   const { concept, kind, tone, tokenBudget, tokensPerChar } = input;
   const members = [...new Set(chat.map((m) => m.sender))];
   const codes = new Map(memberCodes(members).map((c, i) => [members[i], c]));
-  const pieces = chat.map(piece);
+  let pieces = chat.map((m) => piece(m));
 
   // 예산은 글자 단위 정수로 센다(줄마다 글자 수 + 줄바꿈 1). 글자 × tokensPerChar ≤ tokenBudget이 되게 내림하고,
   // 소수점 오차로 넘치면 한 글자씩 줄인다
@@ -487,9 +510,15 @@ function assemble(chat: ChatLine[], stats: ChatStats, input: BuildInput): Payloa
   // v2.7: 대화 전체가 처음 들어가는 줄 모양을 쓴다. 셋 다 안 들어가면 가장 짧은 모양(compact)에서 고른다
   const styles: LineStyle[] = input.compact === false ? ["plain"] : ["plain", "bundle", "compact"];
   let units: Unit[] = [];
+  let fits = false;
   for (const style of styles) {
     units = compactUnits(chat, pieces, stamp, style);
-    if (unitsCost(units, chat, stamp, codes) <= budget) break;
+    if ((fits = unitsCost(units, chat, stamp, codes) <= budget)) break;
+  }
+  // v3.3: 셋 다 안 들어가 고를 때는 긴 글을 자르고 같은 글 반복을 접어 같은 예산에 더 많은 줄을 담는다
+  if (!fits && input.compact !== false) {
+    pieces = chat.map((m) => piece(m, true));
+    units = compactUnits(chat, pieces, stamp, "compact", true);
   }
   const rendered = units.map((u) => renderUnit(u, chat, stamp, codes));
 
@@ -522,6 +551,9 @@ function assemble(chat: ChatLine[], stats: ChatStats, input: BuildInput): Payloa
       // 줄이 덮는 첫 메시지가 앞 메시지(뺀 반응·미디어 포함)와 SILENCE_GAP_MS 이상 떨어졌으면 대화가 시작하는 곳이다
       sessionStart: rendered.map((r) => r.from === 0 || chat[r.from].ts - chat[r.from - 1].ts >= SILENCE_GAP_MS),
       busyDays,
+      member: rendered.map((r) => members.indexOf(chat[r.from].sender)),
+      hasText: units.map((u) => u.parts.some((p) => p.kind === "text")),
+      body: rendered.map((r) => r.line.slice(r.head.length)),
     },
     budget,
   );
@@ -567,6 +599,10 @@ interface SampleInput {
   sessionStart: boolean[];
   /** 메시지가 가장 많은 날들(많은 순) */
   busyDays: string[];
+  /** v3.3 멤버 최소 몫: 줄마다 보낸 사람의 번호, 글이 든 줄인가, 본문(서로 다른 글을 고르는 데 쓴다) */
+  member: number[];
+  hasText: boolean[];
+  body: string[];
 }
 
 /** 몫을 공평하게 나눈다: 적게 필요한 쪽부터 다 주고, 남은 몫은 나머지가 똑같이 나눠 갖는다. 정수로 내린다 */
@@ -583,18 +619,37 @@ function fairShares(need: number[], total: number): number[] {
 }
 
 /**
+ * 몫을 가중치대로 나눈다: fairShares의 가중치판(필요량 ÷ 가중치가 작은 쪽부터 다 주고, 남은 몫은 나머지가 가중치 비로 나눈다). 정수로 내린다.
+ * 가중치가 모두 같으면 fairShares와 같다
+ */
+function weightedShares(need: number[], weight: number[], total: number): number[] {
+  const share = need.map(() => 0);
+  let left = Math.max(0, total);
+  let wLeft = weight.reduce((a, b) => a + b, 0);
+  [...need.keys()]
+    .sort((a, b) => need[a] / weight[a] - need[b] / weight[b])
+    .forEach((k) => {
+      share[k] = Math.min(need[k], Math.floor((left * weight[k]) / wLeft));
+      left -= share[k];
+      wLeft -= weight[k];
+    });
+  return share;
+}
+
+/**
  * 보낼 줄 번호 구간 [a, b)들(시간순, 겹치거나 붙은 것은 합침). 구간을 이어 joinBlock한 덩어리는 budget 글자를 넘지 않는다.
  * 대화 전체가 들어가면 [[0, n)]. 아니면:
  * 1. 최근 구간: 마지막 메시지부터 거꾸로 budget × SAMPLE_TAIL_SHARE까지(마지막 메시지는 늘 넣는다)
  * 2. 가장 활발했던 날들: 그날 첫 메시지부터 이어서, budget × SAMPLE_BUSY_SHARE를 날짜끼리 공평하게
- * 3. 달마다: 남은 몫을 (최근 구간 앞의) 달끼리 공평하게 나누고, 달 몫은 달 안에 고르게 띄운 연속 덩어리
+ * 3. 달마다: 남은 몫(v3.3: 멤버 최소 몫으로 떼어 둔 것은 뺀다)을 (최근 구간 앞의) 달끼리 나누고(v3.3: 오래된 달 1 → 최근 달 SAMPLE_RECENT_WEIGHT로 선형 가중), 달 몫은 달 안에 고르게 띄운 연속 덩어리
  *    SAMPLE_CHUNKS_PER_MONTH개 이하로 쓴다. 덩어리는 대화가 시작하는 곳에서 시작한다(없으면 그 자리에서).
  *    시작 줄 하나가 덩어리 몫보다 길면 몫에 들어가는 다음 줄(달 안)에서 시작한다
+ * 3.5 (v3.3) 멤버 최소 몫: 줄이 MEMBER_FLOOR보다 적게 든 멤버는 기간 전체에서 길고 서로 다른 글 줄을 고루 보충한다
  * 4. 합치고 남은 몫(겹침·자투리)으로 최근 구간을 더 거꾸로 늘린다
  * 구간마다 따로 센 비용(날짜 헤더 포함)의 합은 합친 덩어리의 비용 이상이라, 몫의 합이 budget 이하면 합친 덩어리도 budget 이하다
  * (합친 덩어리의 헤더는 이웃한 두 줄의 날짜가 다를 때나 구간 첫머리에만 생기고, 그 자리는 어느 구간에서든 이미 헤더로 셌다)
  */
-function sampleRanges({ chars, days, sessionStart, busyDays }: SampleInput, budget: number): [number, number][] {
+function sampleRanges({ chars, days, sessionStart, busyDays, member, hasText, body }: SampleInput, budget: number): [number, number][] {
   const n = chars.length;
   // pre[i] = chars[0..i) 합, change[i] = 1..i 중 앞 줄과 날짜가 다른 줄 수
   const pre = new Array<number>(n + 1).fill(0);
@@ -660,9 +715,19 @@ function sampleRanges({ chars, days, sessionStart, busyDays }: SampleInput, budg
     if (last && days[i].slice(0, 7) === days[last[1] - 1].slice(0, 7)) last[1] = i + 1;
     else months.push([i, i + 1]);
   }
-  const monthShares = fairShares(
+  // 멤버 최소 몫으로 떼어 둘 몫: 멤버마다 (글 줄 수와 MEMBER_FLOOR 중 작은 쪽) × 평균 줄 비용의 합, 상한 budget × SAMPLE_FLOOR_SHARE
+  const textByMember = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) if (hasText[i]) textByMember.set(member[i], [...(textByMember.get(member[i]) ?? []), i]);
+  let reserve = 0;
+  for (const idx of textByMember.values()) {
+    const sum = idx.reduce((t, i) => t + chars[i] + HEADER_CHARS, 0);
+    reserve += (Math.min(idx.length, MEMBER_FLOOR) * sum) / idx.length;
+  }
+  reserve = Math.min(Math.floor(reserve), Math.floor(budget * SAMPLE_FLOOR_SHARE), left);
+  const monthShares = weightedShares(
     months.map(([a, b]) => cost(a, b)),
-    left,
+    months.map((_, k) => 1 + ((SAMPLE_RECENT_WEIGHT - 1) * k) / Math.max(1, months.length - 1)),
+    left - reserve,
   );
   months.forEach(([a, b], k) => {
     const share = monthShares[k];
@@ -697,19 +762,51 @@ function sampleRanges({ chars, days, sessionStart, busyDays }: SampleInput, budg
   });
 
   // 합친다(겹치거나 붙은 구간)
-  picked.sort((x, y) => x[0] - y[0]);
-  const merged: [number, number][] = [];
-  for (const [a, b] of picked) {
-    const last = merged.at(-1);
-    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
-    else merged.push([a, b]);
-  }
+  const mergePicked = (ranges: [number, number][]) => {
+    const out: [number, number][] = [];
+    for (const [a, b] of [...ranges].sort((x, y) => x[0] - y[0])) {
+      const last = out.at(-1);
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+      else out.push([a, b]);
+    }
+    return out;
+  };
   // 합친 덩어리의 실제 글자 수: 구간마다의 비용에서, 앞 구간 끝과 날짜가 같아 생략되는 헤더를 뺀다
   const headerAt = (i: number, prev: number | null) => (prev === null || days[prev] !== days[i] ? HEADER_CHARS : 0);
-  let used = 0;
-  merged.forEach(([a, b], k) => {
-    used += cost(a, b) - HEADER_CHARS + headerAt(a, k > 0 ? merged[k - 1][1] - 1 : null);
-  });
+  const usedOf = (ranges: [number, number][]) =>
+    ranges.reduce((t, [a, b], k) => t + cost(a, b) - HEADER_CHARS + headerAt(a, k > 0 ? ranges[k - 1][1] - 1 : null), 0);
+  let merged = mergePicked(picked);
+  let used = usedOf(merged);
+
+  // 3.5 멤버 최소 몫
+  const covered = new Uint8Array(n);
+  for (const [a, b] of merged) covered.fill(1, a, b);
+  const extra: number[] = [];
+  for (const idx of textByMember.values()) {
+    const want = Math.min(idx.length, MEMBER_FLOOR);
+    const need = want - idx.filter((i) => covered[i]).length;
+    if (need <= 0) continue;
+    // 아직 안 든 줄 중 서로 다른 글을 먼저(모자라면 같은 글도), 각각 긴 쪽부터 need의 2배수를 추려 시간순으로 고루 띄운다
+    const seen = new Set<string>();
+    const firsts: number[] = [];
+    const repeats: number[] = [];
+    for (const i of idx) if (!covered[i]) (seen.has(body[i]) ? repeats : firsts).push(i), seen.add(body[i]);
+    const longFirst = (x: number, y: number) => chars[y] - chars[x];
+    const pool = [...firsts.sort(longFirst), ...repeats.sort(longFirst)].slice(0, need * 2).sort((x, y) => x - y);
+    const take = pool.length <= need ? pool : Array.from({ length: need }, (_, j) => pool[Math.floor(((j + 0.5) * pool.length) / need)]);
+    extra.push(...take);
+  }
+  if (extra.length > 0) {
+    // 예산을 넘으면 보충한 줄을 뒤에서부터 덜어 낸다(떼어 둔 몫으로 보통 다 들어간다)
+    let keep = extra.length;
+    let withExtra = mergePicked([...merged, ...extra.map((i): [number, number] => [i, i + 1])]);
+    while (keep > 0 && usedOf(withExtra) > budget) {
+      keep = Math.floor(keep * 0.9) === keep ? keep - 1 : Math.floor(keep * 0.9);
+      withExtra = mergePicked([...merged, ...extra.slice(0, keep).map((i): [number, number] => [i, i + 1])]);
+    }
+    merged = withExtra;
+    used = usedOf(merged);
+  }
 
   // 4. 남은 몫으로 최근 구간을 거꾸로 늘린다. 앞 구간에 닿으면 합친다
   const last = merged[merged.length - 1];

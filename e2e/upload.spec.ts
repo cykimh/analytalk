@@ -57,6 +57,40 @@ test.describe("업로드 흐름", () => {
     expect(sent.filter((s) => s.includes(encodeURIComponent(UNIQUE_SENTENCE)))).toEqual([]);
   });
 
+  test("대화가 12개월보다 길면 분석 기간 기본값은 최근 12개월이고, 바꾸면 요약 숫자가 따라 바뀐다", async ({ page }) => {
+    // 2024-12-01 ~ 2026-11-30, 하루에 한 줄(민지·철수 번갈아)
+    const rows: string[] = [];
+    for (let i = 0; i < 730; i++) {
+      const d = new Date(Date.UTC(2024, 11, 1 + i));
+      rows.push(`${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 오후 3:10, ${i % 2 ? "철수" : "민지"} : ${i}번째 이야기`);
+    }
+    const text = ["테스트방 님과 카카오톡 대화", "저장한 날짜 : 2026년 12월 1일 오전 11:29", "", ...rows, ""].join("\n");
+    await upload(page, textUpload("KakaoTalkChats.txt", text));
+    await toReview(page);
+
+    const period = page.getByRole("group", { name: "분석 기간" });
+    await expect(period.getByRole("radio")).toHaveCount(4);
+    await expect(period.getByRole("radio", { name: "최근 12개월" })).toBeChecked();
+    await expect(page.getByText("2025-11-30 ~ 2026-11-30")).toBeVisible();
+    await expect(page.getByText("366개", { exact: true })).toBeVisible();
+
+    await period.getByRole("radio", { name: "최근 3개월" }).click();
+    await expect(page.getByText("2026-08-30 ~ 2026-11-30")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("93개", { exact: true })).toBeVisible();
+    await expect(page.getByText("전체 기간에서 93개")).toBeVisible();
+
+    await period.getByRole("radio", { name: "전체" }).click();
+    await expect(page.getByText("2024-12-01 ~ 2026-11-30")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("730개", { exact: true })).toBeVisible();
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("대화가 3개월보다 짧으면 분석 기간을 묻지 않는다", async ({ page }) => {
+    await upload(page, textUpload("KakaoTalkChats.txt", androidChat()));
+    await toReview(page);
+    await expect(page.getByRole("group", { name: "분석 기간" })).toHaveCount(0);
+  });
+
   test("인식률이 98%보다 낮으면 경고한다", async ({ page }) => {
     await upload(page, textUpload("KakaoTalkChats.txt", androidChat({ badLines: 1 })));
     await expect(page.getByText(/인식하지 못한 줄이 있어요/)).toBeVisible();

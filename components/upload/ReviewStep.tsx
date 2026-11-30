@@ -10,6 +10,7 @@ import { formatCount } from "@/components/stats/format";
 import { StatsDashboard } from "@/components/stats/StatsDashboard";
 import { TONES } from "@/lib/llm/concepts";
 import type { Payload } from "@/lib/payload/build";
+import type { SinceMonths } from "@/lib/payload/period";
 import { sendSummary } from "./flow";
 import { StepFrame } from "./StepFrame";
 
@@ -29,6 +30,9 @@ export function ReviewStep({
   busy,
   onBack,
   onCreate,
+  periodOptions,
+  since,
+  onSince,
 }: {
   payload: Payload;
   /** 분석에서 뺀 멤버(카톡 이름·메시지 수). 화면에만 보이고 보내지 않는다 */
@@ -38,6 +42,10 @@ export function ReviewStep({
   busy: boolean;
   onBack: () => void;
   onCreate: () => void;
+  /** 고를 수 있는 분석 기간(대화보다 짧은 것만, 긴 것부터). 비면 고를 수 없다(대화가 가장 짧은 선택지보다 짧다) */
+  periodOptions: Exclude<SinceMonths, null>[];
+  since: SinceMonths;
+  onSince: (since: SinceMonths) => void;
 }) {
   const [told, setTold] = useState(false);
   const s = sendSummary(payload, excluded);
@@ -52,6 +60,18 @@ export function ReviewStep({
 
   return (
     <StepFrame title="보낼 내용 확인" onBack={onBack} busy={busy}>
+      {periodOptions.length > 0 && (
+        <fieldset className="grid gap-1" disabled={busy}>
+          <legend className="mb-1 text-base font-bold">분석 기간</legend>
+          <p className="text-base text-muted-foreground">대화가 길면 분석하기 어려워서, 최근 기간만 골라 읽을 수 있어요. 통계도 그 기간만 세요.</p>
+          {[null, ...periodOptions].map((v) => (
+            <label key={v ?? "all"} className="flex min-h-11 items-center gap-2.5 py-2.5 text-base">
+              <input type="radio" name="analysis-period" value={v ?? "all"} checked={since === v} onChange={() => onSince(v)} className="shrink-0" />
+              {v === null ? "전체" : `최근 ${v}개월`}
+            </label>
+          ))}
+        </fieldset>
+      )}
       <dl className="grid gap-3 text-base tabular-nums">
         <div className="grid gap-0.5">
           <dt className="text-muted-foreground">기간</dt>
@@ -118,7 +138,7 @@ export function ReviewStep({
         </div>
       )}
       <p className="rounded-xl bg-muted p-4 text-sm text-muted-foreground">
-        표시 이름과 대화 본문(전화·이메일·계좌·주민번호는 가리고 링크는 사이트 이름만)이 미국 Anthropic으로 가요. 표시 이름은 30일
+        표시 이름과 대화 본문(전화·이메일·계좌·주민번호·비밀번호는 가리고 링크는 사이트 이름만)이 미국 Anthropic으로 가요. 표시 이름은 30일
         보관되고 공유 링크에 보여요. 뺀 멤버의 메시지는 보내지 않아요.
       </p>
     </StepFrame>

@@ -69,6 +69,17 @@ describe("validateReport", () => {
     expect(r.content?.reading_notes).toEqual(raw.reading_notes);
   });
 
+  it("모델이 글에 쓴 비밀번호는 저장 전에 가린다(v3.3)", () => {
+    const r = run(
+      report([sec("현관", [para("p1", "범스바 비번 120958* 얘기를 했어요", [])])], { headline: "도어락 4521# 소동", dek: "비밀번호는 1234입니다" }),
+    );
+    expect(r.status).toBe("done");
+    expect(r.content?.sections[0].paragraphs[0].text).toBe("범스바 비번 [비번] 얘기를 했어요");
+    expect(r.content?.headline).toBe("도어락 [비번] 소동");
+    expect(r.content?.dek).toBe("비밀번호는 [비번]입니다");
+    expect(JSON.stringify(r.content)).not.toMatch(/120958|4521|1234/);
+  });
+
   it("없는 msg_id·본문과 다른 quote·빈 quote는 근거에서 지운다", () => {
     const r = run(
       report([
