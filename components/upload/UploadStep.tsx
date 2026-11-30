@@ -7,7 +7,7 @@ import { ExportGuide } from "./ExportGuide";
 import { InAppBanner } from "./InAppBanner";
 import { StepFrame } from "./StepFrame";
 
-const ACCEPT = ".txt,.csv,.zip,text/plain,text/csv,application/zip";
+const ACCEPT = ".txt,.csv,.zip,text/plain,text/csv,application/zip,application/x-zip-compressed";
 
 export function UploadStep({
   inApp,

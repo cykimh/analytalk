@@ -259,3 +259,36 @@ function androidExport(n: number): string {
   }
   return lines.join("\n");
 }
+
+describe("iPhone 24시간제 내보내기(ios-ko-dot, 오전·오후 없음)", () => {
+  // 실제 iPhone 내보내기 모양: BOM + 빈 줄 + 날짜 구분선, 시각은 17:22, 알림 줄은 "머리: 알림"
+  const text = [
+    "﻿",
+    "2024년 11월 3일 일요일",
+    "2024. 11. 3. 17:22: 민지님이 들어왔습니다.",
+    "2024. 11. 3. 17:22, 민지 : 안녕",
+    "2024. 11. 3. 17:24, 철수 : 반가워 : 진짜로",
+    "2024. 11. 3. 23:59, 민지 : 자정 직전",
+    "이어지는 줄",
+    "",
+    "2024년 11월 4일 월요일",
+    "2024. 11. 4. 0:05, 철수 : 자정 넘음",
+    "2024. 11. 4. 9:10, 영희 : 아침",
+  ].join("\r\n");
+  const r = parseExport([{ name: "Talk_2026.11.26_18_28-1.txt", text }]);
+
+  it("형식을 ios-ko-dot으로 알아보고 거의 모든 줄을 읽는다", () => {
+    expect(r.formatId).toBe("ios-ko-dot");
+    expect(r.recognizedRatio).toBeGreaterThanOrEqual(0.98);
+  });
+  it("24시간제 시각을 그대로 읽는다(오전·오후 없음)", () => {
+    const texts = r.messages.filter((m) => m.kind !== "system");
+    expect(texts.map((m) => m.sender)).toEqual(["민지", "철수", "민지", "철수", "영희"]);
+    expect(texts[2]).toMatchObject({ text: "자정 직전\n이어지는 줄", ts: kst(2024, 11, 3, 23, 59) });
+    expect(texts[3].ts).toBe(kst(2024, 11, 4, 0, 5));
+    expect(texts[1].text).toBe("반가워 : 진짜로");
+  });
+  it("'머리: 알림' 줄은 시스템 메시지다", () => {
+    expect(r.messages[0]).toMatchObject({ kind: "system", sender: null });
+  });
+});

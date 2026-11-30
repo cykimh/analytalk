@@ -65,6 +65,8 @@ export function to24h(ampm: string | undefined, h: number): number {
 }
 
 const AMPM = "(오전|오후) (\\d{1,2}):(\\d{2})";
+/** 오전·오후가 없을 수도 있는 시각(24시간제). 캡처 그룹 수는 AMPM과 같다(오전·오후 자리는 undefined) */
+const AMPM_OPT = "(?:(오전|오후) )?(\\d{1,2}):(\\d{2})";
 const KO_DAY = "(\\d{4})년 (\\d{1,2})월 (\\d{1,2})일";
 const DOT_DAY = "(\\d{4})\\. (\\d{1,2})\\. (\\d{1,2})\\.";
 const WEEKDAY = "[월화수목금토일]요일";
@@ -86,12 +88,14 @@ function stampedFormat(
   dateLine: RegExp,
   readDay: (g: string[]) => Day,
   guard = "",
+  /** 알림 줄의 머리 뒤 구분자. 기본은 ", ". iOS 24시간 내보내기는 "2024. 11. 3. 17:22: 알림"처럼 ": "도 쓴다 */
+  noticeSep = ", ",
 ): TextFormat {
   const messageRe = new RegExp(`^${stamp}, ${guard}(.*?) : (.*)$`);
-  const noticeRe = new RegExp(`^${stamp}, ${guard}(.+)$`);
+  const noticeRe = new RegExp(`^${stamp}(?:${noticeSep})${guard}(.+)$`);
   return {
     id,
-    head: new RegExp(`^${stamp}, ${guard}`),
+    head: new RegExp(`^${stamp}(?:${noticeSep})${guard}`),
     message(line) {
       const m = messageRe.exec(line);
       if (!m) return null;
@@ -130,14 +134,17 @@ export const TEXT_FORMATS: Record<TextFormatId, TextFormat> = {
     new RegExp(`^${AMPM}, ${KO_DAY}$`),
     ([, , , y, mo, d]) => day(y, mo, d),
   ),
-  // 2024. 3. 14. 오후 7:12, 민지 : 본문
+  // 2024. 3. 14. 오후 7:12, 민지 : 본문 / 24시간제(iPhone 설정에 따라): 2024. 11. 3. 17:22, 민지 : 본문,
+  // 이때 알림 줄은 "2024. 11. 3. 17:22: 알림"처럼 머리 뒤가 ": "다
   "ios-ko-dot": stampedFormat(
     "ios-ko-dot",
-    `${DOT_DAY} ${AMPM}`,
+    `${DOT_DAY} ${AMPM_OPT}`,
     6,
     ([y, mo, d, ap, h, mi]) => ({ day: day(y, mo, d), h: to24h(ap, num(h)), mi: num(mi), s: 0 }),
     new RegExp(`^${KO_DAY} ${WEEKDAY}$`),
     ([y, mo, d]) => day(y, mo, d),
+    "",
+    ", |: ",
   ),
   // 오후 8:36, 민지 : 본문 (날짜는 "2021년 12월 29일 수요일" 구분선에서)
   "ios-ko-time": stampedFormat(
