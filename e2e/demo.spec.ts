@@ -13,7 +13,7 @@ test("처음 화면과 안내 페이지에서 [데모 리포트 보기]로 초�
   await expect(page).toHaveURL("/demo");
 });
 
-test("/demo: noindex(메타·헤더), 데모 안내, 하이라이트 6장(케미 온도부터)·칭호·ㅋ 유형·MBTI 칩·페르소나·관계 카드·숫자 부록, 테이프 1개·h1 1개, [나도 해보기]는 바깥", async ({
+test("/demo: noindex(메타·헤더), 데모 안내, 하이라이트 6장(케미 온도부터)·칭호·ㅋ 유형 칩·페르소나·관계 카드·숫자 부록, 테이프 1개·h1 1개, [나도 해보기]는 바깥", async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -35,15 +35,16 @@ test("/demo: noindex(메타·헤더), 데모 안내, 하이라이트 6장(케미
   await expect(titles).toContainText("영희 · ㅋ");
   await expect(page.getByText("단편집 한 권은 나올 분량")).toBeVisible();
 
-  for (const [name, laugh, mbti] of [
-    ["민지", "ㅋ 폭발형", "MBTI ENFP"],
-    ["영희", "ㅋ 광기형", "MBTI ESFP"],
-    ["철수", "ㅋ 절제형", "MBTI ISTP"],
-    ["지훈", "ㅋ 정석형", "MBTI ENFJ"],
-    ["수아", "ㅋ 무표정형", "MBTI ISTJ"],
+  for (const [name, laugh] of [
+    ["민지", "ㅋ 폭발형"],
+    ["영희", "ㅋ 광기형"],
+    ["철수", "ㅋ 절제형"],
+    ["지훈", "ㅋ 정석형"],
+    ["수아", "ㅋ 무표정형"],
   ]) {
-    await expect(page.getByRole("list", { name: `${name}의 유형` }).getByRole("listitem")).toHaveText([laugh, mbti]);
+    await expect(page.getByRole("list", { name: `${name}의 유형` }).getByRole("listitem")).toHaveText([laugh]);
   }
+  await expect(page.getByText(/^MBTI /)).toHaveCount(0);
   // v2.9 페르소나 다섯(명대사 말풍선 포함), 마무리 앞의 관계 카드, 끝의 숫자 부록
   await expect(page.getByRole("region", { name: /프로필$/ })).toHaveCount(5);
   await expect(page.getByRole("region", { name: "민지 프로필" }).getByRole("figure")).toHaveCount(3);

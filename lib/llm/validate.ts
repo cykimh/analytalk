@@ -24,8 +24,8 @@
 //   글자 그대로 → 정규화 순으로 보고, 맞은 메시지의 번호·보낸 사람·시각·원문으로 바꿔 넣는다(말풍선은 늘 실제 메시지 하나다. relink로 세지 않는다).
 //   모델이 줄 머리를 그대로 옮긴 m<id>+<k>는 m<id>로 읽는다. 접은 미디어·반응 칸은 payloadIndex에 없어 근거가 되지 않는다.
 // 나머지 모델 글(headline·dek·제목)도 같은 검사(금지 표현·개인정보·글자 수)에 걸리면 비운다. icon·about·part는 허용 모양만 남긴다.
-// v2.8: 케미 온도(chemistry: 0~100 정수 점수 + 한 줄)와 사람 섹션의 MBTI 추측(mbti: ^[EI][NS][TF][JP]$, mbti_reason: 한 줄)은 범위·모양만 본다.
-//   틀리면 그 항목만 버리고(chemistry_invalid·mbti_invalid) 리포트·섹션은 그대로 둔다. 한 줄들은 제목과 같은 검사(따옴표·금지 표현·개인정보·글자 수)와
+// v2.8: 케미 온도(chemistry: 0~100 정수 점수 + 한 줄)는 범위·모양만 본다.
+//   틀리면 그 항목만 버리고(chemistry_invalid) 리포트·섹션은 그대로 둔다. 한 줄들은 제목과 같은 검사(따옴표·금지 표현·개인정보·글자 수)와
 //   자리표시자 검사에 걸리면 비운다. 점수·성격 유형 판정 자체는 v2.4 Fix 1·v2.5 정책대로 막지 않는다(금지 넷과 글자로 쓴 %만 막는다).
 // v2.9: 사람 섹션의 페르소나(persona)와 관계 카드(relationship)도 칸마다 같은 검사로 비우고, 목록은 비운 칸을 빼고 개수를 자른다.
 //   페르소나 명대사는 근거와 같은 대조(verify)로 원문을 확인하고 그 사람이 보낸 메시지만 남긴다(persona_quote_unmatched). 남은 것이 없으면 저장하지 않는다
@@ -79,8 +79,6 @@ const STAT = "stat:";
 /** 잘린 응답에서 빠졌을 수 있는 뒤쪽 필드의 기본값. safety는 기본값이 없다(없으면 failed) */
 const TRUNCATED_DEFAULTS = { declined_topics: [], reading_notes: [], headline: "", dek: "", chemistry: null, sections: [] };
 
-/** MBTI 추측(v2.8): E/I·N/S·T/F·J/P 네 글자. 앞뒤 공백·소문자는 고쳐 읽는다 */
-const MBTI = /^[EI][NS][TF][JP]$/;
 
 /** 모델 글의 글자 수 상한(코드 포인트). 넘으면 자르지 않고 비운다(자르면 자리표시자가 반쪽이 될 수 있다). system 프롬프트도 알린다 */
 /**
@@ -94,7 +92,6 @@ export const MAX_CHARS = {
   paragraph: 1200,
   icon: 8,
   chemistryLine: 80,
-  mbtiReason: 80,
   // v2.9 페르소나·관계 카드
   personaIntro: 80,
   personaTrait: 150,
@@ -270,7 +267,7 @@ function clean(text: string, max: number, stats: ChatStats, corpus: Corpus, memb
   checks.unquoted += fixed.unquoted;
   return fixed.text;
 }
-/** 케미 온도 한 줄·MBTI 이유(v2.8): 풀리지 않는 자리표시자가 있으면 비우고, 나머지는 제목처럼(clean) */
+/** 케미 온도 한 줄(v2.8): 풀리지 않는 자리표시자가 있으면 비우고, 나머지는 제목처럼(clean) */
 function cleanLine(text: string, max: number, stats: ChatStats, corpus: Corpus, members: string[], checks: ValidationChecks): string {
   if (placeholderCount(text, stats) === null) return "";
   return clean(text, max, stats, corpus, members, checks);
@@ -343,7 +340,7 @@ const isChemistryShape = (v: unknown): v is Chemistry =>
  * 구조 검사 전 손질. truncated면 빠진 뒤쪽 필드에 기본값을 넣는다. safety는 정리한 "none"으로 맞춘다.
  * declined_topics는 참고용이고 API가 enum을 강제하지 않으므로, 모르는 값은 버린다.
  * part가 없는 섹션(v1 모양 출력)은 part를 ""로 둔다(구성 키는 뒤에서 어차피 정리한다).
- * v2.8: 케미 온도·MBTI는 그 항목만 버리면 되므로 모양이 틀리거나 없으면(예전 출력) chemistry는 null, mbti·mbti_reason은 ""로 둔다(리포트가 failed가 되지 않게)
+ * v2.8: 케미 온도는 그 항목만 버리면 되므로 모양이 틀리거나 없으면(예전 출력) chemistry는 null로 둔다(리포트가 failed가 되지 않게)
  */
 function prepare(raw: unknown, truncated: boolean): unknown {
   if (!isRecord(raw)) return raw;
@@ -360,8 +357,6 @@ function prepare(raw: unknown, truncated: boolean): unknown {
         ? {
             ...s,
             part: s.part === undefined ? "" : s.part,
-            mbti: typeof s.mbti === "string" ? s.mbti : "",
-            mbti_reason: typeof s.mbti_reason === "string" ? s.mbti_reason : "",
             persona: preparePersona(s.persona),
           }
         : s,
@@ -554,14 +549,6 @@ export function validateReport(
   );
   let paragraphsOut = 0;
   let evidenceOut = 0;
-  /** 사람 섹션의 MBTI(대문자 네 글자). 빈 글이면 null, 모양이 틀리면 mbti_invalid로 세고 null */
-  const mbtiOf = (raw: string): string | null => {
-    const t = raw.trim().toUpperCase();
-    if (t === "") return null;
-    if (MBTI.test(t)) return t;
-    drop("mbti_invalid");
-    return null;
-  };
   /** 칸 하나(제목과 같은 검사) */
   const line = (text: string, max: number) => cleanLine(named(text), max, stats, corpus, opts.members, checks);
   /** 목록: 칸마다 검사하고 비운 칸은 빼고 limit개까지 */
@@ -613,11 +600,8 @@ export function validateReport(
     if (closing) reserveLeft = Math.max(0, reserveLeft - evidence.length);
     paragraphsOut += j.paragraphs.length;
     evidenceOut += evidence.length;
-    // v2.8: MBTI는 사람 섹션에만 남긴다(pair·group 섹션에 쓴 것은 세지 않고 버린다). 이유는 MBTI가 남을 때만
-    const { mbti: rawMbti, mbti_reason: rawReason, persona: rawPersona, ...section } = j.section;
-    const mbti = j.aboutPerson ? mbtiOf(rawMbti) : null;
+    const { persona: rawPersona, ...section } = j.section;
     const persona = j.aboutPerson && rawPersona ? personaOf(rawPersona, section.about) : null;
-    const reason = mbti === null ? "" : cleanLine(named(rawReason), MAX_CHARS.mbtiReason, stats, corpus, opts.members, checks);
     return {
       ...section,
       part: parts.has(section.part) ? section.part : "",
@@ -626,8 +610,6 @@ export function validateReport(
       about: ABOUT_FIXED.has(section.about) || j.aboutPerson ? section.about : "group",
       paragraphs: j.paragraphs.map((p, i) => ({ ...p, key: `p${i + 1}`, evidence_ids: p.evidence_ids.filter((id) => kept.has(id)) })),
       evidence,
-      ...(mbti === null ? {} : { mbti }),
-      ...(reason === "" ? {} : { mbti_reason: reason }),
       ...(persona === null ? {} : { persona }),
     };
   });

@@ -4,8 +4,7 @@
 // {{stat:경로}}를 통계 값으로 채운다. 채운 뒤 빈 헤드라인은 fallbackTitle로, 빈 dek는 그리지 않는다.
 // 띄어 쓰지 않은 긴 글(ㅋ 줄, 붙여 쓴 문장)은 keep-all에서 끊을 곳이 없는 한 단어다. 글이 든 grid는 grid-cols-1(minmax(0,1fr))로
 // 칸이 그 단어 폭만큼 넓어지지 않게 하고, 모델이 쓴 글은 wrap-anywhere로 카드 폭에서 줄을 바꾼다(DESIGN.md 레이아웃)
-// v2.8: 폴라로이드 다음에 하이라이트 한 줄 카드(통계 + 케미 온도)를, 사람 섹션(about이 참여자)의 제목 아래에 칩(ㅋ 유형·MBTI 추측)과
-// MBTI 이유 한 줄을 그린다. 칩은 그 사람의 첫 섹션에만 단다. 예전 리포트(케미 온도·MBTI 없음)는 통계로 만든 카드·ㅋ 유형만 보인다.
+// v2.8: 폴라로이드 다음에 하이라이트 한 줄 카드(통계 + 케미 온도)를, 사람 섹션(about이 참여자)의 제목 아래에 칩(ㅋ 유형)을 그린다. 칩은 그 사람의 첫 섹션에만 단다. 예전 리포트(케미 온도 없음)는 통계로 만든 카드·ㅋ 유형만 보인다.
 // v2.9: 하이라이트 다음에 '누가 더 ___?' 칭호, 사람 섹션 끝에 페르소나 카드, 마무리 부분 앞에 관계 카드, 리포트 끝에 숫자 부록(읽씹·버릇·단어).
 // 칭호·부록은 통계로 만들고(예전 통계에 없는 칸은 빠진다) 페르소나·관계 카드는 검증을 거친 AI 글이다(예전 리포트에는 없다)
 import { Fragment, type ReactNode } from "react";
@@ -122,7 +121,7 @@ export function ReportView({
                       </Highlight>
                     </span>
                   </h2>
-                  <PersonChips name={chipAt.has(si) ? section.about : null} stats={stats} mbti={section.mbti} reason={section.mbti_reason} />
+                  <PersonChips name={chipAt.has(si) ? section.about : null} stats={stats} />
                   {placeEvidence(section).map(({ paragraph: p, evidence }, pi) => (
                     <Fragment key={`${pi}-${p?.key ?? "rest"}`}>
                       {p && (
@@ -155,13 +154,12 @@ export function ReportView({
 }
 
 /**
- * 사람 섹션 제목 아래의 칩 줄(v2.8): ㅋ 유형(통계, 데이터가 모자라면 없음) → MBTI 추측(AI, 검증을 통과했을 때만), 그 아래 MBTI 이유 한 줄.
- * 칩은 한 색(Sticker 기본)이다. 둘 다 없으면 그리지 않는다
+ * 사람 섹션 제목 아래의 칩 줄(v2.8): ㅋ 유형(통계, 데이터가 모자라면 없음). 칩은 한 색(Sticker 기본)이다. 없으면 그리지 않는다
  */
-function PersonChips({ name, stats, mbti, reason }: { name: string | null; stats: ChatStats; mbti?: string; reason?: string }) {
+function PersonChips({ name, stats }: { name: string | null; stats: ChatStats }) {
   if (name === null) return null;
   const laugh = laughType(stats.laughLength[name], stats.byPerson[name] ?? 0);
-  if (laugh === null && !mbti) return null;
+  if (laugh === null) return null;
   return (
     <div className="-mt-1 grid min-w-0 grid-cols-1 gap-2">
       <ul role="list" aria-label={`${name}의 유형`} className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -170,19 +168,7 @@ function PersonChips({ name, stats, mbti, reason }: { name: string | null; stats
             <Sticker title={LAUGH_TYPE_HINT[laugh]}>ㅋ {LAUGH_TYPE_LABEL[laugh]}</Sticker>
           </li>
         )}
-        {mbti && (
-          <li className="min-w-0">
-            <Sticker title="AI가 대화 습관으로 추측한 MBTI" className="tabular-nums">
-              MBTI {mbti}
-            </Sticker>
-          </li>
-        )}
       </ul>
-      {mbti && reason && (
-        <p className="text-base leading-relaxed text-ink-soft wrap-anywhere">
-          <StatText text={reason} stats={stats} />
-        </p>
-      )}
     </div>
   );
 }

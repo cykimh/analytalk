@@ -2,9 +2,9 @@
 // 속성 순서가 곧 생성 순서다: safety를 앞에 둬서 응답이 끊겨도 판정이 남고, reading_notes가 먼저 와서 진행 화면에 보이고,
 // 근거는 섹션 안에 둬서 끊긴 응답에서 완결된 섹션(= 앞 구성들)을 근거와 함께 살린다. 모든 속성은 required다.
 // SDK 스키마 변환은 enum을 강제하지 않으므로 part는 z.enum이 아니라 z.string으로 받는다(오타 하나로 리포트 전체가 failed가 되지 않게).
-// v2.8: 케미 온도(chemistry)와 사람 섹션의 MBTI 추측(mbti·mbti_reason)을 더했다. 호출끼리 output_config가 바이트 단위로 같아야
+// v2.8: 케미 온도(chemistry)를 더했다. 호출끼리 output_config가 바이트 단위로 같아야
 //   캐시 앞부분이 같으므로(prompt.test) 호출마다 스키마를 나누지 않는다: 모든 호출이 같은 스키마를 쓰고, 인트로만 chemistry를,
-//   개인별만 사람 섹션의 mbti를 채운다(나머지는 null·빈 글). 범위(0~100)·모양(^[EI][NS][TF][JP]$)은 스키마가 아니라 validateReport가 본다
+//   나머지는 null이다. 범위(0~100)는 스키마가 아니라 validateReport가 본다
 //   (스키마에 min/max·pattern을 넣으면 틀린 값 하나로 리포트 전체가 failed가 된다).
 // v2.9: 개인별 응답이 사람 섹션마다 페르소나(persona)를, 마무리 응답이 관계 카드(relationship)를 쓴다(맡지 않은 응답·섹션은 null).
 //   개수·글자 수·명대사 원문 확인은 validateReport가 한다
@@ -38,8 +38,6 @@ const section = z.object({
   about: z.string().describe("pair | group | 참여자 표시 이름"),
   paragraphs: z.array(paragraph),
   evidence: z.array(evidence),
-  mbti: z.string().describe("about이 참여자인 개인별 섹션만: 그 사람의 MBTI 추측 네 글자(예: ENFP). 그 밖의 섹션은 빈 글"),
-  mbti_reason: z.string().describe("그 MBTI로 본 이유 한 줄(80자 이하). mbti가 빈 글이면 빈 글"),
   persona: z
     .object({
       intro: z.string().describe("한 줄 소개(80자 이하)"),
@@ -92,7 +90,7 @@ export type Report = z.infer<typeof reportSchema>;
  * 검증이 문단·근거를 지운 까닭(v2.4). 문단: empty(빈 글)·placeholder(풀리지 않는 자리표시자)·too_long·banned(금지 표현)·pii.
  * 근거: evidence_unmatched(원문과 맞지 않고 다시 이을 곳도 없음)·evidence_orphan(남은 문단이 안 씀)·evidence_over_budget(인용 몫 초과).
  * inline_quote·fake_evidence·ungrounded는 v2.4 행에만 있다(v2.5부터 그런 문단을 지우지 않는다: 따옴표만 떼거나 근거 id만 뺀다).
- * v2.8: chemistry_invalid(케미 온도 점수가 0~100 정수가 아니거나 모양이 틀려 케미 온도를 버림)·mbti_invalid(사람 섹션의 MBTI가 네 글자 모양이 아니라 버림).
+ * v2.8: chemistry_invalid(케미 온도 점수가 0~100 정수가 아니거나 모양이 틀려 케미 온도를 버림).
  * v2.9: persona_quote_unmatched(페르소나 명대사가 그 사람의 실제 메시지와 맞지 않아 뺌). 이것들은 문단 삭제율(partial 판정)에 넣지 않는다
  */
 export const DROP_REASONS = [
@@ -108,7 +106,6 @@ export const DROP_REASONS = [
   "evidence_orphan",
   "evidence_over_budget",
   "chemistry_invalid",
-  "mbti_invalid",
   "persona_quote_unmatched",
 ] as const;
 export type DropReason = (typeof DROP_REASONS)[number];
@@ -142,17 +139,15 @@ export type StoredRelationship = NonNullable<Report["relationship"]>;
 /**
  * 저장하는 리포트. 근거에는 페이로드에서 찾은 발신자 표시 이름과 시각(ISO +09:00)을 채운다. part는 구성 키이거나 "".
  * checks는 v2.4부터 저장한다(예전 행에는 없고, v2.4 행에는 requoted·unquoted·calls가 없다).
- * v2.8: chemistry는 검증을 통과했을 때만, 사람 섹션의 mbti(대문자 네 글자)·mbti_reason도 검증을 통과했을 때만 있다(예전 행에는 없다)
+ * v2.8: chemistry는 검증을 통과했을 때만, v3.0에서 사람 섹션의 성격 유형 추측 필드를 뺐다. 예전 행에 남은 값은 화면이 읽지 않는다
  */
 export type StoredReport = Omit<Report, "sections" | "chemistry" | "relationship"> & {
   checks?: ValidationChecks;
   chemistry?: Chemistry;
   /** v2.9: 검증을 거쳐 남은 것이 있을 때만 */
   relationship?: StoredRelationship;
-  sections: (Omit<Report["sections"][number], "evidence" | "mbti" | "mbti_reason" | "persona"> & {
+  sections: (Omit<Report["sections"][number], "evidence" | "persona"> & {
     evidence: ({ id: string } & StoredQuote)[];
-    mbti?: string;
-    mbti_reason?: string;
     /** v2.9: 사람 섹션에서 검증을 거쳐 남은 것이 있을 때만 */
     persona?: StoredPersona;
   })[];

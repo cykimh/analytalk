@@ -139,7 +139,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-11-report-13");
+    expect(PROMPT_VERSION).toBe("2026-11-report-14");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -366,27 +366,24 @@ describe("buildRequest", () => {
     for (const p of [payload(), hugePayload("docu")]) {
       for (const c of buildRequests(p)) {
         const last = instructionOf(c.req).split("\n").at(-1)!;
-        if (c.part === "people" || c.part === "people_rest") expect(last).toContain("mbti·mbti_reason·persona에");
+        if (c.part === "people" || c.part === "people_rest") expect(last).toContain("persona에");
         else expect(last).not.toContain("persona");
       }
     }
   });
 
-  it("v2.8: system이 케미 온도·MBTI를 알리고, 인트로만 chemistry를, 개인별만 사람 섹션의 mbti를 쓴다", () => {
+  it("v2.8: system이 케미 온도를 알리고, 인트로만 chemistry를 쓴다", () => {
     const s = systemOf(buildRequest(payload()));
     expect(s).toContain("- chemistry: 이 방(1:1이면 두 사람)의 케미 온도. score는 컨셉 인물이 0~100 정수로 매긴 점수");
     expect(s).toContain("지시가 맡긴 응답만 쓰고 맡지 않은 응답은 null");
-    expect(s).toContain("  - mbti·mbti_reason: about이 참여자인 개인별 섹션에만 쓴다.");
-    expect(s).toContain("E/I·N/S·T/F·J/P, 예: ENFP");
-    expect(s).toContain('그 밖의 섹션은 둘 다 빈 글("")');
+    expect(s).not.toMatch(/mbti/i);
     for (const p of [payload(), hugePayload("show"), longPair("detective")]) {
       const calls = buildRequests(p);
       for (const c of calls) {
         const last = instructionOf(c.req).split("\n").at(-1)!;
         if (c.part === "intro") expect(last).toContain("chemistry(케미 온도)도 이 응답이 쓴다.");
         else expect(last).toContain("chemistry는 null로 둔다.");
-        if (c.part === "people" || c.part === "people_rest") expect(last).toContain("그 사람의 MBTI 추측과 이유");
-        else expect(last).not.toContain("mbti");
+        expect(last).not.toMatch(/mbti/i);
       }
     }
   });
@@ -403,8 +400,6 @@ describe("buildRequest", () => {
     // 2026-11-27 사용자 "3번에서 막던 건 막지 말자": 속마음·호감·연애 감정, 점수·순위, 놀림·디스·별명, 친구끼리 욕도 된다
     expect(s).toContain("판정할 것에 제한을 두지 않는다");
     expect(s).toContain("탐정의 결론: <이름>은 <이름>을 좋아한다. 증거는 부족하지만 감은 확실하다");
-    // v2.8: MBTI 추측은 금지 목록이 아니라 출력 항목이다(2026-11-27 사용자 승인). 금지 목록에는 없다
-    expect(s.split("## 금지 (이 넷만 막는다)\n")[1].split("\n이런 표현이")[0]).not.toContain("MBTI");
     for (const ok of ["호감·케미 점수와 순위", "성격 유형·진단명 같은 꼬리표", "외모 놀림", "친구끼리 웃자고 하는 놀림·디스·별명", "친구끼리 쓰는 정도의 욕까지 된다", "속마음·호감·연애 감정·의도까지 인물의 관점에서 추측하거나 단정해도 된다(틀려도 좋다)"]) {
       expect(s).toContain(ok);
     }
@@ -917,13 +912,13 @@ describe("buildRequest", () => {
       properties: Record<string, { items?: { properties: Record<string, { items?: { properties: object } }> } }>;
       required: string[];
     };
-    // v2.8: 케미 온도는 섹션 앞(끊긴 응답에서도 남게), MBTI는 섹션 끝(문단을 다 쓴 뒤에 추측한다). 모두 required다
+    // v2.8: 케미 온도는 섹션 앞(끊긴 응답에서도 남게), 모두 required다
     // v2.9: 관계 카드도 섹션 앞, 페르소나는 사람 섹션 끝
     const top = ["safety", "declined_topics", "reading_notes", "headline", "dek", "chemistry", "relationship", "sections"];
     expect(Object.keys(schema.properties)).toEqual(top);
     expect(schema.required).toEqual(top);
     const section = schema.properties.sections.items!.properties;
-    const sectionKeys = ["part", "icon", "title", "about", "paragraphs", "evidence", "mbti", "mbti_reason", "persona"];
+    const sectionKeys = ["part", "icon", "title", "about", "paragraphs", "evidence", "persona"];
     expect(Object.keys(section)).toEqual(sectionKeys);
     expect((schema.properties.sections.items as unknown as { required: string[] }).required).toEqual(sectionKeys);
     expect(Object.keys(section.paragraphs.items!.properties)).toEqual(["key", "text", "evidence_ids"]);

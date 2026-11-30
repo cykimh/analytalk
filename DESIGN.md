@@ -84,7 +84,7 @@ UI 작업 전에 이 문서를 읽고 따른다. 값의 원본은 코드다: 토
 - 폴라로이드 아래 가운데에 메시지 수 구간의 재치 한 줄(v2.9, `lib/stats/quips.ts`의 고정 문구, 16px `text-ink-soft`)
 - `HighlightCards`(`components/stats`, v2.8): 폴라로이드 바로 아래, 작은 머리말 "한 줄 하이라이트"(부분 머리말과 같은 모양) + 흰 카드(`.paper-sheet bg-sheet`)를 **한 줄에 하나씩** 3~6장 쌓는다(2열 타일 금지). 카드 = 이모지 하나(`aria-hidden`) + 이름표 16px `text-ink-soft`(`dt`) → 값 18px 굵게 `tabular-nums`(`dd`) → 재치 한 줄(v2.9, 16px `text-ink-soft`) → 케미 온도만 AI 한 줄(16px, `StatText`). v2.9부터 방 전체 숫자만(케미 온도·답장 속도·새벽 대화·가장 수다스러운 시간·연속·하루 평균). 규칙은 `lib/stats/highlights.ts`
 - `TitleCards`(v2.9): 하이라이트 다음, 머리말 "누가 더 ___?" + 흰 카드 **한 장**에 칭호를 한 줄씩(1px 옅은 구분선). 줄 = 이모지 + 칭호 16px 굵게 + 기준 14px `text-ink-soft`(`dt`) → 1위·값 17px 굵게(`dd`). 1:1은 "A 값 vs B 값". 규칙은 `lib/stats/titles.ts`
-- 사람 섹션(about이 참여자) 제목 아래 칩 줄(v2.8): `ㅋ 폭발형`(통계, `lib/stats/laughType.ts`) → `MBTI ENFP`(AI 추측, 검증 통과분만), 그 아래 MBTI 이유 한 줄(16px `text-ink-soft`). 칩은 한 색(`Sticker` 기본), 그 사람의 첫 섹션에만
+- 사람 섹션(about이 참여자) 제목 아래 칩 줄(v2.8): `ㅋ 폭발형`(통계, `lib/stats/laughType.ts`). 칩은 한 색(`Sticker` 기본), 그 사람의 첫 섹션에만
 - `PersonaCard`(v2.9): 그 사람 섹션 카드의 맨 끝, 옅은 종이색 상자(`rounded-xl border-ink/10 bg-paper/70`) 안에 h3 "○○ 프로필" → 한 줄 소개(굵게) → 성격 넷(14px 이름표 + 16px 글) → 관심사·`#해시태그` 칩(한 색) → 명대사(근거와 같은 `ChatRoom` 말풍선, 실제 메시지) → 숨겨진 면모·대화 팁. 빈 칸은 그리지 않는다
 - `RelationshipCard`(v2.9): 마무리 부분 바로 앞(마무리가 없으면 맨 끝)의 섹션 모양 카드(🤝 아이콘 칩 + 형광펜 h2 "두 사람의 관계"·"이 방의 관계") → 관계 한 줄(18px 굵게) → 서로에게·부딪히는 법(14px 이름표 + 17px 글) → 내부 농담 목록
 - `StatAppendix`(v2.9): 리포트 맨 끝, 머리말 "부록 · 숫자로 본 이 방" + `ChartCard look="scrap"` 세 장: 읽씹 리포트(사람마다 세 줄) · 대화 버릇 표(`table-fixed`, 메시지 많은 4명까지, 줄마다 1위 굵게) · 자주 쓰는 단어 TOP 10(사람마다 한 색 칩 + 횟수). 예전 통계는 빈 카드를 빼고, 셋 다 없으면 부록이 없다. 규칙은 `lib/stats/details.ts`
@@ -145,7 +145,7 @@ http://localhost:3000/dev/preview/share      # 공유 화면
 ```
 
 - 진짜 화면 컴포넌트(`ConversationHomeView`·`ReportReaderView`·`SharedReport`)에 가짜 데이터를 넣어 그린다:
-  데모 리포트와 같은 데이터(`lib/demo`: 가짜 단톡방 민지·철수·영희·지훈·수아 → `computeStats`, 손으로 쓴 리포트 — `{{stat:…}}`·근거 인용·케미 온도·MBTI 포함). dev 전용 상태(쓰는 중·진행 메모)만 `app/dev/preview/data.ts`에 있다
+  데모 리포트와 같은 데이터(`lib/demo`: 가짜 단톡방 민지·철수·영희·지훈·수아 → `computeStats`, 손으로 쓴 리포트 — `{{stat:…}}`·근거 인용·케미 온도 포함). dev 전용 상태(쓰는 중·진행 메모)만 `app/dev/preview/data.ts`에 있다
 - `/demo`는 같은 리포트를 운영에서도 초대 코드 없이 보여 준다(noindex). dev 미리보기 코드(`app/dev/preview`)를 가져오지 않는다
 - 프로덕션 빌드에서는 404(`app/dev/preview/gate.ts`). 링크로 들어오는 곳이 없고, 초대 게이트(proxy.ts)는 `/new`·`/c/*`만 막아 dev에서 바로 열린다
 - 버튼은 진짜 것이다: [다시 쓰기]는 아무것도 보내지 않고 안내만 하고, 공유는 없는 대화라 실패하며, [지금 삭제]는 404를 “이미 지워짐”으로 보고 처음 화면으로 간다

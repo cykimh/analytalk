@@ -1,5 +1,5 @@
 // /demo: 로그인(초대 코드) 없이 보는 데모 리포트 한 편(v2.8). 운영에서도 열린다. 가짜 단톡방(lib/demo)으로 만든 정적인 리포트라
-// 실제 데이터·실명이 없고 서버·DB·Anthropic을 부르지 않는다. 공유 화면과 같은 SharedReport로 그린다(하이라이트 카드·ㅋ 유형·케미 온도·MBTI 포함).
+// 실제 데이터·실명이 없고 서버·DB·Anthropic을 부르지 않는다. 공유 화면과 같은 SharedReport로 그린다(하이라이트 카드·ㅋ 유형·케미 온도 포함).
 // 검색에 남기지 않는다(robots noindex, next.config의 X-Robots-Tag). dev 미리보기(app/dev/preview) 코드에 기대지 않는다
 import type { Metadata } from "next";
 import Link from "next/link";

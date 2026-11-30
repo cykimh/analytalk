@@ -29,10 +29,8 @@ describe("데모 리포트(v2.8 /demo)", () => {
     expect(payload.msgSent).toBe(payload.msgTotal);
     const raw = {
       ...demoReport,
-      sections: demoReport.sections.map(({ evidence, mbti = "", mbti_reason = "", persona, ...s }) => ({
+      sections: demoReport.sections.map(({ evidence, persona, ...s }) => ({
         ...s,
-        mbti,
-        mbti_reason,
         // 모델 출력 모양: 명대사는 번호·원문만
         persona: persona ? { ...persona, quotes: persona.quotes.map(({ msg_id, quote }) => ({ msg_id, quote })) } : null,
         evidence: evidence.map(({ id, msg_id, quote }) => ({ id, msg_id, quote })),
@@ -44,7 +42,6 @@ describe("데모 리포트(v2.8 /demo)", () => {
     expect(r.content?.checks).toEqual({ relinked: 0, requoted: 0, unquoted: 0, dropped_by: {} });
     expect(r.content?.chemistry).toEqual(demoReport.chemistry);
     expect(r.content?.sections.map((s) => s.evidence)).toEqual(demoReport.sections.map((s) => s.evidence));
-    expect(r.content?.sections.map((s) => s.mbti ?? null)).toEqual(demoReport.sections.map((s) => s.mbti ?? null));
     // v2.9: 페르소나(명대사 포함)와 관계 카드가 검증 뒤에도 그대로다
     expect(r.content?.sections.map((s) => s.persona ?? null)).toEqual(demoReport.sections.map((s) => s.persona ?? null));
     expect(r.content?.relationship).toEqual(demoReport.relationship);
@@ -65,7 +62,5 @@ describe("데모 리포트(v2.8 /demo)", () => {
     expect(cards[0]).toMatchObject({ key: "chemistry", value: "87°" });
     const types = DEMO_NAMES.map((n) => laughType(demoStats.laughLength[n], demoStats.byPerson[n]));
     expect(new Set(types)).toEqual(new Set(["deadpan", "restrained", "classic", "burst", "maniac"]));
-    // 사람 섹션 다섯 개가 모두 MBTI 추측을 단다
-    expect(demoReport.sections.filter((s) => s.mbti).map((s) => s.about).sort()).toEqual([...DEMO_NAMES].sort());
   });
 });

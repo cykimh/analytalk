@@ -13,8 +13,6 @@ const section = (n: number): Report["sections"][number] => ({
     { key: "p2", text: `${n}번째 둘째 문단 {{stat:total}}`, evidence_ids: [] },
   ],
   evidence: [{ id: `e${n}`, msg_id: `m${n}`, quote: `인용${n} \\ 역슬래시` }],
-  mbti: "",
-  mbti_reason: "",
   persona: null,
 });
 

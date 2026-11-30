@@ -52,7 +52,7 @@ function content(quote: string, statText = false, paragraph?: string, emptyHeadl
   };
 }
 
-/** v2.8·v2.9 저장 리포트: 케미 온도(인트로), 민지 사람 섹션(MBTI 추측과 이유, 페르소나), 관계 카드(마무리) */
+/** v2.8·v2.9 저장 리포트: 케미 온도(인트로), 민지 사람 섹션(페르소나. 예전 행의 MBTI 필드가 남아 있어도 화면에 안 나온다), 관계 카드(마무리) */
 function v28Content() {
   const base = content("집에서 쉬는 중");
   return {
@@ -138,7 +138,7 @@ async function fakeApi(
     notes?: boolean | { range: string; note: string }[];
     tone?: string;
     long?: boolean;
-    /** v2.8: 케미 온도와 사람 섹션(민지, MBTI 추측)을 더한 리포트 */
+    /** v2.8: 케미 온도와 사람 섹션(민지)을 더한 리포트 */
     v28?: boolean;
   } = {},
 ) {
@@ -574,7 +574,7 @@ test.describe("AI 리포트", () => {
     expect(await bodyText()).not.toMatch(/\{\{|stat:/);
   });
 
-  test("v2.8·v2.9 리포트 화면: 하이라이트(케미 온도 → 방 전체 숫자), 사람 섹션의 MBTI 칩·이유·페르소나, 관계 카드. 예전 리포트는 통계 카드만", async ({
+  test("v2.8·v2.9 리포트 화면: 하이라이트(케미 온도 → 방 전체 숫자), 사람 섹션의 페르소나(예전 MBTI 필드는 안 보임), 관계 카드. 예전 리포트는 통계 카드만", async ({
     page,
     context,
   }) => {
@@ -591,11 +591,12 @@ test.describe("AI 리포트", () => {
     // 하이라이트는 #report-capture 안, 폴라로이드 다음·섹션 앞이다
     await expect(page.locator("#report-capture").getByRole("region", { name: "한 줄 하이라이트" })).toBeVisible();
     const person = page.locator("section").filter({ has: page.getByRole("heading", { name: "민지, 4분 만에 답하는 사람" }) });
-    await expect(person.getByRole("list", { name: "민지의 유형" }).getByRole("listitem")).toHaveText(["MBTI INFJ"]);
-    await expect(person).toContainText("답은 늦지 않게, 말은 아껴서. 속으로 다 계산하는 타입이다.");
-    // 메시지가 적어(20개 미만) ㅋ 유형은 없다. pair 섹션에는 칩이 없다
+    // 예전 행에 mbti 필드가 남아 있어도 칩·이유를 그리지 않는다
+    await expect(person).not.toContainText("MBTI");
+    await expect(person).not.toContainText("속으로 다 계산하는 타입이다.");
+    // 메시지가 적어(20개 미만) ㅋ 유형은 없다. 칩 줄이 아예 없다
     await expect(page.getByText(/^ㅋ /)).toHaveCount(0);
-    await expect(page.getByRole("list", { name: /의 유형$/ })).toHaveCount(1);
+    await expect(page.getByRole("list", { name: /의 유형$/ })).toHaveCount(0);
     // v2.9: 민지 섹션 끝의 페르소나(명대사는 말풍선), 끝에 관계 카드(h2). 데이터가 적어 칭호는 없다
     const profile = person.getByRole("region", { name: "민지 프로필" });
     await expect(profile).toContainText("4분이면 답하는 저녁의 마침표");

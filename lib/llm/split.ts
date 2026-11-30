@@ -253,7 +253,7 @@ export function mergeReportCalls(payload: Payload, results: CallResult[]): Merge
     reading_notes: intro?.reading_notes ?? [],
     headline: intro?.headline ?? "",
     dek: intro?.dek ?? "",
-    // v2.8: 케미 온도는 ①이 맡는다(다른 응답이 쓴 것은 버린다). MBTI는 개인별 응답의 사람 섹션에 붙어 온다
+    // v2.8: 케미 온도는 ①이 맡는다(다른 응답이 쓴 것은 버린다).
     chemistry: intro?.chemistry ?? null,
     // v2.9: 관계 카드는 ③이 맡는다. 페르소나는 개인별 응답의 사람 섹션에 붙어 온다
     relationship: outro?.relationship ?? null,
