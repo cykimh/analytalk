@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { AI_NOTICE } from "@/components/episode/model";
 import { SharedReport } from "@/components/episode/SharedReport";
+import { ogFacts } from "@/lib/og/facts";
+import { ogMetadata, requestOrigin } from "@/lib/og/metadata";
 import { loadSharedView } from "@/lib/server/handlers/shares";
 import { getRepo } from "@/lib/server/repo";
 
@@ -14,18 +14,9 @@ type Props = { params: Promise<{ token: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { token } = await params;
   const view = await loadSharedView(getRepo(), token);
-  const base: Metadata = { title: "공유된 리포트 · analytalk", robots: { index: false, follow: false } };
-  if (!view) return base;
-  // OG 이미지는 컨셉별 고정 이미지다. 대화 내용·이름은 넣지 않는다
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host");
-  const proto = h.get("x-forwarded-proto") ?? "https";
-  const image = host ? `${proto}://${host}/og/${view.concept}.png` : `/og/${view.concept}.png`;
-  return {
-    ...base,
-    openGraph: { title: "analytalk 대화 리포트", description: AI_NOTICE, images: [{ url: image, width: 1200, height: 630, alt: AI_NOTICE }] },
-    twitter: { card: "summary_large_image", images: [image] },
-  };
+  if (!view) return { title: "공유된 리포트 · analytalk", robots: { index: false, follow: false } };
+  // 미리보기는 이름 없이 연재 제목·말투·숫자만이다(R4). 이미지는 같은 폴더의 opengraph-image가 붙인다
+  return ogMetadata(ogFacts(view), await requestOrigin());
 }
 
 export default async function SharedPage({ params }: Props) {

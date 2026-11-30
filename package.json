@@ -26,6 +26,7 @@
     "@zip.js/zip.js": "^2.25.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.4.0",
+    "html-to-image": "1.11.13",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^1.49.0",
     "next": "^16.3.8",

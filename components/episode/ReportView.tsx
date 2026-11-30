@@ -26,7 +26,7 @@ import { LAUGH_TYPE_HINT, LAUGH_TYPE_LABEL, laughType } from "@/lib/stats/laughT
 import { titleCards } from "@/lib/stats/titles";
 import { cn } from "@/lib/utils";
 import { Evidence } from "./Evidence";
-import { groupStages, placeEvidence, STAGE_LABEL } from "./model";
+import { groupStages, personSections, placeEvidence, STAGE_LABEL } from "./model";
 import { PersonaCard } from "./PersonaCard";
 import { RelationshipCard } from "./RelationshipCard";
 import { StatText } from "./StatText";
@@ -80,15 +80,9 @@ export function ReportView({
   const hasSide = highlights.length + titles.length > 0;
   const appendix = hasStatAppendix(stats);
   const mainRows = (snapshot ? 1 : 0) + stages.length + (relationship ? 1 : 0) + (appendix ? 1 : 0);
-  // 사람마다 첫 섹션(리포트 전체 순서)에만 칩을 단다(같은 사람을 두 섹션에 쓴 경우)
-  const chipAt = new Set<number>();
-  const seen = new Set<string>();
-  content.sections.forEach((s, i) => {
-    if (Object.hasOwn(stats.byPerson, s.about) && !seen.has(s.about)) {
-      seen.add(s.about);
-      chipAt.add(i);
-    }
-  });
+  // 사람마다 첫 섹션(리포트 전체 순서)에만 칩을 단다(같은 사람을 두 섹션에 쓴 경우). 이미지 저장 버튼도 같은 섹션을 가리킨다
+  const people = personSections(content.sections, stats.byPerson);
+  const chipAt = new Map(people.map((p, n) => [p.index, n]));
   return (
     <article
       className={cn(
@@ -101,6 +95,7 @@ export function ReportView({
         as="header"
         tilt="left"
         tape={tapeAt(0)}
+        data-capture="cover-card"
         className={cn("grid grid-cols-1 gap-3 px-5 pt-7 pb-5 md:px-8 md:pt-9 md:pb-7", hasSide && "lg:col-span-2")}
       >
         <p className="text-[0.8125rem] text-ink-soft">{kicker}</p>
@@ -117,7 +112,11 @@ export function ReportView({
         {stickers && <div className="pt-1">{stickers}</div>}
       </Paper>
 
-      {snapshot && <div className={MAIN}>{snapshot}</div>}
+      {snapshot && (
+        <div data-capture="cover-snapshot" className={MAIN}>
+          {snapshot}
+        </div>
+      )}
 
       {hasSide && (
         // PC: 바깥 칸은 왼쪽 칸 줄 수만큼 늘어나고, 안쪽은 그 바닥에 붙인 채 sticky bottom이라
@@ -125,7 +124,9 @@ export function ReportView({
         // 안쪽 최소 높이를 화면 높이로 둬서, 내용이 화면보다 짧으면 위쪽(top 24px 근처)에 붙어 따라온다
         <div className={cn("min-w-0 lg:col-start-2 lg:flex lg:flex-col lg:justify-end", SIDE_ROWS[Math.min(mainRows, 6)])}>
           <div className="grid min-w-0 grid-cols-1 content-start gap-8 lg:sticky lg:bottom-6 lg:min-h-[calc(100svh-3rem)]">
-            <HighlightCards cards={highlights} stats={stats} />
+            <div data-capture="cover-highlights" className="min-w-0 empty:hidden">
+              <HighlightCards cards={highlights} stats={stats} />
+            </div>
             <TitleCards cards={titles} />
           </div>
         </div>
@@ -150,6 +151,7 @@ export function ReportView({
                 <Paper
                   as="section"
                   key={`${si}-${section.title}`}
+                  data-capture-person={chipAt.get(si)}
                   tilt={alternate(si + 1)}
                   calm
                   className="grid grid-cols-1 gap-4 px-5 pt-7 pb-6 md:px-8 md:pt-8 md:pb-7"
@@ -158,7 +160,8 @@ export function ReportView({
                     <Sticker aria-hidden index={si} className="mt-0.5 shrink-0 px-1.5 font-sans text-lg leading-none">
                       {section.icon}
                     </Sticker>
-                    <span className="min-w-0">
+                    {/* flex-1: 글자 폭에 딱 맞춘 폭이면 이미지 저장 때 글꼴이 조금만 달라도 줄이 바뀌어 겹친다 */}
+                    <span className="min-w-0 flex-1">
                       <Highlight color={highlightAt(si + 1)}>
                         <StatText text={section.title} stats={stats} />
                       </Highlight>

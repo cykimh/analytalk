@@ -41,7 +41,7 @@ export function PageFrame({ children, width = "narrow" }: { children: ReactNode;
   );
 }
 
-/** 이미지로 저장할 리포트 영역의 id(저장 기능은 아직 없다). 한 화면에 하나 */
+/** 이미지로 저장할 리포트 영역의 id(저장 버튼 ImageSave는 이 바깥 아래에 둔다). 한 화면에 하나 */
 export const REPORT_CAPTURE_ID = "report-capture";
 
 /**

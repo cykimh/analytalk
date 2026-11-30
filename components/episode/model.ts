@@ -210,3 +210,19 @@ export function groupStages<S extends Pick<Section, "part" | "about">>(
   });
   return groups;
 }
+
+/**
+ * 사람 섹션이 있는 사람마다 첫 섹션(리포트 전체 순서). 같은 사람을 두 섹션에 쓰면 첫 섹션만이다.
+ * 사람 칩·페르소나 카드와 [이미지로 저장]의 사람 버튼이 같은 것을 가리키게 한 곳에서 정한다(byPerson에 있는 이름만)
+ */
+export function personSections(sections: readonly { about: string }[], byPerson: Record<string, number>): { name: string; index: number }[] {
+  const seen = new Set<string>();
+  const out: { name: string; index: number }[] = [];
+  sections.forEach((s, index) => {
+    if (Object.hasOwn(byPerson, s.about) && !seen.has(s.about)) {
+      seen.add(s.about);
+      out.push({ name: s.about, index });
+    }
+  });
+  return out;
+}

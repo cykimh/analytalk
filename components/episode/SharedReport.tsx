@@ -12,6 +12,7 @@ import type { Tone } from "@/lib/llm/concepts";
 import type { StoredReport } from "@/lib/llm/schema";
 import type { ChatStats } from "@/lib/stats/compute";
 import { CoverStickers } from "./CoverStickers";
+import { ImageSave } from "./ImageSave";
 import { AI_NOTICE, SERIES_TITLE } from "./model";
 import { PageFrame, ReportCapture } from "./PageState";
 import { ReportView } from "./ReportView";
@@ -58,6 +59,8 @@ export function SharedReport({ view, notice }: { view: SharedReportData; notice?
           </>
         )}
       </ReportCapture>
+
+      {view.report && <ImageSave content={view.report} byPerson={view.stats.byPerson} />}
 
       <Link href="/" className={buttonVariants({ size: "lg", className: "md:min-w-64 md:justify-self-center" })}>
         나도 해보기

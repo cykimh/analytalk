@@ -4,15 +4,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SharedReport, type SharedReportData } from "@/components/episode/SharedReport";
+import { ogFacts } from "@/lib/og/facts";
+import { ogMetadata, requestOrigin } from "@/lib/og/metadata";
 import { demoNames, demoReport, demoStats } from "@/lib/demo/report";
 
-export const metadata: Metadata = {
-  title: "데모 리포트 · analytalk",
-  description: "가짜 대화로 만든 예시 리포트",
-  robots: { index: false, follow: false },
-};
-
 const view: SharedReportData = { concept: "group", tone: "fact", displayNames: demoNames, stats: demoStats, report: demoReport };
+
+export async function generateMetadata(): Promise<Metadata> {
+  return ogMetadata(ogFacts(view), await requestOrigin(), { titlePrefix: "데모 · " });
+}
 
 export default function DemoPage() {
   return (

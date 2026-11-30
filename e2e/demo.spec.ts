@@ -136,3 +136,30 @@ test.describe("768px", () => {
     expect(side.y).toBeLessThan(intro.y);
   });
 });
+
+test("/demo: [이미지로 저장]은 리포트 바깥, 표지·사람마다 버튼, 누르면 PNG 다운로드, 외부 요청 없음", async ({ page, baseURL }) => {
+  const external: string[] = [];
+  page.on("request", (r) => {
+    if (!r.url().startsWith("data:") && !r.url().startsWith("blob:") && new URL(r.url()).origin !== new URL(baseURL!).origin) external.push(r.url());
+  });
+  await page.goto("/demo");
+  const save = page.getByRole("region", { name: "이미지로 저장" });
+  await expect(save.getByRole("button")).toHaveText(["표지", "민지", "영희", "철수", "지훈", "수아"]);
+  // 캡처 영역 안에는 버튼·링크가 없고, 저장 영역은 그 바깥이다
+  const capture = page.locator("#report-capture");
+  await expect(capture.getByRole("button")).toHaveCount(0);
+  await expect(capture.getByRole("link")).toHaveCount(0);
+  await expect(capture.locator("#image-save-title")).toHaveCount(0);
+  for (const name of ["표지", "영희"]) {
+    const button = save.getByRole("button", { name, exact: true });
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
+    expect(download.suggestedFilename()).toBe(`analytalk-${name}.png`);
+    const path = await download.path();
+    const png = (await import("node:fs")).readFileSync(path);
+    expect(png.subarray(1, 4).toString()).toBe("PNG");
+    expect(png.readUInt32BE(16)).toBeGreaterThan(400);
+    await expect(save.getByRole("status")).toContainText("저장했어요");
+  }
+  expect(external).toEqual([]);
+});

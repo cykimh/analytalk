@@ -8,6 +8,7 @@ import { tapeAt } from "@/components/scrap/tilt";
 import { KpiPolaroids } from "@/components/stats/KpiPolaroids";
 import { buttonVariants } from "@/components/ui/button";
 import { CoverStickers } from "./CoverStickers";
+import { ImageSave } from "./ImageSave";
 import { AI_NOTICE, type ConversationView, reportPhase, SAFETY_HELP, SERIES_TITLE } from "./model";
 import { blocking, PageFrame, PageState, ReportCapture } from "./PageState";
 import { ReportView } from "./ReportView";
@@ -42,6 +43,7 @@ export function ReportReaderView({ id, conversation: c }: { id: string; conversa
               snapshot={<KpiPolaroids stats={c.stats} />}
             />
           </ReportCapture>
+          <ImageSave content={content} byPerson={c.stats.byPerson} />
         </>
       ) : (
         <Paper tilt="left" tape={tapeAt(0)} className="grid gap-3 pt-6 text-base">

@@ -20,11 +20,29 @@ test("모양이 틀린 토큰도 404", async ({ page }) => {
   expect(res!.status()).toBe(404);
 });
 
-test("컨셉별 고정 OG 이미지가 있다", async ({ request }) => {
-  for (const concept of ["group", "couple"]) {
-    const res = await request.get(`/og/${concept}.png`);
-    expect(res.status()).toBe(200);
-    expect(res.headers()["content-type"]).toBe("image/png");
+test("공유 미리보기 그림: 모르는 토큰은 404, 데모는 쿠키 없이 1200x630 PNG(짧은 캐시)", async ({ request }) => {
+  const missing = await request.get(`/s/${UNKNOWN_TOKEN}/opengraph-image`);
+  expect(missing.status()).toBe(404);
+  expect(missing.headers()["cache-control"]).toBe("no-store");
+
+  const res = await request.get("/demo/opengraph-image");
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toBe("image/png");
+  expect(res.headers()["cache-control"]).toMatch(/max-age=300/);
+  const png = await res.body();
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+});
+
+test("/demo의 Open Graph 메타: 이름 없이 연재 제목·말투·숫자만", async ({ request }) => {
+  const html = await (await request.get("/demo")).text();
+  const meta = (key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`).exec(html)?.[1];
+  expect(meta("og:title")).toContain("단톡방 연재 · 잔소리하는 친구");
+  expect(meta("og:description")).toMatch(/^메시지 [\d,]+개 · 함께한 날 \d+일 · 케미 온도 \d+°$/);
+  expect(meta("og:image")).toMatch(/\/demo\/opengraph-image/);
+  expect(meta("twitter:card")).toBe("summary_large_image");
+  for (const key of ["og:title", "og:description", "twitter:title", "twitter:description"]) {
+    expect(meta(key) ?? "").not.toMatch(/민지|철수|영희|지훈|수아/);
   }
 });
 
