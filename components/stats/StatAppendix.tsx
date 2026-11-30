@@ -1,21 +1,31 @@
-// 숫자 부록(v2.9): 리포트 끝(마무리 뒤)에 읽씹 리포트·대화 버릇·자주 쓰는 단어 TOP 10을 종이 카드로 쌓는다(#report-capture 안, 버튼 없음).
-// 값은 lib/stats/details가 통계로 만든다. 예전 통계(필드 없음)는 빈 목록이라 그 카드를 빼고, 셋 다 없으면 부록을 그리지 않는다.
-// 대화 버릇 표는 375px에서 칸이 좁아지지 않게 메시지 많은 4명까지(table-fixed), 줄마다 1위 칸을 굵게
+// 숫자 부록(v2.9, v3.3 보강): 리포트 끝(마무리 뒤)에 읽씹 리포트·대화 버릇·호칭 지도·단짝 지도·월별 키워드·자주 쓰는 단어 TOP 10을 종이 카드로 쌓는다(#report-capture 안, 버튼 없음).
+// 값은 lib/stats/details가 통계로 만든다. 예전 통계(필드 없음)는 빈 목록이라 그 카드를 빼고, 모두 없으면 부록을 그리지 않는다.
+// v3.3: 모든 멤버(최대 20명)를 휴대폰에서도 보인다. 대화 버릇 표는 줄 = 사람, 칸 = 버릇(짧은 기호 머리, 칸 이름은 title·aria-label)이라 사람이 늘면 세로로만 늘어난다.
+// 호칭·단짝·월별 키워드는 한 줄씩 쌓는 목록이다(가로 스크롤 없음)
 import { Sticker } from "@/components/scrap/Sticker";
 import { formatCount } from "@/components/stats/format";
 import type { ChatStats } from "@/lib/stats/compute";
-import { habitTable, unansweredRows, wordRows } from "@/lib/stats/details";
+import { habitTable, keywordRows, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "@/lib/stats/details";
 import { ChartCard } from "./charts";
 
 /** 부록에 그릴 카드가 하나라도 있는지(ReportView가 PC 두 칸의 줄 수를 셀 때 쓴다) */
 export const hasStatAppendix = (stats: ChatStats) =>
-  unansweredRows(stats).length + habitTable(stats).rows.length + wordRows(stats).length > 0;
+  unansweredRows(stats).length +
+    habitTable(stats).rows.length +
+    nicknameCardRows(stats).length +
+    partnerCardRows(stats).length +
+    keywordRows(stats).length +
+    wordRows(stats).length >
+  0;
 
 export function StatAppendix({ stats }: { stats: ChatStats }) {
   const unanswered = unansweredRows(stats);
   const habits = habitTable(stats);
+  const nicknames = nicknameCardRows(stats);
+  const partners = partnerCardRows(stats);
+  const keywords = keywordRows(stats);
   const words = wordRows(stats);
-  if (unanswered.length + habits.rows.length + words.length === 0) return null;
+  if (!hasStatAppendix(stats)) return null;
   return (
     <section aria-labelledby="report-appendix" className="grid min-w-0 grid-cols-1 gap-3">
       <p id="report-appendix" className="flex items-center gap-3 px-1 text-[0.875rem] font-bold text-ink-soft">
@@ -41,28 +51,36 @@ export function StatAppendix({ stats }: { stats: ChatStats }) {
           </ChartCard>
         )}
         {habits.rows.length > 0 && (
-          <ChartCard look="scrap" title="대화 버릇" note="글 메시지 가운데 그 버릇이 든 비율이에요. 굵은 칸이 그 줄 1위예요.">
-            <table className="w-full table-fixed border-collapse text-[0.9375rem] tabular-nums">
+          <ChartCard look="scrap" title="대화 버릇" note="숫자는 %예요. 글 메시지 가운데 그 버릇이 든 비율이고, 이모티콘만 전체 메시지 가운데 비율이에요. 굵은 칸이 그 버릇 1위예요.">
+            <p className="mb-2 text-[0.875rem] leading-relaxed text-ink-soft">
+              {habits.columns.map((c, i) => (
+                <span key={c.key}>
+                  {i > 0 && " · "}
+                  <b className="font-bold text-ink">{c.symbol}</b> {c.name}
+                </span>
+              ))}
+            </p>
+            <table className="w-full table-fixed border-collapse text-[0.875rem] tabular-nums">
               <thead>
                 <tr className="border-b border-ink/15">
-                  <th scope="col" className="w-[34%] py-1.5 pr-1 text-left font-normal text-ink-soft">
-                    버릇
+                  <th scope="col" className="w-[28%] py-1.5 pr-1 text-left font-normal text-ink-soft">
+                    <span className="sr-only">이름</span>
                   </th>
-                  {habits.people.map((name) => (
-                    <th key={name} scope="col" className="truncate px-1 py-1.5 text-right font-bold">
-                      {name}
+                  {habits.columns.map((c) => (
+                    <th key={c.key} scope="col" title={c.name} aria-label={c.name} className="px-0.5 py-1.5 text-right text-[0.8125rem] font-bold wrap-anywhere">
+                      {c.symbol}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {habits.rows.map((row) => (
-                  <tr key={row.key} className="border-b border-ink/10 last:border-b-0">
-                    <th scope="row" className="py-1.5 pr-1 text-left font-normal wrap-anywhere">
-                      {row.label}
+                {habits.rows.map((row, r) => (
+                  <tr key={row.name} className="border-b border-ink/10 last:border-b-0">
+                    <th scope="row" className="py-1.5 pr-1 text-left text-[0.9375rem] font-bold wrap-anywhere">
+                      {row.name}
                     </th>
                     {row.values.map((v, i) => (
-                      <td key={habits.people[i]} className={i === row.top ? "px-1 py-1.5 text-right font-bold" : "px-1 py-1.5 text-right text-ink-soft"}>
+                      <td key={habits.columns[i].key} className={habits.tops[i] === r ? "px-0.5 py-1.5 text-right font-bold" : "px-0.5 py-1.5 text-right text-ink-soft"}>
                         {v}
                       </td>
                     ))}
@@ -72,8 +90,54 @@ export function StatAppendix({ stats }: { stats: ChatStats }) {
             </table>
           </ChartCard>
         )}
+        {nicknames.length > 0 && (
+          <ChartCard look="scrap" title="호칭 지도" note="누가 누구를 어떻게 부르는지예요. 많이 쓴 별명과 횟수예요.">
+            <ul role="list" className="grid gap-3">
+              {nicknames.map((r) => (
+                <li key={r.name} className="grid gap-0.5 text-base">
+                  <span className="font-bold wrap-anywhere">{r.name} →</span>
+                  {r.targets.map((t) => (
+                    <span key={t.target} className="pl-3 wrap-anywhere">
+                      <b className="font-bold">{t.target}</b>{" "}
+                      {t.terms.map(([term, n], i) => (
+                        <span key={term} className="tabular-nums">
+                          {i > 0 && " · "}&lsquo;{term}&rsquo; {formatCount(n)}
+                        </span>
+                      ))}
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </ChartCard>
+        )}
+        {partners.length > 0 && (
+          <ChartCard look="scrap" title="단짝 지도" note="이 사람이 말하면 바로 답해 주는 사람이에요. 10분 안에 답한 횟수예요.">
+            <ul role="list" className="grid gap-2.5">
+              {partners.map((r) => (
+                <li key={r.name} className="text-base wrap-anywhere">
+                  <span className="font-bold">{r.name}</span>에게 가장 많이 답해 주는 사람 <span className="font-bold">{r.partner}</span>{" "}
+                  <span className="tabular-nums">{formatCount(r.n)}번</span>
+                </li>
+              ))}
+            </ul>
+          </ChartCard>
+        )}
+        {keywords.length > 0 && (
+          <ChartCard look="scrap" title="월별 키워드" note="그 달에 유난히 많이 나온 말이에요. 달마다 하나예요.">
+            <ol role="list" className="grid gap-1.5">
+              {keywords.map((k) => (
+                <li key={k.label} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-base">
+                  <span className="shrink-0 tabular-nums text-ink-soft">{k.label}</span>
+                  <span className="font-bold wrap-anywhere">{k.word}</span>
+                  <span className="text-[0.875rem] text-ink-soft tabular-nums">{formatCount(k.count)}번</span>
+                </li>
+              ))}
+            </ol>
+          </ChartCard>
+        )}
         {words.length > 0 && (
-          <ChartCard look="scrap" title="자주 쓰는 단어 TOP 10" note="두 번 이상 쓴 두 글자 이상 단어예요. 흔한 말·조사·웃음은 뺐어요.">
+          <ChartCard look="scrap" title="자주 쓰는 단어 TOP 10" note="두 번 이상 쓴 두 글자 이상 단어예요. 흔한 말·조사·웃음·별명은 뺐어요.">
             <div className="grid gap-4">
               {words.map((w) => (
                 <div key={w.name} className="grid gap-1.5">

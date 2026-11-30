@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type ChatStats, computeStats } from "./compute";
-import { TITLE_RULES, titleCards } from "./titles";
+import { spread, TITLE_RULES, titleCards } from "./titles";
 
 const stats = (over: Partial<ChatStats>): ChatStats => ({ ...computeStats([]), ...over });
 const MIN = 60_000;
@@ -17,49 +17,131 @@ const pair = stats({
   nightByPerson: { 민지: 40, 철수: 120 },
 });
 
-describe("titleCards (v2.9 '누가 더 ___' 칭호)", () => {
+const row = (...a: [string, number][]) => a;
+
+describe("titleCards (v2.9 '누가 더 ___' 칭호, v3.3 공정하게)", () => {
   it("기준값을 상수로 고정한다", () => {
-    expect(TITLE_RULES).toEqual({ minInitiations: 5, minReplyMessages: 10, minLaughChars: 10, minLongTexts: 20, minNight: 5 });
+    expect(TITLE_RULES).toEqual({
+      minInitiations: 5,
+      minReplyMessages: 10,
+      minLaughChars: 10,
+      minLongTexts: 20,
+      minNight: 5,
+      minNightMessages: 20,
+      shareRatio: 0.7,
+      ghostMinMs: 10 * MIN,
+      ghostTimes: 1.5,
+      minCalled: 10,
+    });
   });
 
-  it("1:1은 두 사람을 견준다: 집착왕 → 광속답장러 → 읽씹 마스터 → ㅋ 폭격기 → 장문 장인 → 새벽요정", () => {
-    expect(titleCards(pair).map((t) => [t.key, t.title, t.value])).toEqual([
+  it("1:1은 두 사람을 견준다: 비율로(ㅋ는 글 메시지당, 새벽요정은 밤 비율). 한 사람에 하나 규칙은 1:1에 쓰지 않는다", () => {
+    const cards = titleCards({ ...pair, replyMedianAll: 6 * MIN });
+    expect(cards.map((t) => [t.key, t.title, t.value])).toEqual([
       ["obsessed", "집착왕", "민지 62% vs 철수 38%"],
       ["speedy", "광속답장러", "민지 1분 vs 철수 12분"],
       ["ghost", "읽씹 마스터", "철수 12분 vs 민지 1분"],
-      ["laugh", "ㅋ 폭격기", "민지 5,231개 vs 철수 840개"],
+      ["laugh", "ㅋ 폭격기", "민지 17.4개 vs 철수 3.4개"],
       ["essay", "장문 장인", "철수 12% vs 민지 3%"],
-      ["owl", "새벽요정", "철수 120개 vs 민지 40개"],
+      ["owl", "새벽요정", "철수 43% vs 민지 13%"],
     ]);
-    for (const t of titleCards(pair)) {
+    for (const t of cards) {
       expect(t.desc.length).toBeGreaterThan(0);
       expect(t.winner).toBe(t.value.split(" ")[0]);
     }
   });
 
-  it("단톡은 방 전체 1위 한 사람(동률은 이름 순)", () => {
-    const group = stats({
+  it("ㅋ 폭격기·새벽요정은 개수가 아니라 비율: 말 많은 사람이 개수로 이기지 못한다", () => {
+    const s = stats({
+      total: 1000,
+      byPerson: { 말많이: 800, 조용이: 100, 보통: 100 },
+      laughChars: { 말많이: 800, 조용이: 400, 보통: 50 },
+      style: { 말많이: style(700, 0), 조용이: style(90, 0), 보통: style(90, 0) },
+      nightByPerson: { 말많이: 160, 조용이: 60, 보통: 5 },
+    });
+    const t = Object.fromEntries(titleCards(s).map((c) => [c.key, c.value]));
+    expect(t.laugh).toBe("조용이 · 글 하나에 ㅋ 4.4개");
+    expect(t.owl).toBe("조용이 · 메시지의 60%가 밤");
+  });
+
+  it("최소 메시지 수 미만인 사람은 비율 칭호를 못 받는다", () => {
+    const s = stats({
+      total: 300,
+      byPerson: { a: 150, b: 140, c: 10 },
+      laughChars: { a: 50, b: 20, c: 90 },
+      style: { a: style(100, 0), b: style(100, 0), c: style(10, 0) },
+      nightByPerson: { a: 10, b: 5, c: 9 },
+    });
+    const t = Object.fromEntries(titleCards(s).map((c) => [c.key, c.value]));
+    expect(t.laugh).toMatch(/^a /);
+    expect(t.owl).toMatch(/^a /);
+  });
+
+  it("한 사람에 칭호 하나: 1위가 이미 칭호를 가졌고 다음 사람이 1위 값의 70% 이상이면 그에게. 아니면 겹쳐 받는다", () => {
+    const base = { total: 900, byPerson: { 영희: 300, 민지: 300, 철수: 300 } };
+    const g = stats({
+      ...base,
+      initiations: { 민지: 30, 영희: 29, 철수: 5 }, // 집착왕 민지
+      replyMedianMs: { 민지: 1 * MIN, 영희: 1.2 * MIN, 철수: 30 * MIN }, // 광속: 1위 민지(이미 집착왕), 영희 1.2 ≤ 1/0.7 → 영희
+      replyMedianAll: 3 * MIN,
+      laughChars: { 민지: 100, 영희: 300, 철수: 0 },
+      style: { 영희: style(100, 0), 민지: style(100, 0), 철수: style(100, 0) }, // ㅋ 영희 3.0 vs 민지 1.0 → 영희(광속 받음, 민지는 집착왕) → 철수 0은 ㅋ 자격 없음 → 겹침
+      nightByPerson: { 민지: 50, 영희: 10, 철수: 40 },
+    });
+    expect(titleCards(g).map((t) => [t.key, t.winner])).toEqual([
+      ["obsessed", "민지"],
+      ["speedy", "영희"],
+      ["ghost", "철수"],
+      ["laugh", "영희"],
+      ["owl", "민지"],
+    ]);
+  });
+
+  it("spread: 70% 선, 작을수록 좋은 칭호는 1/0.7 선, 아직 칭호 없는 다음 순위를 본다", () => {
+    const top = new Set(["a"]);
+    expect(spread(row(["a", 10], ["b", 7], ["c", 1]), top)).toEqual(row(["b", 7], ["a", 10], ["c", 1]));
+    expect(spread(row(["a", 10], ["b", 6.9]), top)).toEqual(row(["a", 10], ["b", 6.9]));
+    expect(spread(row(["a", 10], ["b", 14.2]), top, true)).toEqual(row(["b", 14.2], ["a", 10]));
+    expect(spread(row(["a", 10], ["b", 14.3]), top, true)).toEqual(row(["a", 10], ["b", 14.3]));
+    // 둘째도 이미 칭호가 있으면 칭호 없는 셋째를 본다
+    expect(spread(row(["a", 10], ["b", 9], ["c", 8]), new Set(["a", "b"]))).toEqual(row(["c", 8], ["a", 10], ["b", 9]));
+    // 1위가 칭호가 없으면 그대로
+    expect(spread(row(["a", 10], ["b", 9]), new Set())).toEqual(row(["a", 10], ["b", 9]));
+    // 값 0인 1위(작을수록 좋음)는 0과 같은 값만 넘긴다
+    expect(spread(row(["a", 0], ["b", 1]), top, true)).toEqual(row(["a", 0], ["b", 1]));
+  });
+
+  it("읽씹 마스터는 의미 있는 느림만: 10분 이상이고 방 전체 중앙값의 1.5배 이상", () => {
+    const mk = (slow: number, room: number | null | undefined) =>
+      titleCards(stats({ ...pair, replyMedianMs: { 민지: 1 * MIN, 철수: slow }, replyMedianAll: room })).map((t) => t.key);
+    expect(mk(12 * MIN, 6 * MIN)).toContain("ghost");
+    expect(mk(9 * MIN, 1 * MIN)).not.toContain("ghost"); // 10분 미만
+    expect(mk(12 * MIN, 9 * MIN)).not.toContain("ghost"); // 방 중앙값의 1.5배 미만(13.5분)
+    expect(mk(12 * MIN, undefined)).not.toContain("ghost"); // 예전 통계
+    expect(mk(12 * MIN, 6 * MIN)).toContain("speedy");
+  });
+
+  it("인기쟁이(단톡만, 불린 횟수 10 이상)와 베프 페어(단톡만, 서로 답장 10 이상)", () => {
+    const g = stats({
       total: 900,
       byPerson: { 영희: 300, 민지: 300, 철수: 300 },
-      initiations: { 영희: 20, 민지: 20, 철수: 9 },
-      replyMedianMs: { 영희: 3 * MIN, 민지: 2 * MIN, 철수: 30 * MIN },
-      laughChars: { 영희: 30, 민지: 12, 철수: 0 },
-      style: { 영희: style(100, 1), 민지: style(100, 5), 철수: style(19, 19) },
-      nightByPerson: { 영희: 7, 민지: 7, 철수: 1 },
+      called: { 영희: 3, 민지: 12, 철수: 40 },
+      replyPairs: { 영희: { 민지: 30, 철수: 4 }, 민지: { 영희: 25, 철수: 9 }, 철수: { 민지: 2 } },
     });
-    expect(titleCards(group).map((t) => [t.key, t.value])).toEqual([
-      ["obsessed", "민지 · 대화 시작의 41%"],
-      ["speedy", "민지 · 중앙값 2분"],
-      ["ghost", "철수 · 중앙값 30분"],
-      ["laugh", "영희 · ㅋ 30개"],
-      ["essay", "민지 · 글의 5%"],
-      ["owl", "민지 · 밤 메시지 7개"],
+    expect(titleCards(g).map((t) => [t.key, t.title, t.value])).toEqual([
+      ["popular", "인기쟁이", "철수 · 불린 횟수 40번"],
+      ["bff", "베프 페어", "민지 ↔ 영희 · 서로 답장 55번"],
     ]);
+    // 1:1은 둘 다 뺀다
+    expect(titleCards(stats({ byPerson: { 민지: 1, 철수: 1 }, called: { 민지: 99 }, replyPairs: { 민지: { 철수: 99 } } }))).toEqual([]);
+    // 하한 미만
+    expect(titleCards(stats({ byPerson: { a: 1, b: 1, c: 1 }, called: { a: 9 }, replyPairs: { a: { b: 4 }, b: { a: 5 } } }))).toEqual([]);
   });
 
   it("데이터가 모자란 칭호는 뺀다: 예전 통계(필드 없음)·문턱 미달·답장 속도가 모두 같으면 광속·읽씹 둘 다 없음", () => {
     const old = stats({ total: 600, byPerson: pair.byPerson, initiations: pair.initiations, replyMedianMs: pair.replyMedianMs });
-    expect(titleCards(old).map((t) => t.key)).toEqual(["obsessed", "speedy", "ghost"]);
+    // 방 전체 중앙값(v2.9 통계)이 없으면 읽씹 마스터는 뺀다
+    expect(titleCards(old).map((t) => t.key)).toEqual(["obsessed", "speedy"]);
     const thin = stats({
       total: 20,
       byPerson: { 민지: 9, 철수: 11 },

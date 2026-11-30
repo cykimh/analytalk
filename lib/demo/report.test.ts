@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateReport } from "@/lib/llm/validate";
 import { buildPayload, payloadIndex } from "@/lib/payload/build";
-import { habitTable, unansweredRows, wordRows } from "@/lib/stats/details";
+import { habitTable, keywordRows, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "@/lib/stats/details";
 import { highlightCards } from "@/lib/stats/highlights";
 import { titleCards } from "@/lib/stats/titles";
 import { laughType } from "@/lib/stats/laughType";
@@ -48,10 +48,16 @@ describe("데모 리포트(v2.8 /demo)", () => {
     expect(r.content?.sections.flatMap((s) => s.paragraphs.map((p) => p.text))).toEqual(demoReport.sections.flatMap((s) => s.paragraphs.map((p) => p.text)));
   });
 
-  it("v2.9: 칭호 여섯과 숫자 부록(읽씹·버릇·단어)이 모두 나오고, 자주 쓰는 단어에 숫자·링크가 없다", () => {
-    expect(titleCards(demoStats).map((t) => t.key)).toEqual(["obsessed", "speedy", "ghost", "laugh", "essay", "owl"]);
+  it("v3.3: 칭호 여덟(인기쟁이·베프 페어 포함)과 숫자 부록(읽씹·버릇·호칭·단짝·월별 키워드·단어)이 모두 나오고, 자주 쓰는 단어에 숫자·링크·별명이 없다", () => {
+    expect(titleCards(demoStats).map((t) => t.key)).toEqual(["obsessed", "speedy", "ghost", "laugh", "essay", "owl", "popular", "bff"]);
     expect(unansweredRows(demoStats).length).toBe(5);
-    expect(habitTable(demoStats).people).toHaveLength(4);
+    expect(habitTable(demoStats).people).toHaveLength(5);
+    // 가짜 호칭: 영희·철수가 민지를 '민찌'로 부른다
+    expect(demoStats.nicknames?.영희?.민지).toEqual([["민찌", expect.any(Number)]]);
+    expect(nicknameCardRows(demoStats).length).toBeGreaterThanOrEqual(5);
+    expect(partnerCardRows(demoStats)).toHaveLength(5);
+    expect(keywordRows(demoStats).map((k) => k.word)).toEqual(["개강", "벚꽃", "캠핑", "장마", "휴가", "수박"]);
+    for (const w of wordRows(demoStats)) for (const [word] of w.words) expect(["민찌", "민지님", "철쑤", "철수형", "지훈쌤", "수아언니", "영희님"]).not.toContain(word);
     expect(wordRows(demoStats).map((w) => w.words.length)).toEqual([10, 10, 10, 10, 10]);
     for (const w of wordRows(demoStats)) for (const [word] of w.words) expect(word).toMatch(/^(?:[가-힣]+|[a-z]+)$/);
   });

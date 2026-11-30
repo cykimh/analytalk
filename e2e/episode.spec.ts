@@ -25,6 +25,22 @@ const messages: ChatMessage[] = [1, 2, 3].flatMap((d, i) => [
 ]);
 const stats = computeStats(messages);
 
+/** v3.3: 12명 가짜 단톡(말 많은 순 이름이 길고 짧다). 호칭·단짝·월별 키워드까지 모두 생긴다 */
+const BIG_NAMES = ["김하늘별", "이", "수아", "다섯글자이름이다", "철수", "영희", "지훈", "민지", "아주아주긴영어이름Longname", "도현", "서연", "하준"];
+const bigMessages: ChatMessage[] = (() => {
+  const out: ChatMessage[] = [];
+  let n = 0;
+  for (let i = 0; i < 360; i++) {
+    const who = BIG_NAMES[i % BIG_NAMES.length];
+    const next = BIG_NAMES[(i + 1) % BIG_NAMES.length];
+    // 12개씩 1분 간격(서로 바로 답하는 장면), 72개마다 한 달
+    const ts = Date.UTC(2026, 3 + Math.floor(i / 72), 1 + Math.floor((i % 72) / 12), 11, i % 12) - 9 * 3_600_000;
+    out.push({ id: n++, ts, sender: who, kind: i % 17 === 0 ? "emoticon" : "text", text: i % 17 === 0 ? "이모티콘" : `${next}형 ${"벚꽃캠핑장마휴가수박".slice(Math.floor(i / 72) * 2, Math.floor(i / 72) * 2 + 2)} 가자${i % 3 ? "!" : "~"} ㅋㅋ`, line: n });
+  }
+  return out;
+})();
+const bigStats = computeStats(bigMessages);
+
 /**
  * 저장된 리포트. statText면 문단 밖 글(헤드라인·dek·섹션 제목·메모)에도 {{stat:…}}을 넣는다.
  * emptyHeadline이면 헤드라인이 모르는 경로뿐이라 채우면 빈 글이 된다. paragraph가 있으면 섹션 둘째 문단으로 넣는다
@@ -140,6 +156,8 @@ async function fakeApi(
     long?: boolean;
     /** v2.8: 케미 온도와 사람 섹션(민지)을 더한 리포트 */
     v28?: boolean;
+    /** v3.3: 12명 단톡 통계(표지 이름 칩·부록이 모두 보이는지) */
+    big?: boolean;
   } = {},
 ) {
   const api = {
@@ -171,8 +189,8 @@ async function fakeApi(
         concept: "couple",
         kind: "pair",
         tone: o.tone ?? "fact",
-        displayNames: ["철수", "민지"],
-        stats,
+        displayNames: o.big ? BIG_NAMES : ["철수", "민지"],
+        stats: o.big ? bigStats : stats,
         cutoffAt: "2026-09-30T15:00:00.000Z",
         msgSent: messages.length,
         expiresAt: "2026-12-24T03:00:00.000Z",
@@ -812,6 +830,28 @@ test.describe("AI 리포트", () => {
       // 검증 기록(checks: 호출 결과·뺀 섹션 수)은 화면에 보이지 않는다
       for (const hidden of ["off_stage", "unquoted", "people_rest", "intro"]) await expect(page.locator("main")).not.toContainText(hidden);
       await expectNoHorizontalScroll(page);
+    });
+
+    test("v3.3 12명 단톡: 표지 이름 칩과 부록(대화 버릇 표·읽씹·단어·호칭·단짝)이 모두 보이고, 가로 스크롤·잘림이 없다", async ({ page, context }) => {
+      await fakeApi(context, "done", { big: true });
+      await page.goto(`/c/${ID}/report`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      // 표지 칩: "외 N명" 없이 12명 모두
+      const cover = page.locator("#report-capture header");
+      for (const name of BIG_NAMES) await expect(cover.getByText(name, { exact: true })).toBeVisible();
+      await expect(cover.getByText(/^외 \d+명$/)).toHaveCount(0);
+      const appendix = page.getByRole("region", { name: "부록 · 숫자로 본 이 방" });
+      await expect(appendix).toBeVisible();
+      // 대화 버릇 표: 줄 = 사람(12명 모두), 칸 머리는 기호 + 이름(aria-label)
+      const table = appendix.getByRole("table");
+      await expect(table.getByRole("rowheader")).toHaveCount(12);
+      await expect(table.getByRole("columnheader", { name: "느낌표" })).toBeVisible();
+      await expect(appendix.getByRole("heading", { level: 3 }).filter({ hasText: "대화 버릇" })).toBeVisible();
+      await expect(appendix.getByRole("heading", { level: 3 })).toContainText(["읽씹 리포트", "대화 버릇", "호칭 지도", "단짝 지도", "월별 키워드", "자주 쓰는 단어 TOP 10"]);
+      await expectNoHorizontalScroll(page);
+      // 표 안 글자(이름 포함)가 칸 밖으로 넘치지 않는다
+      const overflow = await table.evaluate((t) => [...t.querySelectorAll("th,td")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent));
+      expect(overflow).toEqual([]);
     });
 
     test("미리보기 공유 화면에 가로 스크롤이 없다", async ({ page }) => {

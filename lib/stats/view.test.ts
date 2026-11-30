@@ -100,10 +100,11 @@ describe("statsForPrompt: 작은 대화와 동률", () => {
     const full = computeStats(syntheticGroupChat(3, 3));
     expect(Object.keys(full.byPerson)).toHaveLength(3);
     expect(Object.keys(full.monthly)).toHaveLength(3);
-    const { dailyCounts, laughChars, nightByPerson, replyMedianAll, style, habits, unanswered, topWords, ...rest } = full;
+    const { dailyCounts, laughChars, nightByPerson, replyMedianAll, style, habits, unanswered, topWords, called, nicknames, replyPairs, monthKeywords, ...rest } = full;
     expect(Object.keys(dailyCounts).length).toBeGreaterThan(0);
-    for (const screenOnly of [laughChars, nightByPerson, style, habits, unanswered, topWords]) expect(Object.keys(screenOnly ?? {})).toHaveLength(3);
+    for (const screenOnly of [laughChars, nightByPerson, style, habits, unanswered, topWords, called]) expect(Object.keys(screenOnly ?? {})).toHaveLength(3);
     expect(replyMedianAll).not.toBeUndefined();
+    for (const v33 of [nicknames, replyPairs, monthKeywords]) expect(v33).not.toBeUndefined();
     expect(statsForPrompt(full)).toStrictEqual({ ...rest, omitted: { people: 0, months: 0 } });
   });
 

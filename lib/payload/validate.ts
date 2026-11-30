@@ -4,6 +4,8 @@ import { z } from "zod";
 import { MAX_PAYLOAD_BYTES, TOP_WORDS } from "@/lib/config";
 import { PICKABLE_TONES } from "@/lib/llm/concepts";
 import type { ChatStats } from "@/lib/stats/compute";
+import { KEYWORD_RULES } from "@/lib/stats/keywords";
+import { NICKNAME_RULES } from "@/lib/stats/nicknames";
 import { WORD_MAX_CHARS } from "@/lib/stats/words";
 import { bundleSize, memberCodes, type Payload, readBlock } from "./build";
 import { maskPII } from "./mask";
@@ -62,6 +64,11 @@ const statsSchema = z.strictObject({
     .record(z.string(), z.strictObject({ turns: count, ignored: count, maxWaitMs: z.number().nonnegative().nullable(), maxStreak: count }))
     .optional(),
   topWords: z.record(z.string(), z.array(z.tuple([z.string().regex(WORD), count.min(1)])).max(TOP_WORDS)).optional(),
+  // v3.3 화면 전용: 호칭 지도·단짝 지도·월별 키워드. 호칭·키워드는 단어와 같은 모양만(숫자·기호가 없다). 예전 페이로드에는 없다
+  nicknames: z.record(z.string(), z.record(z.string(), z.array(z.tuple([z.string().regex(WORD), count.min(1)])).max(NICKNAME_RULES.maxTerms))).optional(),
+  called: z.record(z.string(), count).optional(),
+  replyPairs: z.record(z.string(), z.record(z.string(), count)).optional(),
+  monthKeywords: z.array(z.strictObject({ month: z.string().regex(MONTH), word: z.string().regex(WORD), count: count.min(1) })).max(KEYWORD_RULES.maxMonths).optional(),
   questionRate: byPerson,
   media: z.record(z.string(), z.strictObject({ photo: z.number(), emoticon: z.number(), link: z.number() })),
   addressTerms: z.record(z.string(), z.record(z.string(), z.number())),
@@ -114,6 +121,11 @@ function statsPeople(s: ChatStats): string[] {
     s.habits ?? {},
     s.unanswered ?? {},
     s.topWords ?? {},
+    s.called ?? {},
+    s.replyPairs ?? {},
+    ...Object.values(s.replyPairs ?? {}),
+    s.nicknames ?? {},
+    ...Object.values(s.nicknames ?? {}),
     s.questionRate,
     s.media,
     s.addressTerms,

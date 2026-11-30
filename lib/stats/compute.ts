@@ -1,7 +1,11 @@
 // 대화 통계. ChatMessage(이름 정리를 거친 것)만 받는 순수 함수라 브라우저·node 어디서나 돈다.
 import { LONG_MESSAGE_CHARS, NIGHT_END, NIGHT_START, SHORT_MESSAGE_CHARS, SILENCE_GAP_MS, TOP_WORDS } from "@/lib/config";
 import type { ChatMessage } from "@/lib/parse/parse";
+import { nameForms } from "@/lib/payload/names";
 import { findCrossedPatterns } from "./crossed";
+import { type MonthKeyword, type MonthWordStat, KEYWORD_RULES, monthlyKeywords } from "./keywords";
+import { findNicknames } from "./nicknames";
+import { countReplyPairs, type ReplyPairs } from "./pairs";
 import { hiddenWordFilter, topOf, wordsOf } from "./words";
 
 export interface MonthStats {
@@ -93,6 +97,15 @@ export interface ChatStats {
   unanswered?: Record<string, Unanswered>;
   /** 자주 쓰는 단어 TOP_WORDS개(두 번 이상, [단어, 수], 많은 순). lib/stats/words */
   topWords?: Record<string, [string, number][]>;
+  // ── v3.3 화면 전용(호칭 지도·단짝 지도·월별 키워드). v3.3 전에 만든 대화에는 없다(화면은 없으면 그 카드·칭호를 뺀다)
+  /** 호칭 지도: 보낸 사람 → 대상 → [호칭, 횟수](많은 순). lib/stats/nicknames. 뺀 멤버는 보낸 사람·대상·호칭 어디에도 없다 */
+  nicknames?: Record<string, Record<string, [string, number][]>>;
+  /** 대상 → 불린 횟수(호칭 + 이름을 그대로 쓴 것, 본인이 쓴 것은 뺀다). 칭호 '인기쟁이' */
+  called?: Record<string, number>;
+  /** 단짝 지도: replyPairs[A][B] = A의 메시지 바로 다음에 B가 10분 안에 답한 횟수. lib/stats/pairs */
+  replyPairs?: ReplyPairs;
+  /** 월별 키워드 연대기: 최근 24달까지, 달 순서. lib/stats/keywords */
+  monthKeywords?: MonthKeyword[];
   /** 텍스트 메시지 중 물음표가 든 비율 */
   questionRate: Record<string, number>;
   media: Record<string, { photo: number; emoticon: number; link: number }>;
@@ -118,6 +131,7 @@ const HABIT_RE: Record<Exclude<(typeof HABIT_KEYS)[number], "jamo" | "link">, Re
 };
 /** 자음만으로 된 두 글자 이상 덩어리(앞뒤가 한글·자모가 아닌 것) */
 const JAMO_RE = /(?<![ㄱ-ㅣ가-힣])[ㄱ-ㅎ]{2,}(?![ㄱ-ㅣ가-힣])/g;
+const MENTION_RE = /@([가-힣A-Za-z]{2,20})/g;
 const LAUGH_ONLY = /^[ㅋㅎ]+$/;
 const QUESTION_RE = /[?？]/;
 
@@ -155,6 +169,38 @@ function ratio(num: number, den: number): number {
   return den === 0 ? 0 : num / den;
 }
 
+/** 월별 키워드: 최근 KEYWORD_RULES.maxMonths달의 글 메시지를 한 번 더 단어로 나눠 달마다 센다(전체 횟수는 이미 센 words) */
+function keywordsOf(
+  msgs: readonly (ChatMessage & { sender: string })[],
+  words: Record<string, Map<string, number>>,
+  skip: ReadonlySet<string>,
+  hidden: ((word: string) => boolean) | undefined,
+): MonthKeyword[] {
+  const monthOf = (ts: number) => {
+    const d = new Date(ts + KST_OFFSET_MS);
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
+  };
+  const keys = [...new Set(msgs.map((m) => monthOf(m.ts)))].sort().slice(-KEYWORD_RULES.maxMonths);
+  const wanted = new Set(keys);
+  const months = new Map<string, Map<string, MonthWordStat>>();
+  for (const m of msgs) {
+    if (m.kind !== "text") continue;
+    const key = monthOf(m.ts);
+    if (!wanted.has(key)) continue;
+    const map = months.get(key) ?? new Map<string, MonthWordStat>();
+    months.set(key, map);
+    for (const w of wordsOf(m.text, hidden)) {
+      const cur = map.get(w) ?? { n: 0, senders: new Set<string>() };
+      cur.n++;
+      cur.senders.add(m.sender);
+      map.set(w, cur);
+    }
+  }
+  const totals = new Map<string, number>();
+  for (const counts of Object.values(words)) for (const [w, n] of counts) totals.set(w, (totals.get(w) ?? 0) + n);
+  return monthlyKeywords(months, totals, skip);
+}
+
 /**
  * 시스템 메시지(발신자 없음 포함)를 뺀 통계를 계산하고 마지막에 엇갈린 패턴을 붙인다.
  * hiddenNames(v2.9): 분석에서 뺀 멤버·봇·알 수 없음의 원래 이름. 다른 사람이 본문에 써도 자주 쓰는 단어에서 거른다(lib/stats/words).
@@ -178,6 +224,7 @@ export function computeStats(messages: ChatMessage[], opts: { hiddenNames?: read
   const style: Record<string, MessageStyle> = {};
   const habits: Record<string, Habits> = {};
   const words: Record<string, Map<string, number>> = {};
+  const mentions: Record<string, Map<string, number>> = {};
   const allIntervals: number[] = [];
   const media: ChatStats["media"] = {};
   const addressTerms: ChatStats["addressTerms"] = {};
@@ -264,6 +311,10 @@ export function computeStats(messages: ChatMessage[], opts: { hiddenNames?: read
       if (plain !== m.text) hb.link++;
       const counts = (words[who] ??= new Map());
       for (const w of wordsOf(m.text, hidden)) counts.set(w, (counts.get(w) ?? 0) + 1);
+      for (const at of m.text.matchAll(MENTION_RE)) {
+        const ment = (mentions[who] ??= new Map());
+        for (const w of wordsOf(at[1], hidden)) ment.set(w, (ment.get(w) ?? 0) + 1);
+      }
       const body = m.text.replace(URL_RE, " ");
       for (const hit of body.matchAll(ADDRESS_RE)) bump((addressTerms[who] ??= {}), hit[1], 1);
     }
@@ -357,6 +408,13 @@ export function computeStats(messages: ChatMessage[], opts: { hiddenNames?: read
     i = end + 1;
   }
 
+  // v3.3 호칭 지도·단짝 지도·월별 키워드. 호칭으로 잡힌 단어는 자주 쓰는 단어에서 뺀다(호칭 지도로 옮긴다)
+  const nick = findNicknames(words, mentions, Object.keys(byPerson));
+  const monthKeywords = keywordsOf(msgs, words, new Set([...nick.callWords, ...Object.keys(byPerson).flatMap(nameForms)]), hidden);
+  const topWords = Object.fromEntries(
+    Object.entries(words).map(([who, counts]) => [who, topOf(new Map([...counts].filter(([w]) => !nick.nickWords.has(w))), TOP_WORDS)]),
+  );
+
   let busiestDay: ChatStats["busiestDay"] = null;
   for (const [date, count] of Object.entries(dailyCounts).sort(([a], [b]) => (a < b ? -1 : 1))) {
     if (busiestDay === null || count > busiestDay.count) busiestDay = { date, count };
@@ -385,7 +443,11 @@ export function computeStats(messages: ChatMessage[], opts: { hiddenNames?: read
     style,
     habits,
     unanswered,
-    topWords: Object.fromEntries(Object.entries(words).map(([who, counts]) => [who, topOf(counts, TOP_WORDS)])),
+    topWords,
+    nicknames: nick.nicknames,
+    called: Object.fromEntries(Object.keys(byPerson).map((who) => [who, nick.called[who] ?? 0])),
+    replyPairs: countReplyPairs(msgs as { sender: string; ts: number }[]),
+    monthKeywords,
     questionRate,
     media,
     addressTerms,

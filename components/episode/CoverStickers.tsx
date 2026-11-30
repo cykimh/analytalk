@@ -1,9 +1,9 @@
-// 리포트 표지의 종이 스티커 줄: 말투 → 기간 → 멤버 이름(많으면 앞의 6명과 '외 N명')
+// 리포트 표지의 종이 스티커 줄: 말투 → 기간 → 멤버 이름(v3.3: 모두, 줄바꿈. 20명을 넘는 드문 방만 '외 N명')
 import { Sticker } from "@/components/scrap/Sticker";
 import { periodOf } from "@/components/stats/format";
 import { type Tone, TONES } from "@/lib/llm/concepts";
 
-const MAX_NAME_STICKERS = 6;
+const MAX_NAME_STICKERS = 20;
 
 export function CoverStickers({
   tone,

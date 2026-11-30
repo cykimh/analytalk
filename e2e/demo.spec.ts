@@ -13,7 +13,7 @@ test("처음 화면과 안내 페이지에서 [데모 리포트 보기]로 초�
   await expect(page).toHaveURL("/demo");
 });
 
-test("/demo: noindex(메타·헤더), 데모 안내, 하이라이트 6장(케미 온도부터)·칭호·ㅋ 유형 칩·페르소나·관계 카드·숫자 부록, 테이프 1개·h1 1개, [나도 해보기]는 바깥", async ({
+test("/demo: noindex(메타·헤더), 데모 안내, 하이라이트 6장(케미 온도부터)·칭호 8개·ㅋ 유형 칩·페르소나·관계 카드·숫자 부록, 테이프 1개·h1 1개, [나도 해보기]는 바깥", async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -29,10 +29,11 @@ test("/demo: noindex(메타·헤더), 데모 안내, 하이라이트 6장(케미
   await expect(highlights.locator("dt").first()).toHaveText(/케미 온도$/);
   await expect(highlights.locator("dd").first()).toHaveText("87°");
   await expect(highlights).toContainText("라면 물 끓기 전에 온다");
-  // v2.9 칭호 여섯(사람을 견주는 카드는 하이라이트가 아니라 여기)
+  // v2.9 칭호 여섯 + v3.3 인기쟁이·베프 페어(사람을 견주는 카드는 하이라이트가 아니라 여기)
   const titles = page.getByRole("region", { name: "누가 더 ___?" });
-  await expect(titles.locator("dt")).toHaveText([/집착왕/, /광속답장러/, /읽씹 마스터/, /ㅋ 폭격기/, /장문 장인/, /새벽요정/]);
-  await expect(titles).toContainText("영희 · ㅋ");
+  await expect(titles.locator("dt")).toHaveText([/집착왕/, /광속답장러/, /읽씹 마스터/, /ㅋ 폭격기/, /장문 장인/, /새벽요정/, /인기쟁이/, /베프 페어/]);
+  await expect(titles).toContainText("영희 · 글 하나에 ㅋ");
+  await expect(titles).toContainText("↔");
   await expect(page.getByText("단편집 한 권은 나올 분량")).toBeVisible();
 
   for (const [name, laugh] of [
@@ -51,8 +52,12 @@ test("/demo: noindex(메타·헤더), 데모 안내, 하이라이트 6장(케미
   const relation = page.getByRole("heading", { level: 2, name: /이 방의 관계$/ });
   await expect(relation).toBeVisible();
   const appendix = page.getByRole("region", { name: "부록 · 숫자로 본 이 방" });
-  await expect(appendix.getByRole("heading", { level: 3 })).toHaveText(["읽씹 리포트", "대화 버릇", "자주 쓰는 단어 TOP 10"]);
+  await expect(appendix.getByRole("heading", { level: 3 })).toHaveText(["읽씹 리포트", "대화 버릇", "호칭 지도", "단짝 지도", "월별 키워드", "자주 쓰는 단어 TOP 10"]);
   await expect(appendix.getByRole("table")).toBeVisible();
+  // 대화 버릇 표는 줄 = 사람(다섯 모두), 호칭 지도에 가짜 별명, 월별 키워드는 여섯 달
+  await expect(appendix.getByRole("table").getByRole("rowheader")).toHaveCount(5);
+  await expect(page.getByRole("region", { name: "부록 · 숫자로 본 이 방" })).toContainText("민찌");
+  await expect(appendix.getByRole("heading", { level: 3, name: "월별 키워드" }).locator("xpath=ancestor::*[self::section or self::article or self::div][1]").getByRole("listitem")).toHaveCount(6);
   const groups = page.getByRole("group");
   await expect(groups).toHaveCount(3);
   // 관계 카드는 마무리 부분 바로 앞

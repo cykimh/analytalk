@@ -58,6 +58,18 @@ const FLAVOR: Record<DemoName, string[]> = {
   수아: ["일정 공유할게", "점심 메뉴 정했어", "날씨 확인해"],
 };
 
+/** 사람마다 다른 멤버를 부르는 말(v3.3 호칭 지도·인기쟁이). 줄 앞에 붙는다: [부르는 말, 확률]. 가짜 대화라 실제 별명이 아니다 */
+const CALLS: Record<DemoName, [string, number][]> = {
+  민지: [["지훈쌤", 0.06], ["철쑤", 0.05]],
+  철수: [["민찌", 0.09], ["민지님", 0.03]],
+  영희: [["민찌", 0.07], ["철수형", 0.06]],
+  지훈: [["수아언니", 0.08]],
+  수아: [["영희님", 0.07]],
+};
+
+/** 달마다 유난히 많이 나오는 말(v3.3 월별 키워드). 3~8월 */
+const MONTH_TOPIC = ["개강", "벚꽃", "캠핑", "장마", "휴가", "수박"];
+
 /** 긴 메시지(v2.9 장문 장인). 숫자·링크 없음 */
 const LONG_LINES = [
   "아 오늘 회의 진짜 길었는데 끝나고 나니까 배고파서 아무 생각도 안 나 저녁 뭐 먹지 다들 퇴근했어?",
@@ -125,6 +137,9 @@ export function demoChat(days = 184): ChatMessage[] {
   // 긴 메시지(v2.9)를 낼지·어느 줄인지는 따로 굴린다
   const randLong = random(20250829);
   const randFlavor = random(20250830);
+  // 부르는 말(v3.3)도 따로 굴려서 위의 수열(말투·시각·사진)이 그대로다
+  const randCall = random(20250831);
+  const randTopic = random(20250832);
   const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
   const between = ([lo, hi]: [number, number]) => lo + rand() * (hi - lo);
   /** 가중치(w)대로 한 사람 */
@@ -156,7 +171,11 @@ export function demoChat(days = 184): ChatMessage[] {
           const base = pick(LINES);
           const flavored = randFlavor() < 0.18 ? FLAVOR[who][Math.floor(randFlavor() * FLAVOR[who].length)] : base;
           const line = HABIT[who].reduce((t, [tail, p]) => (randFlavor() < p ? `${t}${tail}` : t), flavored);
-          rows.push({ ts, sender: who, kind: "text", text: laugh === "" ? line : rand() < 0.5 ? `${laugh} ${line}` : `${line} ${laugh}` });
+          const body = laugh === "" ? line : rand() < 0.5 ? `${laugh} ${line}` : `${line} ${laugh}`;
+          const call = CALLS[who].find(([, p]) => randCall() < p);
+          const topic = MONTH_TOPIC[new Date(ts + 9 * HOUR).getUTCMonth() - 2];
+          const said = call ? `${call[0]} ${body}` : body;
+          rows.push({ ts, sender: who, kind: "text", text: topic && randTopic() < 0.12 ? `${topic} ${said}` : said });
         }
         // 다음 사람: 같은 사람이 이어 말할 때도 있다(말 많은 사람일수록)
         const next = rand() < 0.22 * STYLE[who].talk ? who : weighted((n) => STYLE[n].talk, who);

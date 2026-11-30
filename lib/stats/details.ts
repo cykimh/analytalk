@@ -1,29 +1,32 @@
 // 숫자 부록(v2.9): 읽씹 리포트·대화 버릇·자주 쓰는 단어. 코드가 통계로 만든다(AI 비용 없음). 리포트 끝(마무리 뒤)의 표·목록이 쓴다.
-// 사람은 메시지 많은 순(동률은 이름 순)으로 DETAIL_RULES.maxPeople명까지. 예전 통계(필드 없음)는 빈 목록이라 화면이 그 카드를 뺀다
+// v3.3: 호칭 지도·단짝 지도·월별 키워드 카드와 뒤집은 버릇 표(줄 = 사람)도 여기서 만든다. 사람은 메시지 많은 순(동률은 이름 순)으로 DETAIL_RULES.maxPeople(20)명까지. 예전 통계(필드 없음)는 빈 목록이라 화면이 그 카드를 뺀다
 import { formatDuration, formatPercent, topPeople } from "@/components/stats/format";
-import { type ChatStats, HABIT_KEYS } from "./compute";
+import type { ChatStats } from "./compute";
+import { type NicknameRow, nicknameRows } from "./nicknames";
+import { partnerRows } from "./pairs";
 
 export const DETAIL_RULES = {
-  /** 읽씹 리포트·자주 쓰는 단어에 보이는 사람 수 */
-  maxPeople: 6,
-  /** 대화 버릇 표의 칸(사람) 수. 375px 화면에서 칸이 좁아지지 않게 */
-  habitPeople: 4,
-  /** 대화 버릇을 비율로 낼 글 메시지 수 하한 */
-  minHabitTexts: 10,
+  /** 모든 목록(읽씹 리포트·버릇 표·단어·호칭·단짝)에 보이는 사람 수(메시지 많은 순) */
+  maxPeople: 20,
+  /** 대화 버릇을 비율로 낼 글 메시지 수 하한(v3.3: 모두 보이게 10 → 5) */
+  minHabitTexts: 5,
   /** 읽씹 리포트에 넣을 차례 수 하한 */
   minTurns: 5,
+  /** 호칭 지도: 사람마다 보이는 대상 수 */
+  nicknameTargets: 3,
 } as const;
 
-export const HABIT_LABEL: Record<(typeof HABIT_KEYS)[number], string> = {
-  exclaim: "느낌표 !",
-  question: "물음표 ?",
-  tilde: "물결 ~",
-  ellipsis: "말줄임 …",
-  emoji: "이모지",
-  jamo: "자음 축약 ㅇㅇ",
-  english: "영어",
-  link: "링크",
-};
+/** 대화 버릇 표의 칸: 짧은 기호(머리), 이름(title·aria-label·기호 설명), 값 계산 */
+export const HABIT_COLUMNS = [
+  { key: "exclaim", symbol: "!", name: "느낌표" },
+  { key: "question", symbol: "?", name: "물음표" },
+  { key: "tilde", symbol: "~", name: "물결" },
+  { key: "ellipsis", symbol: "…", name: "말줄임" },
+  { key: "jamo", symbol: "ㅇㅇ", name: "자음 축약" },
+  { key: "english", symbol: "A", name: "영어" },
+  { key: "link", symbol: "🔗", name: "링크" },
+  { key: "emoticon", symbol: "😀", name: "이모티콘" },
+] as const;
 
 const ranked = (stats: ChatStats) => topPeople(stats, Object.keys(stats.byPerson).length).people;
 
@@ -49,20 +52,39 @@ export function unansweredRows(stats: ChatStats): UnansweredRow[] {
     });
 }
 
-/** 대화 버릇 표: 칸은 사람(글 메시지 DETAIL_RULES.minHabitTexts개 이상), 줄은 버릇(글 메시지 대비 %). top은 그 줄 1위 칸 번호. 아무도 안 쓴 버릇은 뺀다 */
-export function habitTable(stats: ChatStats): { people: string[]; rows: { key: string; label: string; values: string[]; top: number }[] } {
+/**
+ * 대화 버릇 표(v3.3): 줄은 사람(글 메시지 DETAIL_RULES.minHabitTexts개 이상, 메시지 많은 순 최대 maxPeople명), 칸은 버릇(HABIT_COLUMNS).
+ * 값은 글 메시지 중 그 버릇이 든 %(숫자만, 표 위 설명이 %라고 알린다), 이모티콘만 전체 메시지 중 이모티콘 메시지 %(카톡은 유니코드 이모지가 거의 없다). 모든 사람 값이 같은 칸(모두 0 포함)은 뺀다.
+ * tops는 칸마다 1위 사람 번호(동률이면 앞사람)
+ */
+export function habitTable(stats: ChatStats): { people: string[]; columns: (typeof HABIT_COLUMNS)[number][]; rows: { name: string; values: string[] }[]; tops: number[] } {
   const h = stats.habits ?? {};
   const texts = (name: string) => stats.style?.[name]?.texts ?? 0;
   const people = ranked(stats)
     .filter((name) => h[name] && texts(name) >= DETAIL_RULES.minHabitTexts)
-    .slice(0, DETAIL_RULES.habitPeople);
-  const rows = HABIT_KEYS.flatMap((key) => {
-    const ratios = people.map((name) => h[name][key] / texts(name));
-    const best = Math.max(...ratios, 0);
-    if (best <= 0) return [];
-    return [{ key, label: HABIT_LABEL[key], values: ratios.map(formatPercent), top: ratios.indexOf(best) }];
-  });
-  return { people: rows.length === 0 ? [] : people, rows };
+    .slice(0, DETAIL_RULES.maxPeople);
+  const ratio = (name: string, key: (typeof HABIT_COLUMNS)[number]["key"]) =>
+    key === "emoticon" ? (stats.media[name]?.emoticon ?? 0) / Math.max(1, stats.byPerson[name] ?? 0) : h[name][key] / texts(name);
+  const kept = HABIT_COLUMNS.map((c) => ({ c, v: people.map((n) => ratio(n, c.key)) })).filter(({ v }) => v.length > 1 && v.some((x) => x !== v[0]));
+  if (kept.length === 0) return { people: [], columns: [], rows: [], tops: [] };
+  return {
+    people,
+    columns: kept.map(({ c }) => c),
+    rows: people.map((name, i) => ({ name, values: kept.map(({ v }) => String(Math.round(v[i] * 100))) })),
+    tops: kept.map(({ v }) => v.indexOf(Math.max(...v))),
+  };
+}
+
+/** 호칭 지도 카드의 줄(보낸 사람마다 대상 상위 DETAIL_RULES.nicknameTargets) */
+export const nicknameCardRows = (stats: ChatStats): NicknameRow[] =>
+  nicknameRows(stats.nicknames, ranked(stats).slice(0, DETAIL_RULES.maxPeople), DETAIL_RULES.nicknameTargets);
+
+/** 단짝 지도 카드의 줄: 사람마다 '가장 많이 답해 주는 사람' */
+export const partnerCardRows = (stats: ChatStats) => partnerRows(stats.replyPairs, ranked(stats).slice(0, DETAIL_RULES.maxPeople));
+
+/** 월별 키워드 카드의 줄(달 순서, "24년 6월") */
+export function keywordRows(stats: ChatStats): { label: string; word: string; count: number }[] {
+  return (stats.monthKeywords ?? []).map(({ month, word, count }) => ({ label: `${month.slice(2, 4)}년 ${Number(month.slice(5))}월`, word, count }));
 }
 
 /** 자주 쓰는 단어: 단어가 있는 사람 */

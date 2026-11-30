@@ -113,6 +113,31 @@ describe("validatePayload", () => {
     expect(words([["치킨", 0]])).toMatch(/구조/);
   });
 
+  it("v3.3 호칭·불린 횟수·단짝·월별 키워드: 없어도 받고, 있으면 모양과 키(보낸 사람·대상 모두 members 안)를 본다", () => {
+    const p = payload();
+    const [a, b] = p.members;
+    const ok = (over: object) => reject({ ...p, stats: { ...p.stats, ...over } });
+    for (const key of ["nicknames", "called", "replyPairs", "monthKeywords"] as const) {
+      expect(p.stats[key], key).toBeDefined();
+      const { [key]: _, ...old } = p.stats;
+      expect(reject({ ...p, stats: old }), key).toBe("ok");
+    }
+    expect(ok({ nicknames: { [a]: { [b]: [["찬희야", 3]] } }, called: { [a]: 3 }, replyPairs: { [a]: { [b]: 4 } }, monthKeywords: [{ month: "2026-10", word: "대전", count: 6 }] })).toBe("ok");
+    // 뺀 멤버(members 밖)는 보낸 사람·대상·단짝·불린 횟수 어디에도 올 수 없다
+    expect(ok({ nicknames: { 김민지: { [b]: [["차니", 5]] } } })).toMatch(/stats/);
+    expect(ok({ nicknames: { [a]: { 김민지: [["차니", 5]] } } })).toMatch(/stats/);
+    expect(ok({ called: { 김민지: 5 } })).toMatch(/stats/);
+    expect(ok({ replyPairs: { 김민지: { [b]: 5 } } })).toMatch(/stats/);
+    expect(ok({ replyPairs: { [a]: { 김민지: 5 } } })).toMatch(/stats/);
+    // 호칭·키워드는 한글·영어 소문자 단어 모양만, 호칭은 대상마다 3개까지
+    for (const bad of ["010", "차니!", "가", "<b>", "Tom"]) {
+      expect(ok({ nicknames: { [a]: { [b]: [[bad, 5]] } } }), bad).toMatch(/구조|꺾쇠/);
+      expect(ok({ monthKeywords: [{ month: "2026-10", word: bad, count: 5 }] }), bad).toMatch(/구조|꺾쇠/);
+    }
+    expect(ok({ nicknames: { [a]: { [b]: ["가나", "다라", "마바", "사아"].map((w) => [w, 5]) } } })).toMatch(/구조/);
+    expect(ok({ monthKeywords: [{ month: "2026-10", word: "대전", count: 6, extra: 1 }] })).toMatch(/구조/);
+  });
+
   it("concept couple + kind group → 거부", () => {
     expect(reject({ ...payload(), kind: "group" })).toMatch(/concept/);
     expect(reject({ ...payload(), concept: "group", kind: "pair" })).toMatch(/concept/);
