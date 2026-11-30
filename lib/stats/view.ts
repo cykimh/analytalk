@@ -6,7 +6,12 @@ import type { ChatStats, MonthStats } from "./compute";
 /** dailyCounts를 빼고 사람·달·엇갈린 패턴을 줄인 stats. omitted는 빠진 사람 수와 달 수다 */
 /** 화면 전용 통계(v2.8·v2.9). 모델에게 보여 주는 <stats>에는 싣지 않는다 */
 export type ScreenOnlyStats = "laughChars" | "nightByPerson" | "replyMedianAll" | "style" | "habits" | "unanswered" | "topWords" | "nicknames" | "called" | "replyPairs" | "monthKeywords";
-export type PromptStats = Omit<ChatStats, "dailyCounts" | ScreenOnlyStats> & { omitted: { people: number; months: number } };
+/**
+ * v3.3 nicknames: 호칭 지도를 짧게 — 보낸 사람(남은 사람만) → 부른 멤버 → 가장 많이 쓴 호칭 하나. 호칭이 하나도 없으면 키가 없다.
+ * 화면 전용 stats.nicknames([호칭, 횟수] 목록)와 모양이 다르다
+ */
+export type PromptNicknames = Record<string, Record<string, string>>;
+export type PromptStats = Omit<ChatStats, "dailyCounts" | ScreenOnlyStats> & { nicknames?: PromptNicknames; omitted: { people: number; months: number } };
 
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -19,7 +24,8 @@ const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * - dailyCounts는 뺀다. 총계·히스토그램·nightRatio·longestStreakDays·busiestDay는 그대로다
  * - 화면 전용 통계(v2.8 laughChars, v2.9 nightByPerson·replyMedianAll·style·habits·unanswered·topWords)는 화면 카드만 쓰므로 싣지 않는다
  *   (모델이 보는 <stats>는 v2.7과 같다. 자주 쓰는 단어도 모델에게 따로 보내지 않는다)
- * - v3.3 nicknames·called·replyPairs·monthKeywords도 화면 전용이다(작업 3이 호칭만 nicknamesByTarget으로 넣는다)
+ * - v3.3 called·replyPairs·monthKeywords는 화면 전용이다. 호칭 지도(nicknames)만 짧게 넣는다: 남은 사람이 보낸 것만,
+ *   부른 멤버마다 가장 많이 쓴 호칭 하나(모델이 별명을 지어내기 전에 실제 호칭을 쓰게, v3.3 작업 3)
  * ChatStats에 사람이 키인 맵을 더하면 여기에도 더한다
  */
 export function statsForPrompt(stats: ChatStats): PromptStats {
@@ -52,6 +58,13 @@ export function statsForPrompt(stats: ChatStats): PromptStats {
       }),
   );
 
+  // 호칭 지도: 보낸 사람(남은 사람, 메시지 많은 순) → 부른 멤버 → 가장 많이 쓴 호칭(stats.nicknames는 많은 순으로 저장돼 있다)
+  const nicknames: PromptNicknames = {};
+  for (const [sender, targets] of Object.entries(only(stats.nicknames ?? {}))) {
+    const top = Object.fromEntries(Object.entries(targets).flatMap(([target, terms]) => (terms.length > 0 ? [[target, terms[0][0]]] : [])));
+    if (Object.keys(top).length > 0) nicknames[sender] = top;
+  }
+
   const crossed = stats.crossed
     .filter((c) => keep.has(c.person) && months.has(c.month))
     .sort((a, b) => byName(a.month, b.month))
@@ -76,6 +89,7 @@ export function statsForPrompt(stats: ChatStats): PromptStats {
     questionRate: only(stats.questionRate),
     media: only(stats.media),
     addressTerms: only(stats.addressTerms),
+    ...(Object.keys(nicknames).length > 0 ? { nicknames } : {}),
     crossed,
     omitted: { people: Object.keys(stats.byPerson).length - people.length, months: allMonths.length - months.size },
   };

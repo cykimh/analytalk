@@ -5,8 +5,8 @@ export const EPISODE_DEADLINE_MS = 270_000; // 편당 마감 (maxDuration = 300)
 /**
  * 페이로드 JSON 상한 4MB. Vercel 함수의 요청 본문 한도 4.5MB(4,500,000바이트로 어림) 안에 들어가는지 셈:
  * - 요청 본문은 페이로드 JSON(POST /api/conversations) 또는 { id, payload }(다시 쓰기, id 64자 이하)라 페이로드 밖 몫은 100바이트 안팎이다
- * - Sonnet 입력 예산 500,000토큰(v3.3: 700,000 → 500,000) × TOKENS_PER_CHAR 1.0 → 대화 본문은 50만 자 이하(프롬프트·통계·범례 몫을 빼면 더 적다).
- *   한글은 UTF-8로 글자당 3바이트(서로게이트 쌍 이모지는 UTF-16 2자에 4바이트)라 본문은 1.5MB 이하
+ * - Sonnet 입력 예산 700,000토큰(v3.3 작업 1이 500,000으로 내렸다가 사용자 정정으로 되돌림) × TOKENS_PER_CHAR 1.0 → 대화 본문은 70만 자 이하(프롬프트·통계·범례 몫을 빼면 더 적다).
+ *   한글은 UTF-8로 글자당 3바이트(서로게이트 쌍 이모지는 UTF-16 2자에 4바이트)라 본문은 2.1MB 이하
  * - 전체 stats JSON(날짜별 수·달별·사람별 표)은 몇 년 치 단톡방도 수백 KB라, 페이로드는 보통 2.5MB 안쪽이다
  * - buildPayloadForBudget은 본문 글자 수를 (4MB × 0.9 − stats 바이트) ÷ 3으로도 묶어, 예산을 더 올려도 페이로드가 약 3.6MB를 넘지 않는다
  * 그래서 4MB를 그대로 두고 4.5MB까지 약 0.5MB(JSON 이스케이프·요청의 다른 필드) 여유를 둔다. 4.5MB에 가깝게 올리지 않는다
@@ -15,7 +15,7 @@ export const MAX_PAYLOAD_BYTES = 4_000_000;
 export const TOKENS_PER_CHAR = 1.0;
 /** 모델별 입력 예산(토큰). 표 밖의 모델은 FALLBACK. 서버의 INPUT_TOKEN_BUDGET env가 이 값을 덮어쓴다 */
 export const INPUT_TOKEN_BUDGET_BY_MODEL: readonly (readonly [string, number])[] = [
-  ["claude-sonnet-5-5", 500_000],
+  ["claude-sonnet-5-5", 700_000],
   ["claude-opus-5-5", 128_000],
 ];
 export const FALLBACK_INPUT_TOKEN_BUDGET = 128_000;
@@ -24,12 +24,16 @@ export function inputTokenBudgetFor(model: string): number {
   const hit = INPUT_TOKEN_BUDGET_BY_MODEL.find(([id]) => model === id || model.startsWith(`${id}-`));
   return hit ? hit[1] : FALLBACK_INPUT_TOKEN_BUDGET;
 }
-export const PROMPT_RESERVE_TOKENS = 10_500; // system 프롬프트·리포트 지시 몫(토큰 어림, v2.2 말투별 구성으로 6000 → 7000, v2.3 문단 길이 예시로 7000 → 8000, v2.4 판정 지시·세 부분 구성으로 8000 → 9000, v2.7 묶음 줄·접은 표시 데이터 계약으로 9000 → 9500, v2.8·v2.9 케미 온도·페르소나·관계 카드 출력 설명으로 9500 → 10500). 정확한 값은 countTokens로 확인한다
+export const PROMPT_RESERVE_TOKENS = 12_000; // system 프롬프트·리포트 지시 몫(토큰 어림, v2.2 말투별 구성으로 6000 → 7000, v2.3 문단 길이 예시로 7000 → 8000, v2.4 판정 지시·세 부분 구성으로 8000 → 9000, v2.7 묶음 줄·접은 표시 데이터 계약으로 9000 → 9500, v2.8·v2.9 케미 온도·페르소나·관계 카드 출력 설명으로 9500 → 10500, v3.3 반복 줄이기·말버릇 몫·별명 칩·호칭 지도 설명과 그 밖의 멤버 12명 기호 목록으로 10500 → 12000. 가장 긴 것은 약 11,000자). <stats>(호칭 지도 포함)는 promptStatsTokens가 따로 센다. 정확한 값은 countTokens로 확인한다
 
 // 모델에게 보여 주는 통계 요약(statsForPrompt). 서버의 자리표시자 해석은 전체 stats를 쓴다
 export const PROMPT_STATS_MAX_PEOPLE = 12;
-export const PROMPT_STATS_MAX_MONTHS = 24;
+/** v3.3: 24 → 60. 분석 기간이 최근 60개월(MAX_ANALYSIS_MONTHS)까지라 모델이 기간 전체의 달별 통계를 본다(크기는 buildPayloadForBudget이 transcript 몫에서 뺀다) */
+export const PROMPT_STATS_MAX_MONTHS = 60;
 export const PROMPT_STATS_MAX_CROSSED = 20;
+
+// 분석 기간(v3.3 R2, 2026-11-30 사용자 최종): 고르지 않는다. 대화가 이보다 길면 마지막 메시지 기준 최근 이만큼만(통계·AI 입력 모두), 아니면 전체
+export const MAX_ANALYSIS_MONTHS = 60;
 
 // 보관·한도·예산
 export const RETENTION_DAYS = 30;
@@ -37,11 +41,15 @@ export const DEFAULT_MONTHLY_LIMIT = 2; // 초대 코드 기본 월 한도(건)
 export const WEEKLY_CAP_USD = 22.5; // 전역 주간 차단
 export const MONTHLY_BUDGET_USD = 90;
 /**
- * 건당 추정 원가(대화 한 건 = 리포트 한 번). v2.5 나눠 쓰기(호출 3~4개, Sonnet 5.5, 입력 48만 토큰) 어림:
- * 캐시 쓰기 48만 × $2.5/MTok ≈ $1.2 + 캐시 읽기 2~3회 × 48만 × $0.10/MTok ≈ $0.1~0.15 + 출력 합 약 4.5만 × $10/MTok ≈ $0.45 → 약 $1.8.
- * v2.4까지 한 번 호출은 $1.2(실측 3: $1.03). 실측 뒤 보정
+ * 건당 추정 원가(대화 한 건 = 리포트 한 번). v3.3 다시 셈(lib/llm/cost.ts의 Sonnet 5.5 단가: 입력 $2, 캐시 쓰기 $2.5, 캐시 읽기 $0.10, 출력 $10 /MTok):
+ * - 입력: 예산 70만은 글자 어림(TOKENS_PER_CHAR 1.0)이고 실제 토큰은 그 약 0.7배(실측 48만~54만, 가운데 51만)
+ * - 호출 수(8명 기준): 인트로 1 + 개인별 3(3·3·2명) + 마무리 1 = 5. 인트로가 system + 데이터 블록을 캐시에 쓰고 나머지 넷이 읽는다
+ * - 캐시 쓰기 1 × 51만 × $2.5 = $1.28, 캐시 읽기 4 × 51만 × $0.10 = $0.20, 캐시 밖 지시 5 × 약 5천 × $2 = $0.05,
+ *   출력 약 4만(실측 v2.8 4호출 합 25,931 + 페르소나·호출 하나 몫) × $10 = $0.40 → 약 $1.93(48만이면 $1.84, 54만이면 $2.02)
+ * - 12명(개인별 4, 호출 6)은 캐시 읽기 + 출력이 늘어 약 $2.1. 뒤 호출이 캐시를 못 읽으면 그 호출마다 약 $1.0~1.3이 더 든다(jobs의 cache_miss 경고)
+ * 그래서 $2.0(가운데 값에서 조금 올림). v2.6~v3.2는 $2.2(입력 70만 토큰 그대로 셈). 실측 3건이 쌓이면 DB의 avg_conversation_cost가 실측 평균을 쓴다
  */
-export const DEFAULT_EST_COST_USD = 2.2;
+export const DEFAULT_EST_COST_USD = 2.0;
 export const MAX_REPORT_RUNS = 3; // 리포트의 유료 실행 상한(처음 1번 + [다시 쓰기] 2번). 넘으면 retry가 429 retry_limit
 export const CYCLE_ANCHOR_DAY = 1; // 크레딧 주기 기준일(서울 00:00 시작). settings.cycle_anchor_day 기본값과 같다
 

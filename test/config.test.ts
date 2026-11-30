@@ -3,6 +3,7 @@ import {
   DEFAULT_MODEL,
   INPUT_TOKEN_BUDGET_BY_MODEL,
   EPISODE_DEADLINE_MS,
+  MAX_ANALYSIS_MONTHS,
   MAX_PAYLOAD_BYTES,
   MAX_QUOTES_PER_REPORT,
   PROMPT_STATS_MAX_MONTHS,
@@ -19,7 +20,8 @@ describe("config", () => {
     expect(WEEKLY_CAP_USD).toBe(22.5);
     expect(DEFAULT_MODEL).toBe("claude-sonnet-5-5");
     expect(MAX_QUOTES_PER_REPORT).toBe(30);
-    expect(PROMPT_STATS_MAX_MONTHS).toBe(24);
+    expect(PROMPT_STATS_MAX_MONTHS).toBe(60);
+    expect(MAX_ANALYSIS_MONTHS).toBe(60);
   });
 
   it("모델별 입력 예산 표에서 뒤 id가 앞 id의 접두가 아니다(먼저 맞는 행이 이긴다)", () => {

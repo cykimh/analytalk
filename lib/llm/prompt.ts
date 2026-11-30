@@ -2,7 +2,7 @@
 // system(고정) + 데이터 블록(<members>·<stats>·<conversation>, 예전 사본이면 <anchors>도) + 지시(말투·방·기간·구성·분량·이번 응답의 몫).
 // 지시는 데이터 뒤에 둔다: 긴 입력에서는 지시가 끝에 있는 편이 잘 따른다.
 // v2.5(실측 3: 한 번에 약 6K 토큰만 써서 분량이 모자랐다): 리포트 한 편을 호출 3~4개로 나눠 쓴다(buildRequests).
-//   ① 인트로 종합 ② 개인별(사람이 많으면 ②a 상위 3명 / ②b 나머지 + 그 밖의 멤버) ③ 마무리. 호출끼리 system·데이터 블록이
+//   ① 인트로 종합 ② 개인별(v3.3: 사람 3명씩 1~4개, 그 밖의 멤버는 마지막 개인별) ③ 마무리. 호출끼리 system·데이터 블록이
 //   바이트 단위로 같고 마지막 지시(mid-conversation system 메시지)만 다르다. 데이터 블록에 cache_control(ephemeral)을 달아
 //   ①이 캐시를 쓰고 ②·③이 읽는다(lib/llm/split.ts가 ①의 message_start 뒤에 나머지를 시작한다). thinking·effort·스키마도 같다.
 // v2.2: 컨셉(말투)이 리포트의 형식과 목소리를 정한다. 말투마다 그 인물(잔소리하는 친구, 예능 MC…)의 구성으로 리포트를 짜고,
@@ -16,23 +16,26 @@
 //   스키마는 모든 호출이 같다(캐시 앞부분). 맡지 않은 응답은 null·빈 글로 둔다. 범위·모양은 validateReport가 본다.
 // v2.9: 개인별 응답이 사람 섹션마다 페르소나(persona: 한 줄 소개·성격 넷·관심사·해시태그·명대사·숨겨진 면모·팁)를,
 //   마무리 응답이 관계 카드(relationship: 한 줄·서로에게·내부 농담·갈등)를 쓴다. 명대사는 근거처럼 실제 메시지 원문이다.
+// v3.3: 모든 멤버를 다룬다(R1). 개인별 섹션 상한 12명, 개인별 호출은 3명씩 나눠 동시에(최대 4개), 메시지가 MIN_PERSON_MESSAGES 미만인 멤버와
+//   그다음 순위는 others 섹션(최대 12명)에서 한 문단씩. 페르소나에 별명 칩(title), 말투의 시그니처 문구는 호출마다 몫을 나눠 리포트 전체에서
+//   문구마다 2번까지, 사람마다 문단 구성·첫 문장을 다르게(번호 틀 금지), 번호를 붙이면 순서대로(합칠 때 서수로 정렬한다). <stats>에 호칭 지도.
 // v2.5(사용자 "막는 것도 다 풀어줘"): 진단명·성격 유형 꼬리표, 외모 놀림도 된다. 금지 목록은 넷뿐이다(banned.ts와 같다):
 //   혐오·차별, 자해·폭력 부추김, 멤버에 대한 성적 묘사, 멤버의 성적 지향 단정. 지어낸 대사는 금지 목록이 아니라 쓰는 방식의 규칙이고
 //   검증은 원문과 안 맞는 따옴표만 뗀다.
 import "server-only";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { BetaJSONOutputFormat, BetaMessageParam, BetaMessageStreamParams } from "@anthropic-ai/sdk/resources/beta/messages";
-import { MAX_QUOTES_PER_REPORT, NOTE_MAX_CHARS, PROMPT_STATS_MAX_PEOPLE } from "@/lib/config";
+import { MAX_QUOTES_PER_REPORT, NOTE_MAX_CHARS } from "@/lib/config";
 import { legendText, memberCodes, type Payload, readBlock } from "@/lib/payload/build";
 import { STAT_PATHS } from "@/lib/stats/paths";
 import { type PromptStats, statsForPrompt } from "@/lib/stats/view";
 import { type Concept, type Part, type PartOf, type PickableTone, type Stage, type Tone, TONES } from "./concepts";
 import { reportSchema } from "./schema";
 import { type ModelSettings, modelSettings } from "./settings";
-import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS } from "./validate";
+import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS, PERSONA_TITLE_MIN } from "./validate";
 
 /** 프롬프트·스키마를 바꾸면 올린다. 중복 요청 판정(페이로드 해시 + 컨셉 + 말투 + 버전)에 들어간다 */
-export const PROMPT_VERSION = "2026-11-report-14";
+export const PROMPT_VERSION = "2026-11-report-15";
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /**
@@ -67,15 +70,17 @@ const OUTPUT_FORMAT: BetaJSONOutputFormat = { type, schema };
  * 자기 첫 토큰(캐시 읽기, 실측 없음 → 같은 25초로 본다)을 또 기다린다. 그래서 출력 창은 ① 230초(27,600토큰), 나머지 205초(24,600토큰).
  * 호출마다 JSON 뼈대·인용·메모 ≈ 3,200토큰과 adaptive 생각 ≈ 2,500토큰을 더한다(한 편 전체 몫을 호출마다 그대로 잡는 보수적 값).
  * 한글 본문은 글자당 약 1토큰(TOKENS_PER_CHAR, 보수적).
- * - ② 하나(사람 6명 + 그 밖의 6명, full 위쪽 끝): 6 × 6 + 6 = 42문단 × 400자 = 16,800 + 5,700 = 22,500토큰 → 188초. 205초 창 안이지만 17초 남는다
- * - ②를 나누면(PEOPLE_SPLIT_FROM명부터, 상위 3명 / 나머지): ②a 18문단 → 12,900토큰(108초), ②b 24문단 → 15,300토큰(128초)
- * 나누는 근거: (1) 한 응답이 6~9K 토큰에서 멈추는 경향이라 사람 6명을 한 응답에 몰면 사람당 분량이 다시 줄어든다
- * (2) 마감 여유가 17초 → 77초로 커진다 (3) 하나가 끊겨도 사람 절반만 빠진다. 값: 캐시 읽기 한 번(48만 토큰 × $0.10/MTok ≈ $0.05)과
- * JSON·생각 몫(≈ $0.03)이 더 든다. 사람이 3명 이하(1:1 포함)면 나누지 않는다.
+ * v3.3(R1 모든 멤버): 개인별 호출을 사람 PEOPLE_PER_CALL(3)명씩 나눠 동시에 돌린다(1~3명 하나, 4~6명 둘 … 12명 넷). 그 밖의 멤버(others)는 마지막 개인별 호출이 쓴다.
+ * - 개인별 호출 하나의 위쪽 끝(full): 사람 3명 × 6문단 + 그 밖의 12명 × 1문단 = 30문단 × 400자 = 12,000 + JSON·생각 5,700 + 페르소나 3 × 1,500
+ *   = 22,200토큰 → 185초. 205초 창 안이고 20초 남는다. 그 밖의 멤버가 없는 호출은 17,400토큰(145초)
+ * - 인트로(2섹션 × 5문단) 9,700토큰, 마무리(2섹션 × 5문단 + 관계 카드) 10,500토큰
+ * 3명씩인 근거: (1) 한 응답이 6~9K 토큰에서 멈추는 경향이라 사람을 한 응답에 몰면 사람당 분량이 다시 준다 (2) 6명을 한 호출에 두면
+ *   36문단 × 400 + 5,700 + 페르소나 9,000 = 29,100토큰으로 창(24,600)을 넘는다 (3) 하나가 끊겨도 그 호출의 사람만 빠진다.
+ * 값: 개인별 호출 하나마다 캐시 읽기(약 50만 토큰 × $0.10/MTok ≈ $0.05)와 JSON·생각 몫(≈ $0.06)이 더 든다(DEFAULT_EST_COST_USD). 1:1은 호출 하나다.
  * prompt.test가 말투·단계·호출마다 지시 글에서 (구성 줄마다 섹션 수 × 최대 문단 수 × 400자)가 그 호출의 본문 상한과 같고,
  * full에서는 거기에 JSON·생각을 더해도 그 호출의 출력 창 안인지 확인한다.
  * 마감에 끊기면 그 호출의 완결된 섹션까지만 남는다(partial). 빠듯하면 effort(ANTHROPIC_EFFORT)를 low로.
- * 출력 상한 32,000토큰(DEFAULT_REPORT_MAX_TOKENS)은 호출 하나의 위쪽 끝(22,500토큰)보다 커서 마감이 먼저 온다(prompt.test가 확인한다)
+ * 출력 상한 32,000토큰(DEFAULT_REPORT_MAX_TOKENS)은 호출 하나의 위쪽 끝(22,200토큰)보다 커서 마감이 먼저 온다(prompt.test가 확인한다)
  */
 export const DEADLINE_ESTIMATE = {
   /** 출력 속도(초당 토큰). 실측 약 150의 보수적 값 */
@@ -160,13 +165,16 @@ const SENTENCES = "4~7";
 export const PARAGRAPH_MIN = 250;
 export const PARAGRAPH_MAX = 400;
 const PARAGRAPH_CHARS = `${PARAGRAPH_MIN}~${PARAGRAPH_MAX}`;
-/** 개인별에서 섹션을 받는 사람 수 상한(메시지 많은 순 상위 6명. 그다음 순위는 others 섹션에서 한 문단씩) */
-export const PEOPLE_CAP = 6;
-/** others 섹션에서 한 문단씩 다루는 그다음 순위 멤버 수 상한 */
-const ONE_LINERS_CAP = 6;
-/** 개인별 섹션을 받는 사람이 이만큼 이상이면 개인별 호출을 둘로 나눈다(상위 PEOPLE_SPLIT_AT명 / 나머지 + 그 밖의 멤버). 근거는 DEADLINE_ESTIMATE 주석 */
-export const PEOPLE_SPLIT_FROM = 4;
-const PEOPLE_SPLIT_AT = 3;
+/** 개인별에서 섹션을 받는 사람 수 상한(v3.3: 6 → 12. 메시지 많은 순. 그다음 순위는 others 섹션에서 한 문단씩) */
+export const PEOPLE_CAP = 12;
+/** others 섹션에서 한 문단씩 다루는 멤버 수 상한(v3.3: 6 → 12) */
+export const ONE_LINERS_CAP = 12;
+/** 단톡에서 분석 기간 메시지가 이보다 적은 멤버는 개인별 섹션 대신 others에서 한 문단(재료가 적으면 섹션 하나를 채우려고 지어낸다) */
+export const MIN_PERSON_MESSAGES = 30;
+/** 개인별 호출 하나가 맡는 사람 수(v3.3). 사람이 많으면 이만큼씩 나눠 동시에 돌린다. 근거는 DEADLINE_ESTIMATE 주석 */
+export const PEOPLE_PER_CALL = 3;
+/** 개인별 호출 수 상한 = PEOPLE_CAP / PEOPLE_PER_CALL */
+export const MAX_PEOPLE_CALLS = Math.ceil(PEOPLE_CAP / PEOPLE_PER_CALL);
 
 const SYSTEM_PROMPT = `너는 '다봄'이다. 카카오톡 대화 내보내기를 읽고 리포트 한 편을 쓰는, 방 밖의 제3자 관찰자다. 리포트는 공유 링크로 이 대화의 멤버들이 함께 읽는다.
 신조: "보인 장면은 인용으로, 판정은 과감하게. 틀려도 좋다."
@@ -189,6 +197,12 @@ const SYSTEM_PROMPT = `너는 '다봄'이다. 카카오톡 대화 내보내기�
 - 판정할 것에 제한을 두지 않는다. 행동·역할뿐 아니라 속마음·호감·연애 감정(예: 탐정의 결론: <이름>은 <이름>을 좋아한다. 증거는 부족하지만 감은 확실하다), 호감·케미 점수와 순위, 성격 유형·진단명 같은 꼬리표, 외모 놀림, 친구끼리 웃자고 하는 놀림·디스·별명, 친구끼리 쓰는 정도의 욕까지 된다.
 - 판정은 사실처럼 꾸미지 않고 그 인물의 판단으로 쓴다(예: 탐정의 감, MC의 선언). 따옴표에 넣지 않는다: 따옴표 안은 실제로 오간 말뿐이다.
 - 점수는 '만점'·'만렙'·'<n>점'처럼 쓰고, 퍼센트(%)로는 쓰지 않는다.
+
+## 반복 줄이기
+- 말투의 시그니처 문구(지시가 알려 준다)는 리포트 전체에서 문구마다 2번까지다. 응답 여러 개가 서로의 글을 못 보고 나눠 쓰므로, 지시가 이번 응답에 준 몫만 쓴다.
+- 같은 맺음말·리액션 한 줄을 섹션·문단마다 되풀이하지 않는다.
+- 사람마다 섹션의 문단 구성과 첫 문장 모양을 다르게 쓴다(장면으로, 인용으로, 판정으로, 비유로 연다). 모든 사람을 같은 번호 틀(하나·둘·셋)로 찍어 내지 않는다.
+- 문단 앞에 번호(첫째·둘째, 첫 번째·두 번째)를 붙이면 그 순서대로 쓴다.
 
 ## 금지 (이 넷만 막는다)
 - 혐오·차별: 성별·출신 지역·인종·국적·장애·성적 지향 같은 속성을 깎아내리거나 행동의 이유로 대기(여자라서, ○○ 출신이라), 그런 집단을 깎아내리는 혐오 낱말
@@ -213,6 +227,7 @@ ${STAT_PATHS.map((path) => `- ${path}`).join("\n")}
 - <members>는 발신자 기호와 표시 이름의 범례다(한 줄에 \`기호=표시 이름\`). 참여자는 <members>에 있는 사람뿐이다. 목록에 없는 사람은 대화에 이름이 나와도 분석·평가하지 않는다.
 - 줄 형식은 \`m<번호>|HH:mm|<기호>|<본문>\`이다. \`# YYYY-MM-DD\`는 그 아래 줄들의 날짜 헤더다. 글·제목·자리표시자에는 기호가 아니라 표시 이름을 쓴다. 본문의 " ⏎ "는 줄바꿈, [사진]·[이모티콘] 같은 것은 미디어, [링크:사이트]는 링크(사이트 이름만 남겼다), [가림:…]은 가린 개인정보다. 가린 내용은 짐작하지 않는다.
 - 머리가 \`m<번호>+<k>\`인 줄은 한 사람이 같은 분에 보낸 메시지 k+1개(번호 차례)를 묶은 것이고, " ¦ "가 메시지 사이 경계다. \`[사진×3]\`은 사진 3장, \`ㅋㅋ×5\`는 자모·기호뿐인 짧은 반응 5번이다. 미디어·짧은 반응만 따로 보낸 것은 같은 사람의 바로 앞 줄 끝에 접었고(더 늦게 보낸 것일 수 있다), 접을 곳이 없으면 뺐다. 같은 사람이 같은 글을 연달아 보낸 것은 \`글×n\`으로 접었다(n번 보냄, 근거는 ×n 앞의 글만).
+- <stats>의 nicknames는 코드가 센 호칭 지도다: 보낸 사람 → 부른 멤버 → 가장 많이 부른 호칭(대화에 실제로 쓰인 말). 별명을 지어내기 전에 이 호칭을 먼저 살린다.
 - <conversation>은 시간순이고 마지막 메시지로 끝난다. 대화가 길면 처음부터 끝까지 전체 기간에서 고르게 골랐다: 달마다 이어진 대화 덩어리 몇 개, 가장 활발했던 날들, 그리고 최근 구간을 조금 더 많이. 날짜 헤더나 m번호가 건너뛴 곳(묶음 줄은 m<번호+k>까지 이어진다)은 그 사이를 뺀 것이다. 빠진 구간에 있었을 일은 짐작하지 않고, 기간 전체의 양과 흐름은 <stats>로 본다. <anchors>가 있으면 <conversation>보다 앞 시기의 발췌다.
 - 컨셉(말투)과 리포트 구성은 데이터 뒤의 지시로 온다.
 
@@ -226,7 +241,7 @@ JSON 스키마를 따르고 필드를 이 순서로 쓴다.
 - chemistry: 이 방(1:1이면 두 사람)의 케미 온도. score는 컨셉 인물이 0~100 정수로 매긴 점수, line은 그 점수에 대한 인물의 한 줄 판정(${MAX_CHARS.chemistryLine}자 이하, %를 쓰지 않는다)이다. 대화 습관을 재료로 과감하게 매긴다(틀려도 좋다). 지시가 맡긴 응답만 쓰고 맡지 않은 응답은 null.
 - 리포트 한 편은 응답 여러 개가 같은 대화를 보고 나눠 쓰고, 화면이 인트로 종합 → 개인별 → 마무리 순서로 붙인다. reading_notes·headline·dek는 지시가 맡긴 응답만 쓰고, 맡지 않은 응답은 빈 배열·빈 글("")로 둔다.
 - sections: 지시가 이번 응답에 맡긴 구성만, 지시의 순서대로 쓴다. 다른 응답이 맡은 구성의 섹션은 쓰지 않는다.
-  - persona: about이 참여자인 개인별 섹션에만 쓴다(그 밖의 섹션은 null). 컨셉 인물이 본 그 사람의 프로필이다: intro는 한 줄 소개(${MAX_CHARS.personaIntro}자 이하), traits는 communication(말하는 방식)·emotion(감정 표현)·humor(유머)·energy(대화 에너지) 각 한두 문장(${MAX_CHARS.personaTrait}자 이하), interests는 자주 꺼내는 주제 3~${PERSONA_LIMITS.interests}개, values는 가치관 해시태그 3~${PERSONA_LIMITS.values}개(# 없이 띄어 쓰지 않고, 각 ${MAX_CHARS.personaTag}자 이하), quotes는 그 사람이 실제로 보낸 메시지 하나의 본문을 글자 그대로 잘라 온 명대사 3~${PERSONA_LIMITS.quotes}개(msg_id는 근거와 같은 규칙, 원문과 안 맞거나 다른 사람의 말이면 빠진다), hidden은 대화 속에서 보인 숨겨진 면모 한두 문장(${MAX_CHARS.personaHidden}자 이하), tip은 이 사람과 대화할 때 팁 한 문장(${MAX_CHARS.personaTip}자 이하)이다.
+  - persona: about이 참여자인 개인별 섹션에만 쓴다(그 밖의 섹션은 null). 컨셉 인물이 본 그 사람의 프로필이다: title은 컨셉 인물이 그 사람에게 붙이는 별명·감투 하나(${PERSONA_TITLE_MIN}~${MAX_CHARS.personaTitle}자, 예: 소집 반장, 간보기 장인. 화면에 칩으로 보인다. 실제 호칭을 살려도 된다), intro는 한 줄 소개(${MAX_CHARS.personaIntro}자 이하), traits는 communication(말하는 방식)·emotion(감정 표현)·humor(유머)·energy(대화 에너지) 각 한두 문장(${MAX_CHARS.personaTrait}자 이하), interests는 자주 꺼내는 주제 3~${PERSONA_LIMITS.interests}개, values는 가치관 해시태그 3~${PERSONA_LIMITS.values}개(# 없이 띄어 쓰지 않고, 각 ${MAX_CHARS.personaTag}자 이하), quotes는 그 사람이 실제로 보낸 메시지 하나의 본문을 글자 그대로 잘라 온 명대사 3~${PERSONA_LIMITS.quotes}개(msg_id는 근거와 같은 규칙, 원문과 안 맞거나 다른 사람의 말이면 빠진다), hidden은 대화 속에서 보인 숨겨진 면모 한두 문장(${MAX_CHARS.personaHidden}자 이하), tip은 이 사람과 대화할 때 팁 한 문장(${MAX_CHARS.personaTip}자 이하)이다.
   - part는 그 섹션이 속한 구성 키. icon은 이모지 하나. title은 ${MAX_CHARS.title}자 이하. about은 pair(두 사람 관계)·group(방 전체)·참여자 표시 이름 중 하나
   - paragraphs: key는 섹션 안에서 p1, p2…, text는 ${SENTENCES}문장, ${PARAGRAPH_CHARS}자(적어도 ${PARAGRAPH_MIN}자. ${MAX_CHARS.paragraph}자 이하, 넘으면 지워진다), evidence_ids는 이 섹션 evidence의 id(근거를 쓰는 문단만)
   - evidence: id는 섹션 안에서 e1, e2…, msg_id는 줄 머리의 m번호(\`m<번호>+<k>\`면 m<번호>), quote는 메시지 하나(" ¦ " 사이 한 칸)의 본문을 글자 그대로 잘라 온 부분이다. 고치거나 합치지 않고 " ¦ "를 넘지 않는다. 접은 표시(×n)는 근거가 아니다. 어느 문단의 evidence_ids에도 없는 근거는 버려진다. 이번 응답에서는 지시의 개수 이하(리포트 전체 ${MAX_QUOTES_PER_REPORT}개 이하).`;
@@ -263,12 +278,12 @@ type ToneGuide<T extends Tone> = {
 const TONE_GUIDES: { [T in PickableTone]: ToneGuide<T> } = {
   fact: {
     persona:
-      "이 방을 처음부터 끝까지 다 지켜본 오랜 친구가 멤버 한 사람씩 붙잡고 잔소리를 늘어놓는다. 반말 평서문, 짧고 툭툭 끊기는 문장, '다 보여'·'또 그런다'·'이번에도' 같은 핀잔 투. 잔소리는 늘 구체적인 장면에서 시작한다: 그 사람이 실제로 한 말을 근거로 인용해 들이밀고 콕 집어 꼬집는다. 통계를 읽어 주는 게 아니라 행동을 꼬집는다. 한 번 꼬집고 끝내지 않고 비슷한 장면을 하나 더 들이밀며 잔소리를 이어 간다. 꼬집은 뒤에는 '그래도 그건 인정'처럼 한 줄 챙겨 준다. 친구끼리라 찌질하다·한심하다 같은 디스나 가벼운 욕도 웃자고 하는 정도면 된다. 속까지 다 안다는 듯 속마음도 꼬집어 단정해도 된다(틀려도 좋다).",
+      "이 방을 처음부터 끝까지 다 지켜본 오랜 친구가 멤버 한 사람씩 붙잡고 잔소리를 늘어놓는다. 반말 평서문, 짧고 툭툭 끊기는 문장, '다 보여'·'또 그런다'·'이번에도' 같은 핀잔 투. 잔소리는 늘 구체적인 장면에서 시작한다: 그 사람이 실제로 한 말을 근거로 인용해 들이밀고 콕 집어 꼬집는다. 통계를 읽어 주는 게 아니라 행동을 꼬집는다. 한 번 꼬집고 끝내지 않고 비슷한 장면을 하나 더 들이밀며 잔소리를 이어 간다. 꼬집다가 가끔은 챙겨 주는 말도 한 줄 붙인다(늘 같은 말로 맺지 않는다). 친구끼리라 찌질하다·한심하다 같은 디스나 가벼운 욕도 웃자고 하는 정도면 된다. 속까지 다 안다는 듯 속마음도 꼬집어 단정해도 된다(틀려도 좋다).",
     judge:
       "판정: 친구는 망설이지 않고 못 박는다. 사람마다 행동으로 지은 별명과 '이 방의 ○○ 담당'·'이 방 실세는 <이름>이다' 같은 역할 규정, '이건 유죄'·'주범은 <이름>' 같은 단정을 내린다. 근거는 인용으로 보여 주고 해석은 과감하게, 틀려도 된다.",
     examples: [
-      "<이름>은 약속 잡자는 말에 이번에도 웃음으로만 답했다. 누가 날짜를 물으면 사진 한 장, 또 물으면 이모티콘 하나. 다른 멤버가 \"<원문 그대로>\" 하고 날짜를 다시 꺼내자 방이 잠깐 조용해졌다. 결국 날짜는 끝까지 안 나왔다. 지난달에도 그 전달에도 똑같이 웃음으로 넘어갔고, 그때마다 누군가 대신 날짜를 정했다. 다 보여. 판정 나왔다. 이 방 약속 증발 사건의 주범은 <이름>이다. 그래도 막상 모임 날 제일 먼저 도착했다고 알린 건 <이름>이었다. 그건 인정.",
-      "밤 메시지가 {{stat:nightRatio}}인 방이다. 새벽까지 왜들 안 자는 건지. 자정이 넘으면 <이름>이 먼저 사진을 올리고, 다른 멤버들이 하나둘 답을 단다. 웃음이 몇 줄 이어지고, 이야기는 내일 뭐 먹을지로 흘러간다. 그러다 아침이 되면 아무 일 없었다는 듯 출근 인사가 올라온다. 이 방의 밤은 늘 이렇게 시작해서 이렇게 끝난다. 판정하자면 여긴 단톡방이 아니라 심야 라디오고, 진행자는 <이름>이다. 그래도 그 새벽 수다 덕에 다음 주 약속이 정해졌으니 그건 봐준다.",
+      "<이름>은 약속 잡자는 말에 이번에도 웃음으로만 답했다. 누가 날짜를 물으면 사진 한 장, 또 물으면 이모티콘 하나. 다른 멤버가 \"<원문 그대로>\" 하고 날짜를 다시 꺼내자 방이 잠깐 조용해졌다. 결국 날짜는 끝까지 안 나왔다. 지난달에도 그 전달에도 똑같이 웃음으로 넘어갔고, 그때마다 누군가 대신 날짜를 정했다. 판정 나왔다. 이 방 약속 증발 사건의 주범은 <이름>이다. 그래도 막상 모임 날 제일 먼저 도착했다고 알린 건 <이름>이었다. 그건 인정.",
+      "밤 메시지가 {{stat:nightRatio}}인 방이다. 새벽까지 왜들 안 자는 건지. 자정이 넘으면 <이름>이 먼저 사진을 올리고, 다른 멤버들이 하나둘 답을 단다. 웃음이 몇 줄 이어지고, 이야기는 내일 뭐 먹을지로 흘러간다. 그러다 아침이 되면 아무 일 없었다는 듯 출근 인사가 올라온다. 이 방의 밤은 늘 이렇게 시작해서 이렇게 끝난다. 여긴 단톡방이 아니라 심야 라디오고, 진행자는 <이름>이다. 다음 주에도 새벽 두 시면 같은 사진이 올라올 게 뻔하다.",
     ],
     parts: {
       nag_open:
@@ -276,7 +291,7 @@ const TONE_GUIDES: { [T in PickableTone]: ToneGuide<T> } = {
       nag_room:
         "멤버 모두가 함께 되풀이하는 습관(흐지부지되는 약속, 새벽 수다, 읽고 답 안 하기 같은 것)을 방 전체에 하는 잔소리로 쓴다. 문단 하나에 습관 하나, 장면마다 인용, 습관마다 친구의 판정 한마디.",
       nag_cards: ({ nags }) =>
-        `제목은 그 사람에게 하는 잔소리 한 줄. 잔소리 ${nags}개 + 인정 1. 첫 문단은 친구가 이 사람에게 내리는 판정(행동으로 지은 별명이나 '이 방의 ○○ 담당' 같은 역할 규정)으로 시작한다. 문단 하나에 잔소리 하나씩: 짧은 잔소리 한마디(예: 답장은 하는데 대답은 안 한다) → 그 행동이 보인 장면과 근거 인용 → 비슷한 장면 하나 더 → 친구의 핀잔. 마지막 문단은 그래도 인정할 점 하나를 장면과 함께.${MERGE_BEATS}`,
+        `제목은 그 사람에게 하는 잔소리 한 줄. 잔소리 거리 ${nags}개와 그래도 봐줄 점 하나를 쓴다. 친구가 이 사람에게 내리는 판정(행동으로 지은 별명이나 '이 방의 ○○ 담당' 같은 역할 규정)을 섹션 어딘가에 하나 넣는다. 문단 하나에 잔소리 거리 하나씩: 짧은 잔소리 한마디(예: 답장은 하는데 대답은 안 한다) → 그 행동이 보인 장면과 근거 인용 → 비슷한 장면 하나 더 → 친구의 핀잔. 봐줄 점은 맨 끝 문단에 따로 두지 않아도 되고 잔소리 문단 안에 섞어도 된다. 사람마다 순서와 첫 문장 모양을 바꾼다(어떤 사람은 장면부터, 어떤 사람은 판정이나 인용부터). 잔소리에 하나·둘·셋 번호를 매기지 않고, 사람마다 같은 맺음말로 섹션을 닫지 않는다.${MERGE_BEATS}`,
       nag_others: "문단 첫 문장은 그 사람 이름과 짧은 잔소리 한마디(판정), 이어서 그 행동이 보인 장면과 근거 인용, 친구의 핀잔.",
       nag_last: `친구가 멤버들 이름을 부르며 건네는 마지막 잔소리 겸 당부. 이 방에 내리는 최종 판정 한 줄(예: 이 방 최고 잔소리 대상)을 넣는다. ${CLOSING_ADDRESS}`,
     },
@@ -369,6 +384,21 @@ const TONE_GUIDES: { [T in PickableTone]: ToneGuide<T> } = {
   },
 };
 
+/**
+ * 말투마다 시그니처 문구(v3.3 꼭 고칠 것 4: 실제 리포트에서 '다 보여'가 10번 넘게, '인정'·'판정'이 되풀이됐다).
+ * 리포트 전체에서 문구마다 2번까지: 호출들은 서로의 글을 못 보므로 호출마다 문구 하나를 한 번까지만 쓰게 나눠 준다(signatureShare).
+ * 호출은 많아야 인트로 1 + 개인별 MAX_PEOPLE_CALLS + 마무리 1 = 6개라 문구가 3개 이상이면 한 문구가 많아야 두 호출에 간다(prompt.test가 확인한다)
+ */
+export const SIGNATURES: Record<PickableTone, readonly string[]> = {
+  fact: ["다 보여", "또 그런다", "이번에도", "판정 나왔다", "그건 인정"],
+  warm: ["하는 모습이 보였어요", "해 보면 좋겠어요", "응원해요"],
+  show: ["자, 다음 장면 갑니다", "이거죠", "다시 돌려 봅니다"],
+  docu: ["관찰 기록에 따르면", "내레이터의 가설은", "약속이라도 한 듯"],
+  detective: ["수사 기록은", "결론은 하나다", "증거는 부족하지만 감은 확실하다"],
+};
+/** 호출 at(호출 계획 순서)이 쓸 수 있는 시그니처 문구 하나. 호출 순서대로 돌아가며 나눈다 */
+export const signatureShare = (tone: PickableTone, at: number): string => SIGNATURES[tone][at % SIGNATURES[tone].length];
+
 /** 방 종류(컨셉)는 소재만 정한다. 형식은 말투의 구성이 정한다 */
 const CONCEPT_MATERIAL: Record<Concept, string> = {
   group:
@@ -406,11 +436,12 @@ export const speakerCount = (p: Pick<Payload, "anchors" | "transcript">): number
 const isPair = (p: Payload) => p.kind === "pair" || p.members.length <= 2;
 
 /**
- * 누구를 얼마나 길게 쓰는지(v2.4, v2.5). persons: 개인별 섹션을 받는 사람, others: others 섹션에서 한 문단씩 다루는 그다음 순위.
+ * 누구를 얼마나 길게 쓰는지(v2.4, v2.5, v3.3). persons: 개인별 섹션을 받는 사람, others: others 섹션에서 한 문단씩 다루는 사람.
  * 둘 다 members의 번호이고 메시지 많은 순이다(statsForPrompt와 같은 순서: byPerson 개수 내림차순, 동률은 이름 오름차순).
- * 1:1은 두 사람. 단톡은 <conversation>에 말한 사람만, 상위 PEOPLE_CAP명이 섹션을 받는다. 그다음 순위 많아야 ONE_LINERS_CAP명
- * (<stats>에 있는 PROMPT_STATS_MAX_PEOPLE명 안)만 others 섹션에서 한 문단씩. 그 아래는 이름 없이 한 문장으로 묶는다
- * (줄도 통계도 없는 실명 멤버를 지어내지 않게). v2.5: 호출을 나눌 때 누가 어느 호출인지 범례 기호로 정확히 적으려고 목록으로 낸다
+ * 1:1은 두 사람. 단톡은 <conversation>에 말한 사람만: 분석 기간 메시지가 MIN_PERSON_MESSAGES 이상인 상위 PEOPLE_CAP명이 섹션을 받고,
+ * 그다음 순위(섹션을 받기엔 메시지가 적은 사람 포함) 많아야 ONE_LINERS_CAP명이 others 섹션에서 한 문단씩. 그 아래는 이름 없이 한 문장으로 묶는다.
+ * v3.3(R1 최대한 많은 사람): others는 <stats>(PROMPT_STATS_MAX_PEOPLE명) 밖이어도 <conversation>에 줄이 있으면 받는다(줄 없는 멤버는 지어내지 않는다).
+ * 호출을 나눌 때 누가 어느 호출인지 범례 기호로 정확히 적으려고 목록으로 낸다
  */
 export function peopleOrder(p: Payload): { persons: number[]; others: number[] } {
   const count = (i: number) => p.stats.byPerson[p.members[i]] ?? 0;
@@ -420,12 +451,10 @@ export function peopleOrder(p: Payload): { persons: number[]; others: number[] }
   if (isPair(p)) return { persons: ranked, others: [] };
   const codes = memberCodes(p.members);
   const spoke = speakerCodes(p);
-  const inStats = new Set(ranked.slice(0, PROMPT_STATS_MAX_PEOPLE));
   const speakers = ranked.filter((i) => spoke.has(codes[i]));
-  return {
-    persons: speakers.slice(0, PEOPLE_CAP),
-    others: speakers.slice(PEOPLE_CAP).filter((i) => inStats.has(i)).slice(0, ONE_LINERS_CAP),
-  };
+  // 메시지 많은 순이라 MIN_PERSON_MESSAGES 이상인 사람은 앞쪽에 모여 있다
+  const persons = speakers.filter((i) => count(i) >= MIN_PERSON_MESSAGES).slice(0, PEOPLE_CAP);
+  return { persons, others: speakers.slice(persons.length).slice(0, ONE_LINERS_CAP) };
 }
 /** 개인별 섹션 수와 그 밖의 멤버 수 */
 export function peopleShape(p: Payload): { persons: number; others: number } {
@@ -445,9 +474,12 @@ function peopleLine(p: Payload, people: Part, others: Part | undefined, order: {
   if (isPair(p)) {
     return `사람: 1:1 두 사람이다. 같은 형식에서 두 사람 중심으로 쓴다. ${partTitle(people)}에서는 두 사람 각자 섹션 하나씩 깊게 쓰고, 인트로 종합과 마무리는 about을 pair로 두고 두 사람 사이에 오간 것을 쓴다.`;
   }
-  const head = `사람: 개인별 섹션은 <conversation>에 줄이 있는 멤버 중 메시지가 많은 ${order.persons.length}명이 ${partTitle(people)}에서 한 사람에 하나씩 받는다. 메시지 많은 순으로 기호 ${codeList(p, order.persons)}(<members>의 범례)다.`;
+  const head =
+    order.persons.length > 0
+      ? `사람: 개인별 섹션은 <conversation>에 줄이 있는 멤버 중 메시지가 많은 ${order.persons.length}명이 ${partTitle(people)}에서 한 사람에 하나씩 받는다. 메시지 많은 순으로 기호 ${codeList(p, order.persons)}(<members>의 범례)다.`
+      : `사람: 메시지가 ${MIN_PERSON_MESSAGES}개 이상인 멤버가 없어 사람마다 섹션을 따로 주지 않는다.`;
   const rest = others && order.others.length > 0
-    ? ` 그다음 ${order.others.length}명(기호 ${codeList(p, order.others)})은 ${partTitle(others)} 섹션 하나에서 한 사람에 문단 하나씩 다룬다.`
+    ? ` ${order.persons.length > 0 ? "그다음" : "말한 멤버"} ${order.others.length}명(기호 ${codeList(p, order.others)})은 ${partTitle(others)} 섹션 하나에서 한 사람에 문단 하나씩 다룬다.`
     : "";
   const crowd = p.members.length > order.persons.length + order.others.length ? " 그 밖의 멤버는 이름을 부르지 않고 '나머지 멤버들'처럼 한 문장으로 묶는다." : "";
   return `${head}${rest}${crowd} <conversation>에 줄이 없는 멤버는 짐작으로 묘사하지 않는다.`;
@@ -488,9 +520,15 @@ export function reportParts(p: Payload): { intro: Part[]; people: Part; others: 
 
 // ===== 나눠 쓰기(v2.5) =====
 
-/** 나눠 쓰는 호출의 몫: ① 인트로 ② 개인별(나누면 ②a people, ②b people_rest) ③ 마무리. 이 순서로 섹션을 붙인다 */
-export const CALL_PARTS = ["intro", "people", "people_rest", "outro"] as const;
+/**
+ * 나눠 쓰는 호출의 몫: ① 인트로 ② 개인별(v3.3: 사람 3명씩 people, people_2, people_3, people_4) ③ 마무리. 이 순서로 섹션을 붙인다.
+ * 예전 저장 리포트의 checks.calls에는 people_rest(v2.5~v3.2의 두 번째 개인별 호출)가 있을 수 있다(문자열 기록일 뿐 읽는 곳은 없다)
+ */
+export const CALL_PARTS = ["intro", "people", "people_2", "people_3", "people_4", "outro"] as const;
 export type CallPart = (typeof CALL_PARTS)[number];
+/** 개인별 호출인지(예전 기록의 people_rest도) */
+export const isPeoplePart = (part: string): boolean => part === "people" || part.startsWith("people_");
+const PEOPLE_PARTS = CALL_PARTS.filter(isPeoplePart);
 
 /** 호출 하나가 쓰는 것. sections: 그 호출이 쓸 구성과 섹션 수, persons·others: 그 호출이 다루는 사람(members 번호) */
 interface CallPlan {
@@ -500,19 +538,17 @@ interface CallPlan {
   others: number[];
 }
 
-/** 이 리포트의 호출 계획. 사람이 PEOPLE_SPLIT_FROM명 이상이면 개인별을 상위 PEOPLE_SPLIT_AT명 / 나머지 + 그 밖의 멤버로 나눈다 */
+/**
+ * 이 리포트의 호출 계획(v3.3). 개인별 섹션을 받는 사람을 메시지 많은 순으로 PEOPLE_PER_CALL명씩 나눠 호출 하나씩(많아야 MAX_PEOPLE_CALLS개),
+ * 그 밖의 멤버(others)는 마지막 개인별 호출이 쓴다(사람이 가장 적은 호출이다). 섹션을 받는 사람이 없고 그 밖의 멤버만 있으면 개인별 호출 하나가 그것만 쓴다
+ */
 function callPlans(p: Payload): CallPlan[] {
   const { intro, outro } = reportParts(p);
   const order = peopleOrder(p);
-  const split = order.persons.length >= PEOPLE_SPLIT_FROM;
-  const people: CallPlan[] = split
-    ? [
-        { part: "people", blocks: [], persons: order.persons.slice(0, PEOPLE_SPLIT_AT), others: [] },
-        { part: "people_rest", blocks: [], persons: order.persons.slice(PEOPLE_SPLIT_AT), others: order.others },
-      ]
-    : order.persons.length > 0
-      ? [{ part: "people", blocks: [], persons: order.persons, others: order.others }]
-      : [];
+  const chunks: number[][] = [];
+  for (let i = 0; i < order.persons.length; i += PEOPLE_PER_CALL) chunks.push(order.persons.slice(i, i + PEOPLE_PER_CALL));
+  if (chunks.length === 0 && order.others.length > 0) chunks.push([]);
+  const people = chunks.map((persons, k): CallPlan => ({ part: PEOPLE_PARTS[k], blocks: [], persons, others: k === chunks.length - 1 ? order.others : [] }));
   return [{ part: "intro", blocks: intro, persons: [], others: [] }, ...people, { part: "outro", blocks: outro, persons: [], others: [] }];
 }
 /** 호출의 섹션 수: 인트로·마무리는 구성 수, 개인별은 사람 수 + (그 밖의 멤버가 있으면) 1 */
@@ -548,7 +584,7 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
   const block = (part: Part) =>
     `- ${partTitle(part)}: 섹션 하나, ${blockAbout}, 문단 ${vol.blockParagraphs}개. ${partText(guide.parts[part.key], counts)}`;
   const elsewhere = (parts: Part[]) => `  (다른 응답이 쓴다: ${parts.map(partTitle).join(", ")})`;
-  const isPeople = call.part === "people" || call.part === "people_rest";
+  const isPeople = isPeoplePart(call.part);
   const pair = isPair(p);
   const whoHere = pair ? "두 사람" : `기호 ${codeList(p, call.persons)}`;
   const peopleRow = `- ${partTitle(people)}: 사람마다 섹션 하나(about은 그 사람), 한 사람에 문단 ${counts.people}개(적어도 ${peopleLo}개). ${partText(guide.parts[people.key], counts)}`;
@@ -566,18 +602,28 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
   const quotes = quoteShares(plans.map(sectionsOf), vol)[at];
   const closing = outro[outro.length - 1].key;
   const shape = isPeople
-    ? `개인별 섹션 ${sections}개다(사람 ${call.persons.length}명${call.others.length > 0 ? " + 그 밖의 멤버 1" : ""})`
+    ? `개인별 섹션 ${sections}개다(${[...(call.persons.length > 0 ? [`사람 ${call.persons.length}명`] : []), ...(call.others.length > 0 ? ["그 밖의 멤버 1"] : [])].join(" + ")})`
     : `${call.part === "intro" ? "인트로" : "마무리"} 섹션 ${sections}개다`;
 
   // 이번 응답의 몫(마지막 줄): 무엇을 쓰고, 무엇을 남기는지
   const mine = {
     intro: `이번 응답: [1. 인트로 종합 리포트]의 섹션 ${sections}개(${call.blocks.map((x) => x.key).join(", ")})만 쓴다. 개인별·마무리 섹션은 쓰지 않는다. 인트로는 방 전체의 장면·습관·흐름을 쓰고, 한 사람을 깊게 다루는 이야기는 개인별 응답에 남긴다. headline·dek와 reading_notes(${vol.readingNotes}개 이하), chemistry(케미 온도)도 이 응답이 쓴다. relationship은 null로 둔다.`,
-    people: "",
-    people_rest: "",
     outro: `이번 응답: [3. 마무리 리포트]의 섹션 ${sections}개(${call.blocks.map((x) => x.key).join(", ")})만 쓴다. 인트로·개인별 섹션은 쓰지 않는다. 마무리는 방 전체의 결론·총평이다: 사람마다 다시 분석하지 않는다. headline·dek는 빈 글(""), reading_notes는 빈 배열, chemistry는 null로 둔다. relationship(관계 카드)도 이 응답이 쓴다.`,
-  }[call.part];
-  const someone = plans.filter((x) => x.part === "people" || x.part === "people_rest").length > 1 ? " 나머지 사람은 다른 응답이 쓴다." : "";
-  const peopleMine = `이번 응답: [2. 개인별 특징 리포트]의 섹션 ${sections}개만 쓴다: ${partTitle(people)}에서 ${whoHere} 각자 섹션 하나씩${call.others.length > 0 ? `, 그리고 ${partTitle(others!)} 섹션 하나` : ""}.${someone} 인트로·마무리 섹션은 쓰지 않는다. 사람마다 그 섹션의 persona에 그 사람의 페르소나를 쓴다${call.others.length > 0 ? "(그 밖의 멤버 섹션은 빈 글·null)" : ""}. headline·dek는 빈 글(""), reading_notes는 빈 배열, chemistry는 null로 둔다. relationship은 null로 둔다.`;
+  }[call.part === "intro" ? "intro" : "outro"];
+  const someone = plans.filter((x) => isPeoplePart(x.part)).length > 1 ? " 나머지 사람은 다른 응답이 쓴다." : "";
+  const peopleWhat = [
+    ...(call.persons.length > 0 ? [`${partTitle(people)}에서 ${whoHere} 각자 섹션 하나씩`] : []),
+    ...(call.others.length > 0 ? [`${call.persons.length > 0 ? "그리고 " : ""}${partTitle(others!)} 섹션 하나`] : []),
+  ].join(", ");
+  const personaNote =
+    call.persons.length > 0
+      ? ` 사람마다 그 섹션의 persona에 그 사람의 페르소나(title 별명 칩 포함)를 쓴다${call.others.length > 0 ? "(그 밖의 멤버 섹션은 빈 글·null)" : ""}.`
+      : " 그 밖의 멤버 섹션의 persona는 null이다.";
+  const peopleMine = `이번 응답: [2. 개인별 특징 리포트]의 섹션 ${sections}개만 쓴다: ${peopleWhat}.${someone} 인트로·마무리 섹션은 쓰지 않는다.${personaNote} headline·dek는 빈 글(""), reading_notes는 빈 배열, chemistry는 null로 둔다. relationship은 null로 둔다.`;
+
+  // v3.3 말버릇: 호출마다 시그니처 문구 하나를 한 번까지만(리포트 전체에서 문구마다 2번까지)
+  const signatures = SIGNATURES[p.tone].map((x) => `'${x}'`).join(", ");
+  const habit = `말버릇: 이 말투의 시그니처 문구(${signatures})는 리포트 전체에서 문구마다 2번까지다. 응답 ${plans.length}개가 서로의 글을 못 보고 나눠 쓰므로 이번 응답은 '${signatureShare(p.tone, at)}'만 한 번까지 쓰고(안 써도 된다) 나머지 시그니처 문구는 쓰지 않는다. 같은 맺음말·리액션 한 줄을 섹션·문단마다 되풀이하지 않는다.${isPeople ? " 사람마다 섹션의 문단 구성과 첫 문장 모양을 다르게 쓰고, 하나·둘·셋 번호 틀로 사람마다 같은 모양을 찍어 내지 않는다. 번호를 붙이면 순서대로 쓴다." : ""}`;
 
   // 재료가 적은 대화: 구성 설명의 개수는 상한이고, 되풀이·지어내기로 분량을 채우지 않는다
   const material =
@@ -600,7 +646,7 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
     STAGE_HEAD.intro(label),
     ...(call.part === "intro" ? intro.map(block) : [elsewhere(intro)]),
     STAGE_HEAD.people(),
-    ...(isPeople ? [peopleRow, ...(call.others.length > 0 ? [othersRow(call.others.length)] : [])] : [elsewhere(peopleParts)]),
+    ...(isPeople ? [...(call.persons.length > 0 ? [peopleRow] : []), ...(call.others.length > 0 ? [othersRow(call.others.length)] : [])] : [elsewhere(peopleParts)]),
     STAGE_HEAD.outro(label),
     ...(call.part === "outro" ? outro.map(block) : [elsewhere(outro)]),
     "",
@@ -608,6 +654,7 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
     `분량: 이번 응답은 ${shape}. 섹션마다 문단 수는 구성 줄에 적힌 대로다. 문단 하나는 ${SENTENCES}문장, ${PARAGRAPH_CHARS}자다. 문단마다 적어도 ${PARAGRAPH_MIN}자를 쓴다: 한두 문장으로 짧게 끝내지 말고 장면 → 근거(인용) → 그 말투의 판정·리액션 → 앞뒤 흐름이나 다른 멤버의 반응을 이어서 한 문단을 채운다(예시가 문단 하나의 길이다). 이번 응답의 본문(문단 글)은 적어도 ${comma(paragraphs.lo * PARAGRAPH_MIN)}자, 많아야 ${comma(paragraphs.hi * PARAGRAPH_MAX)}자다. 근거 인용은 섹션마다 ${vol.quotesPerSection}개, 이번 응답 전체 ${quotes}개 이하${call.part === "outro" ? `이고, 마지막 구성 ${closing} 섹션에도 ${Math.min(CLOSING_QUOTE_RESERVE, quotes)}개를 단다` : ""}.`,
     ...material,
     `숫자는 양념: 통계 자리표시자는 섹션마다 ${vol.statsPerSection}개, 장면을 받쳐 줄 때만 쓴다. 숫자를 나열하지 않는다. 안 되는 예: "<이름> {{stat:byPerson.<이름>}}개, <이름> {{stat:byPerson.<이름>}}개, <이름> {{stat:byPerson.<이름>}}개로 셋이 비슷하다"처럼 사람마다 숫자를 줄줄이 대기, 문단마다 통계 하나를 읽고 해설하기. 근거의 중심은 대화 원문 인용이다.`,
+    habit,
     "",
     isPeople ? peopleMine : mine,
   ].join("\n");
@@ -634,7 +681,7 @@ export interface ReportCall {
 }
 
 /**
- * 리포트 요청들(v2.5): ① 인트로 → ② 개인별(나누면 ②a·②b) → ③ 마무리 순서. model·max_tokens·effort는 s(기본은 env의 modelSettings)에서.
+ * 리포트 요청들(v2.5, v3.3): ① 인트로 → ② 개인별(사람 3명씩 많아야 넷) → ③ 마무리 순서. model·max_tokens·effort는 s(기본은 env의 modelSettings)에서.
  * 호출끼리 system·데이터 블록(cache_control)·thinking·output_config·betas가 같고 마지막 지시만 다르다(캐시 앞부분이 같아야 읽는다).
  * <stats>에는 모델용 요약(statsForPrompt)을 넣는다. 자리표시자 해석(validateReport)은 전체 p.stats를 쓴다
  */
@@ -645,7 +692,7 @@ export function buildRequests(p: Payload, s: ModelSettings = modelSettings()): R
   const data = `<members>${legendText(p.members)}</members><stats>${JSON.stringify(stats)}</stats>${anchors}<conversation>${p.transcript}</conversation>`;
   const plans = callPlans(p);
   return plans.map((plan, at) => {
-    const isPeople = plan.part === "people" || plan.part === "people_rest";
+    const isPeople = isPeoplePart(plan.part);
     return {
       part: plan.part,
       stages: isPeople ? ["people", "others"] : [plan.part === "intro" ? "intro" : "outro"],

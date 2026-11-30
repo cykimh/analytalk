@@ -1,11 +1,11 @@
 // 숫자 부록(v2.9, v3.3 보강): 리포트 끝(마무리 뒤)에 읽씹 리포트·대화 버릇·호칭 지도·단짝 지도·월별 키워드·자주 쓰는 단어 TOP 10을 종이 카드로 쌓는다(#report-capture 안, 버튼 없음).
 // 값은 lib/stats/details가 통계로 만든다. 예전 통계(필드 없음)는 빈 목록이라 그 카드를 빼고, 모두 없으면 부록을 그리지 않는다.
 // v3.3: 모든 멤버(최대 20명)를 휴대폰에서도 보인다. 대화 버릇 표는 줄 = 사람, 칸 = 버릇(짧은 기호 머리, 칸 이름은 title·aria-label)이라 사람이 늘면 세로로만 늘어난다.
-// 호칭·단짝·월별 키워드는 한 줄씩 쌓는 목록이다(가로 스크롤 없음)
+// 호칭·단짝·월별 키워드는 한 줄씩 쌓는 목록이다(가로 스크롤 없음). 월별 키워드가 12달을 넘으면 연도마다 한 줄("2024 · 1월 대전 · 6월 방어")로 묶는다
 import { Sticker } from "@/components/scrap/Sticker";
 import { formatCount } from "@/components/stats/format";
 import type { ChatStats } from "@/lib/stats/compute";
-import { habitTable, keywordRows, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "@/lib/stats/details";
+import { habitTable, KEYWORD_GROUP_FROM, keywordRows, keywordYears, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "@/lib/stats/details";
 import { ChartCard } from "./charts";
 
 /** 부록에 그릴 카드가 하나라도 있는지(ReportView가 PC 두 칸의 줄 수를 셀 때 쓴다) */
@@ -125,15 +125,33 @@ export function StatAppendix({ stats }: { stats: ChatStats }) {
         )}
         {keywords.length > 0 && (
           <ChartCard look="scrap" title="월별 키워드" note="그 달에 유난히 많이 나온 말이에요. 달마다 하나예요.">
-            <ol role="list" className="grid gap-1.5">
-              {keywords.map((k) => (
-                <li key={k.label} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-base">
-                  <span className="shrink-0 tabular-nums text-ink-soft">{k.label}</span>
-                  <span className="font-bold wrap-anywhere">{k.word}</span>
-                  <span className="text-[0.875rem] text-ink-soft tabular-nums">{formatCount(k.count)}번</span>
-                </li>
-              ))}
-            </ol>
+            {keywords.length > KEYWORD_GROUP_FROM ? (
+              <ol role="list" className="grid gap-2">
+                {keywordYears(stats).map((y) => (
+                  <li key={y.year} className="min-w-0 text-base leading-relaxed wrap-anywhere">
+                    <span className="font-bold tabular-nums">{y.year}</span>
+                    {y.months.map((m) => (
+                      <span key={m.month}>
+                        <span aria-hidden className="text-ink-soft">
+                          {" · "}
+                        </span>
+                        <span className="tabular-nums text-ink-soft">{m.month}월</span> <span className="font-bold">{m.word}</span>
+                      </span>
+                    ))}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <ol role="list" className="grid gap-1.5">
+                {keywords.map((k) => (
+                  <li key={k.label} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-base">
+                    <span className="shrink-0 tabular-nums text-ink-soft">{k.label}</span>
+                    <span className="font-bold wrap-anywhere">{k.word}</span>
+                    <span className="text-[0.875rem] text-ink-soft tabular-nums">{formatCount(k.count)}번</span>
+                  </li>
+                ))}
+              </ol>
+            )}
           </ChartCard>
         )}
         {words.length > 0 && (

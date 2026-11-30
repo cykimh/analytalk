@@ -5,7 +5,7 @@ import { resolveStat } from "@/lib/stats/paths";
 import { memberCodes } from "@/lib/payload/build";
 import type { Tone } from "./concepts";
 import type { Report } from "./schema";
-import { RELINK_NEAR, validateReport } from "./validate";
+import { ordinalOf, PERSONA_TITLE_MIN, RELINK_NEAR, REPEAT_RULES, repeatedPhrases, sortByOrdinal, validateReport } from "./validate";
 
 /** KST 벽시계 → UTC epoch ms */
 const kst = (d: number, h: number, mi: number) => Date.UTC(2026, 9, d, h, mi) - 9 * 3_600_000;
@@ -1082,6 +1082,7 @@ describe("validateReport", () => {
   describe("v2.9 페르소나·관계 카드", () => {
     type Persona = NonNullable<Section["persona"]>;
     const full = (over: Partial<Persona> = {}): Persona => ({
+      title: "",
       intro: "질문으로 하루를 여는 사람",
       traits: { communication: "짧게 묻고 길게 기다린다.", emotion: "좋으면 바로 말한다.", humor: "영화 대사로 웃긴다.", energy: "저녁 8시에 켜진다." },
       interests: ["영화", "저녁 메뉴", "주말"],
@@ -1166,6 +1167,30 @@ describe("validateReport", () => {
       }
     });
 
+    it("v3.3 별명 칩(title): 2~14자이고 검사를 통과한 것만 저장한다. 앞의 🏆·감싼 따옴표는 떼고, 틀리면 그 칸만 버린다", () => {
+      expect(PERSONA_TITLE_MIN).toBe(2);
+      const title = (t: string) => stored(full({ title: t })).persona?.title;
+      expect(title("질문 반장")).toBe("질문 반장");
+      expect(title(" 🏆 소집 반장 ")).toBe("소집 반장");
+      expect(title("'간보기 장인'")).toBe("간보기 장인");
+      expect(title("가".repeat(14))).toBe("가".repeat(14));
+      for (const bad of ["", "반", "가".repeat(15), "케미 99%", "철수는 게이다", "{{stat:total}}개 장인", "연락 010-1234-5678", "두 줄\n제목"]) {
+        const p = stored(full({ title: bad })).persona;
+        expect(p, bad).toBeDefined();
+        expect(p, bad).not.toHaveProperty("title");
+        // 다른 칸은 그대로
+        expect(p?.intro).toBe("질문으로 하루를 여는 사람");
+      }
+      // 비밀번호는 가린다(v3.3 작업 1과 같은 규칙)
+      expect(title("비번 1234 장인")).toBe("비번 [비번] 장인");
+      // 예전 출력(title 없음)도 그대로 읽는다
+      const { title: _, ...old } = full();
+      expect(run(report([chulsoo(old)])).content?.sections[0].persona).not.toHaveProperty("title");
+      // title만 남아도 페르소나를 저장한다
+      const only = full({ title: "저녁 반장", intro: "", hidden: "", tip: "", interests: [], values: [], quotes: [], traits: { communication: "", emotion: "", humor: "", energy: "" } });
+      expect(stored(only).persona?.title).toBe("저녁 반장");
+    });
+
     it("관계 카드: 글을 검사해 저장하고 내부 농담은 3개까지. null·모양 오류·빈 카드는 저장하지 않는다", () => {
       const relationship = {
         one_line: "저녁 8시마다 출석하는 2인조",
@@ -1182,6 +1207,103 @@ describe("validateReport", () => {
         expect(x.status, JSON.stringify(bad)).toBe("done");
         expect(x.content).not.toHaveProperty("relationship");
       }
+    });
+  });
+
+  describe("v3.3 서수 문단 정렬", () => {
+    it("ordinalOf: 첫 번째·첫째·'잔소리 하나.'·1.·①로 시작하면 그 서수, 아니면 null", () => {
+      const cases: [string, number | null][] = [
+        ["첫 번째 증거물: 대화를 연 사람은", 1],
+        ["두번째로 보이는 장면은", 2],
+        ["  세 번째, 새벽 사진", 3],
+        ["첫째, 답장이 늦다", 1],
+        ["둘째로 약속을 미룬다", 2],
+        ["잔소리 하나. 답장은 하는데", 1],
+        ["잔소리 셋: 사진만 올린다", 3],
+        ["하나. 날짜를 안 정한다", 1],
+        ["\"넷째,\" 하고 말을 이었다", 4],
+        ["1. 답장이 늦다", 1],
+        ["② 사진만 보낸다", 2],
+        ["첫째 날 아침에 방이 열렸다", null],
+        ["이 둘, 매일 밤 떠든다", null],
+        ["하나도 안 빼고 답한다", null],
+        ["셋이 모이면 시끄럽다", null],
+        ["2024년 봄에", null],
+        ["", null],
+      ];
+      for (const [text, n] of cases) expect(ordinalOf(text), text).toBe(n);
+    });
+
+    it("sortByOrdinal: 서수 문단만 서수 순서로 안정 정렬하고, 서수 없는 문단은 제자리다. 서수 문단이 하나뿐이면 그대로", () => {
+      const p = (text: string) => ({ text });
+      const t = (xs: { text: string }[]) => xs.map((x) => x.text);
+      expect(t(sortByOrdinal([p("소개"), p("잔소리 둘. b"), p("잔소리 하나. a"), p("맺음")]))).toEqual(["소개", "잔소리 하나. a", "잔소리 둘. b", "맺음"]);
+      expect(t(sortByOrdinal([p("셋째, c"), p("사이"), p("첫째, a"), p("둘째, b")]))).toEqual(["첫째, a", "사이", "둘째, b", "셋째, c"]);
+      // 같은 서수는 원래 순서
+      expect(t(sortByOrdinal([p("둘째, x"), p("첫째, a"), p("둘째, y")]))).toEqual(["첫째, a", "둘째, x", "둘째, y"]);
+      const one = [p("둘째, b"), p("a")];
+      expect(sortByOrdinal(one)).toBe(one);
+    });
+
+    it("검증이 섹션 문단을 서수 순서로 다시 놓고 p1, p2…를 다시 매긴다. 근거는 문단을 따라간다", () => {
+      const r = run(
+        report([
+          sec(
+            "철수 카드",
+            [para("p1", "잔소리 둘. 철수는 영화 얘기만 한다", ["e2"]), para("p2", "잔소리 하나. 철수는 매일 묻는다", ["e1"]), para("p3", "그래도 저녁마다 온다")],
+            [ev("e1", "m0", "오늘 뭐해?"), ev("e2", "m2", "영화 볼래?")],
+            "철수",
+            "nag_cards",
+          ),
+        ]),
+      );
+      const s0 = r.content!.sections[0];
+      expect(s0.paragraphs).toEqual([
+        { key: "p1", text: "잔소리 하나. 철수는 매일 묻는다", evidence_ids: ["e1"] },
+        { key: "p2", text: "잔소리 둘. 철수는 영화 얘기만 한다", evidence_ids: ["e2"] },
+        { key: "p3", text: "그래도 저녁마다 온다", evidence_ids: [] },
+      ]);
+    });
+  });
+
+  describe("v3.3 말버릇 반복 세기(checks.repeats)", () => {
+    it("기준값", () => {
+      expect(REPEAT_RULES).toEqual({ maxWords: 3, minChars: 2, maxChars: 6, top: 3, minCount: 2 });
+    });
+
+    it("가장 많이 되풀이된 짧은 구 상위 3개와 횟수. 긴 구가 짧은 구를 거의 다 덮으면 짧은 구는 뺀다. 이름·호칭·따옴표 인용·자리표시자는 세지 않는다", () => {
+      const texts = [
+        "철수는 또 늦었다. 다 보여. 그건 인정.",
+        "민지가 \"다 보여 다 보여\" 하고 웃었다. 다 보여. 판정 나왔다.",
+        "다 보여. 판정 나왔다. 그건 인정. {{stat:total}}개나 보냈다.",
+        "철수는 철수다. 민찌는 민찌다. 민찌는 웃는다.",
+      ];
+      const out = repeatedPhrases(texts, ["철수", "민지", "민찌"]);
+      // 같은 횟수면 긴 구, 그다음 가나다
+      expect(out).toEqual([
+        ["다 보여", 3],
+        ["판정 나왔다", 2],
+        ["그건 인정", 2],
+      ]);
+      // 2번 미만은 없다
+      expect(repeatedPhrases(["한 번만 나온 말"], [])).toEqual([]);
+    });
+
+    it("검증 결과 checks에 repeats가 남고(되풀이가 있을 때만), 글은 지우지 않는다", () => {
+      const r = run(
+        report([
+          sec("a", [para("p1", "저녁마다 이야기했다. 다 보여. 그건 인정.")]),
+          sec("b", [para("p1", "주말에도 이야기했다. 다 보여. 그건 인정.")]),
+        ]),
+      );
+      expect(r.status).toBe("done");
+      expect(r.content?.checks?.repeats).toEqual([
+        ["그건 인정", 2],
+        ["이야기했다", 2],
+        ["다 보여", 2],
+      ]);
+      expect(r.content?.sections.map((x) => x.paragraphs[0].text)).toEqual(["저녁마다 이야기했다. 다 보여. 그건 인정.", "주말에도 이야기했다. 다 보여. 그건 인정."]);
+      expect(run(report([sec("a", [para("p1", "저녁마다 이야기했다")])])).content?.checks).not.toHaveProperty("repeats");
     });
   });
 

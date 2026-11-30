@@ -1,7 +1,8 @@
 // 월별 키워드 연대기(v3.3): 달마다(KST) 그 달에 유난히 많이 나온 단어 하나. AI 비용 없음. 브라우저 Worker의 computeStats가 쓰는 순수 함수다.
 // lift = (그 달 비율) / (전체 비율). 그 달 횟수 ≥ minCount, lift ≥ minLift, 서로 다른 보낸 사람 ≥ minSenders인 단어 중 lift가 가장 큰 것(동률은 횟수·가나다)
 export const KEYWORD_RULES = {
-  maxMonths: 24,
+  /** v3.3: 24 → 60(분석 기간 최근 60개월과 같다. 화면은 12달을 넘으면 연도별 한 줄로 묶는다) */
+  maxMonths: 60,
   minCount: 5,
   minLift: 2,
   minSenders: 2,

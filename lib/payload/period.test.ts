@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "@/lib/parse/parse";
 import { buildPayload, buildPayloadForBudget } from "./build";
-import { filterSince, periodChoices, sinceStart } from "./period";
+import { MAX_ANALYSIS_MONTHS } from "@/lib/config";
+import { cutBefore, filterSince, sinceStart } from "./period";
 import { validatePayload } from "./validate";
 
 const kst = (y: number, mo: number, d: number, h = 0, mi = 0) => Date.UTC(y, mo - 1, d, h, mi) - 9 * 3_600_000;
@@ -33,20 +34,26 @@ describe("sinceStart", () => {
   });
 });
 
-describe("periodChoices", () => {
-  it("3년 치: 12·6·3개월 모두, 기본은 12개월", () => {
-    const c = periodChoices(span([2023, 12, 1], [2026, 11, 30]));
-    expect(c).toEqual({ options: [12, 6, 3], fallback: 12 });
+describe("cutBefore(v3.3 최종: 고르지 않고 최근 60개월)", () => {
+  it("상수는 60개월", () => {
+    expect(MAX_ANALYSIS_MONTHS).toBe(60);
   });
-  it("8개월 치: 6·3개월만, 기본은 전체", () => {
-    expect(periodChoices(span([2026, 3, 30], [2026, 11, 30]))).toEqual({ options: [6, 3], fallback: null });
+  it("6년 치: 최근 5년 앞의 메시지 수", () => {
+    const m = span([2020, 11, 1], [2026, 11, 30]);
+    const from = kst(2021, 11, 30);
+    expect(sinceStart(kst(2026, 11, 30, 12), MAX_ANALYSIS_MONTHS)).toBe(from);
+    const n = m.filter((x) => x.ts < from).length;
+    expect(n).toBeGreaterThan(100);
+    expect(cutBefore(m, MAX_ANALYSIS_MONTHS)).toBe(n);
+    expect(filterSince(m, MAX_ANALYSIS_MONTHS)).toHaveLength(m.length - n);
   });
-  it("2개월 치: 고를 것이 없다", () => {
-    expect(periodChoices(span([2026, 10, 1], [2026, 11, 30]))).toEqual({ options: [], fallback: null });
+  it("5년 이하는 0(전체)", () => {
+    expect(cutBefore(span([2021, 12, 1], [2026, 11, 30]), MAX_ANALYSIS_MONTHS)).toBe(0);
+    expect(cutBefore([], MAX_ANALYSIS_MONTHS)).toBe(0);
   });
-  it("시스템 메시지는 기간에 세지 않는다", () => {
-    const m = [msg(0, kst(2020, 1, 1), null), ...span([2026, 10, 1], [2026, 11, 30])];
-    expect(periodChoices(m).options).toEqual([]);
+  it("시스템 메시지는 세지 않는다(기간 계산에도)", () => {
+    const m = [msg(0, kst(2015, 1, 1), null), ...span([2026, 10, 1], [2026, 11, 30]).map((x, i) => ({ ...x, id: i + 1 }))];
+    expect(cutBefore(m, MAX_ANALYSIS_MONTHS)).toBe(0);
   });
 });
 

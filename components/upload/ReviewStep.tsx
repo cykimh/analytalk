@@ -1,6 +1,6 @@
 "use client";
 
-// 보낼 내용 확인: 요약(기간·메시지·읽을 범위·뺀 멤버·말투·가린 항목) → 미리보기 20줄 → 단톡방 동의 → [연재 만들기] → 맨 아래 고지(PRD 4장).
+// 보낼 내용 확인: 요약(기간(5년보다 길면 최근 5년 안내)·메시지·읽을 범위·뺀 멤버·말투·가린 항목) → 미리보기 20줄 → 단톡방 동의 → [연재 만들기] → 맨 아래 고지(PRD 4장).
 // 위험 신호(자해·폭력) 메시지는 이미 빼고 만든 페이로드라 막지 않고, 뺀 개수와 상담 전화만 알린다.
 // 직장·팀이면 버튼 대신 통계(AI는 M3)를 보인다. 단톡방이면 동의 체크 뒤에 만들 수 있다.
 import { useState } from "react";
@@ -8,9 +8,9 @@ import { Button } from "@/components/ui/button";
 import { readRange } from "@/components/episode/model";
 import { formatCount } from "@/components/stats/format";
 import { StatsDashboard } from "@/components/stats/StatsDashboard";
+import { MAX_ANALYSIS_MONTHS } from "@/lib/config";
 import { TONES } from "@/lib/llm/concepts";
 import type { Payload } from "@/lib/payload/build";
-import type { SinceMonths } from "@/lib/payload/period";
 import { sendSummary } from "./flow";
 import { StepFrame } from "./StepFrame";
 
@@ -30,9 +30,7 @@ export function ReviewStep({
   busy,
   onBack,
   onCreate,
-  periodOptions,
-  since,
-  onSince,
+  cut,
 }: {
   payload: Payload;
   /** 분석에서 뺀 멤버(카톡 이름·메시지 수). 화면에만 보이고 보내지 않는다 */
@@ -42,10 +40,8 @@ export function ReviewStep({
   busy: boolean;
   onBack: () => void;
   onCreate: () => void;
-  /** 고를 수 있는 분석 기간(대화보다 짧은 것만, 긴 것부터). 비면 고를 수 없다(대화가 가장 짧은 선택지보다 짧다) */
-  periodOptions: Exclude<SinceMonths, null>[];
-  since: SinceMonths;
-  onSince: (since: SinceMonths) => void;
+  /** 분석 기간(최근 MAX_ANALYSIS_MONTHS개월) 앞이라 빼는 메시지 수. 0이면 대화 전체다 */
+  cut: number;
 }) {
   const [told, setTold] = useState(false);
   const s = sendSummary(payload, excluded);
@@ -60,22 +56,15 @@ export function ReviewStep({
 
   return (
     <StepFrame title="보낼 내용 확인" onBack={onBack} busy={busy}>
-      {periodOptions.length > 0 && (
-        <fieldset className="grid gap-1" disabled={busy}>
-          <legend className="mb-1 text-base font-bold">분석 기간</legend>
-          <p className="text-base text-muted-foreground">대화가 길면 분석하기 어려워서, 최근 기간만 골라 읽을 수 있어요. 통계도 그 기간만 세요.</p>
-          {[null, ...periodOptions].map((v) => (
-            <label key={v ?? "all"} className="flex min-h-11 items-center gap-2.5 py-2.5 text-base">
-              <input type="radio" name="analysis-period" value={v ?? "all"} checked={since === v} onChange={() => onSince(v)} className="shrink-0" />
-              {v === null ? "전체" : `최근 ${v}개월`}
-            </label>
-          ))}
-        </fieldset>
-      )}
       <dl className="grid gap-3 text-base tabular-nums">
         <div className="grid gap-0.5">
           <dt className="text-muted-foreground">기간</dt>
           <dd>{s.period}</dd>
+          {cut > 0 && (
+            <dd className="text-base text-muted-foreground">
+              최근 {MAX_ANALYSIS_MONTHS / 12}년(그 앞 {formatCount(cut)}개 메시지는 빼요)
+            </dd>
+          )}
         </div>
         <div className="grid gap-0.5">
           <dt className="text-muted-foreground">메시지</dt>

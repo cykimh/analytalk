@@ -1,12 +1,9 @@
 // 분석 기간(v3.3 R2): 마지막 메시지 날짜(KST)에서 N개월 전 같은 날 00:00(KST)부터. DOM 없이 브라우저·node 공용.
+// 2026-11-30 사용자 최종: 고르는 화면이 없다. 업로드 흐름은 늘 MAX_ANALYSIS_MONTHS(60)를 넘기고, 대화가 그보다 짧으면 전체가 남는다
 import type { ChatMessage } from "@/lib/parse/parse";
 
-/** 분석 기간 개월 수. null이면 전체 */
-export type SinceMonths = 3 | 6 | 12 | null;
-/** 고를 수 있는 기간(긴 것부터). 대화가 그보다 짧으면 그 선택지는 없다 */
-export const SINCE_CHOICES = [12, 6, 3] as const;
-/** 대화가 이 개월 수보다 길면 기본값은 최근 이만큼 */
-export const DEFAULT_SINCE_MONTHS = 12;
+/** 분석 기간 개월 수(양의 정수). null·생략이면 전체 */
+export type SinceMonths = number | null;
 
 const KST_OFFSET_MS = 9 * 3_600_000;
 
@@ -41,9 +38,12 @@ export function filterSince<T extends ChatMessage>(messages: readonly T[], since
   return messages.filter((m) => m.ts >= from);
 }
 
-/** 확인 화면에 보일 기간 선택지(대화보다 짧은 것만, 긴 것부터)와 기본값 */
-export function periodChoices(messages: readonly ChatMessage[]): { options: Exclude<SinceMonths, null>[]; fallback: SinceMonths } {
+/** since개월 기간 앞이라 빠지는 메시지 수(시스템 메시지는 세지 않는다). 대화가 그보다 짧으면 0 — 확인 화면의 '기간' 안내 줄 */
+export function cutBefore(messages: readonly ChatMessage[], since: number): number {
   const s = span(messages);
-  const options = s ? SINCE_CHOICES.filter((n) => s.first < sinceStart(s.last, n)) : [];
-  return { options: [...options], fallback: options.includes(DEFAULT_SINCE_MONTHS) ? DEFAULT_SINCE_MONTHS : null };
+  if (!s) return 0;
+  const from = sinceStart(s.last, since);
+  let n = 0;
+  for (const m of messages) if (m.sender !== null && m.kind !== "system" && m.ts < from) n++;
+  return n;
 }

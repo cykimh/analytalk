@@ -16,10 +16,10 @@ import {
   renameInWorker,
   retryBuildInput,
 } from "@/lib/client/worker";
-import { TOKENS_PER_CHAR } from "@/lib/config";
+import { MAX_ANALYSIS_MONTHS, TOKENS_PER_CHAR } from "@/lib/config";
 import { DEFAULT_TONE, type PickableTone } from "@/lib/llm/concepts";
 import type { Payload } from "@/lib/payload/build";
-import { periodChoices, type SinceMonths } from "@/lib/payload/period";
+import { cutBefore, type SinceMonths } from "@/lib/payload/period";
 import type { ParseResult } from "@/lib/parse/parse";
 import { ConfirmStep } from "./ConfirmStep";
 import {
@@ -48,8 +48,8 @@ type Built = {
   payload: Payload;
   input: Extract<BuildRequest, { inputBudget: number }>;
   safetyDropped: number;
-  /** 확인 화면에서 고를 수 있는 분석 기간(대화보다 짧은 것만) */
-  periodOptions: Exclude<SinceMonths, null>[];
+  /** 분석 기간(최근 MAX_ANALYSIS_MONTHS개월) 앞이라 빼는 메시지 수. 0이면 전체를 읽는다 */
+  cut: number;
 };
 
 const NOT_KAKAO = "카카오톡 대화 내보내기 파일이 아닌 것 같아요. 내보낸 .txt·.csv·.zip 파일을 그대로 올려 주세요.";
@@ -141,17 +141,19 @@ export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget
         // 뺀 멤버·봇의 이름은 자주 쓰는 단어에서 거른다(페이로드에는 싣지 않는다)
         hiddenNames: r.hiddenNames,
       };
-      // 분석 기간: 대화가 12개월보다 길면 기본은 최근 12개월. 그 기간에 두 사람이 안 남으면 전체로 만든다
-      const { options, fallback } = periodChoices(r.messages);
-      let sinceMonths: SinceMonths = fallback;
+      // 분석 기간(v3.3 최종, 고르지 않는다): 대화가 5년보다 길면 마지막 메시지 기준 최근 60개월만, 아니면 전체.
+      // 413 재빌드(retryBuildInput)도 같은 input이라 같은 기간이다. 그 기간에 두 사람이 안 남는 드문 방만 전체로 만든다
+      let sinceMonths: SinceMonths = MAX_ANALYSIS_MONTHS;
+      let cut = cutBefore(r.messages, MAX_ANALYSIS_MONTHS);
       let payload = await buildInWorker({ ...input, sinceMonths });
-      if (payload.members.length < 2 && sinceMonths !== null) {
+      if (payload.members.length < 2 && cut > 0) {
         sinceMonths = null;
+        cut = 0;
         payload = await buildInWorker({ ...input, sinceMonths });
       }
       // 위험 신호 메시지를 빼고 나니 한 사람만 남았으면 리포트를 만들 수 없다
       if (payload.members.length < 2) throw new Error(NAME_PROBLEM_TEXT.too_few);
-      setBuilt({ payload, input: { ...input, sinceMonths }, safetyDropped: r.safetyDropped, periodOptions: options });
+      setBuilt({ payload, input: { ...input, sinceMonths }, safetyDropped: r.safetyDropped, cut });
       setStep("review");
     });
 
@@ -181,16 +183,6 @@ export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget
     }
     setBusy(false);
   }
-
-  /** 분석 기간을 바꾸면 페이로드를 다시 만든다. 그 기간에 두 사람이 안 남으면 바꾸지 않고 알린다 */
-  const changeSince = (sinceMonths: SinceMonths) =>
-    run(async () => {
-      if (!built) return;
-      const input = { ...built.input, sinceMonths };
-      const payload = await buildInWorker(input);
-      if (payload.members.length < 2) throw new Error("그 기간에는 말한 사람이 2명보다 적어요. 더 긴 기간을 골라 주세요.");
-      setBuilt({ ...built, payload, input });
-    });
 
   const back = (to: Step) => () => {
     setError(null);
@@ -236,9 +228,7 @@ export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget
         busy={busy}
         onBack={back("kind")}
         onCreate={create}
-        periodOptions={built.periodOptions}
-        since={built.input.sinceMonths ?? null}
-        onSince={changeSince}
+        cut={built.cut}
       />
     );
   }

@@ -39,7 +39,12 @@ describe("데모 리포트(v2.8 /demo)", () => {
     const r = validateReport(raw, payloadIndex(payload), payload.stats, { truncated: false, tone: "fact", members: payload.members });
     expect(r.status).toBe("done");
     expect(r.dropped).toMatchObject({ paragraphs: 0, evidence: 0 });
-    expect(r.content?.checks).toEqual({ relinked: 0, requoted: 0, unquoted: 0, dropped_by: {} });
+    // v3.3: 말버릇 반복은 세기만 한다(측정용). 데모는 잔소리 말투의 시그니처 문구를 문구마다 2번 이하로 쓴다
+    expect(r.content?.checks).toEqual({ relinked: 0, requoted: 0, unquoted: 0, dropped_by: {}, repeats: expect.any(Array) });
+    const body = demoReport.sections.flatMap((s) => s.paragraphs.map((p) => p.text)).join("\n");
+    for (const phrase of ["다 보여", "또 그런다", "이번에도", "판정 나왔다", "그건 인정"]) expect(body.split(phrase).length - 1, phrase).toBeLessThanOrEqual(2);
+    // v3.3 별명 칩: 사람마다 2~14자 title이 검증 뒤에도 그대로다
+    expect(r.content?.sections.flatMap((s) => (s.persona?.title ? [s.persona.title] : []))).toEqual(["질문 반장", "효과음 담당", "야간 특파원", "약속 발의 담당", "무표정 해결사"]);
     expect(r.content?.chemistry).toEqual(demoReport.chemistry);
     expect(r.content?.sections.map((s) => s.evidence)).toEqual(demoReport.sections.map((s) => s.evidence));
     // v2.9: 페르소나(명대사 포함)와 관계 카드가 검증 뒤에도 그대로다

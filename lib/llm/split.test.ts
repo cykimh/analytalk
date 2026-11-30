@@ -1,0 +1,122 @@
+// v3.3: 개인별 호출 n개(사람 3명씩, 많아야 4개)를 돌리고 합친다. 실제 API는 부르지 않는다(가짜 fetch).
+import { describe, expect, it } from "vitest";
+import { buildPayload, type Payload } from "@/lib/payload/build";
+import { fakeAnthropic, partsOf, reportJson, staged, whole } from "@/test/generation";
+import { syntheticGroupChat } from "@/test/syntheticChat";
+import { buildRequests, type CallPart, isPeoplePart, peopleOrder } from "./prompt";
+import { mergeReportCalls, runReportCalls } from "./split";
+
+/** 16명 × 30개월(사람마다 30개 이상): 개인별 12명(3명씩 4호출) + 그 밖의 4명 */
+const payload: Payload = buildPayload({ messages: syntheticGroupChat(16, 30), tone: "fact", concept: "group", kind: "group", tokenBudget: 1_000_000, tokensPerChar: 1 });
+const order = peopleOrder(payload);
+const names = (who: number[]) => who.map((i) => payload.members[i]);
+const blank = { reading_notes: [], headline: "", dek: "" };
+
+const person = (name: string, title = `${name.slice(-2)} 반장`) => ({
+  part: "nag_cards",
+  icon: "🙄",
+  title: `${name} 카드`,
+  about: name,
+  paragraphs: [{ key: "p1", text: `${name}는 저녁마다 먼저 말을 꺼냈다`, evidence_ids: [] }],
+  evidence: [],
+  persona: {
+    title,
+    intro: `${name}는 저녁형`,
+    traits: { communication: "짧다", emotion: "", humor: "", energy: "" },
+    interests: [],
+    values: [],
+    quotes: [],
+    hidden: "",
+    tip: "",
+  },
+});
+const othersSection = (who: string[]) => ({
+  part: "nag_others",
+  icon: "👥",
+  title: "그 밖의 멤버",
+  about: "group",
+  paragraphs: who.map((n, i) => ({ key: `p${i + 1}`, text: `${n}는 가끔 나타나 한마디씩 했다`, evidence_ids: [] })),
+  evidence: [],
+  persona: null,
+});
+const block = (part: string) => ({ part, icon: "🌙", title: part, about: "group", paragraphs: [{ key: "p1", text: "방 전체가 저녁마다 모였다", evidence_ids: [] }], evidence: [], persona: null });
+
+describe("v3.3 개인별 호출 n개 돌리고 합치기", () => {
+  it("전제: 개인별 12명(3명씩 넷) + 그 밖의 4명, 호출 6개", () => {
+    expect(order.persons).toHaveLength(12);
+    expect(order.others).toHaveLength(4);
+    const calls = buildRequests(payload);
+    expect(calls.map((c) => c.part)).toEqual(["intro", "people", "people_2", "people_3", "people_4", "outro"]);
+    expect(calls.filter((c) => isPeoplePart(c.part)).map((c) => c.people)).toEqual([0, 3, 6, 9].map((k) => names(order.persons.slice(k, k + 3))));
+  });
+
+  it("①의 message_start 뒤에 나머지 다섯을 동시에 시작하고, 섹션을 ①→②(넷)→③ 순서로 합친다. 별명 칩·그 밖의 멤버·호출마다 결과가 남는다", async () => {
+    const calls = buildRequests(payload);
+    const people = calls.filter((c) => isPeoplePart(c.part));
+    const replies: Partial<Record<CallPart, ReturnType<typeof whole>>> = {
+      intro: whole(JSON.stringify(reportJson({ sections: [block("nag_open")] }))),
+      outro: whole(JSON.stringify(reportJson({ ...blank, sections: [block("nag_last")] }))),
+    };
+    people.forEach((c, k) => {
+      const sections: unknown[] = c.people.map((n) => person(n));
+      // 둘째 호출은 셋째 호출이 맡은 사람까지 썼다 → 뺀다(off_stage)
+      if (k === 1) sections.push(person(people[2].people[0], "남의 몫"));
+      if (k === people.length - 1) sections.push(othersSection(names(order.others)));
+      replies[c.part] = whole(JSON.stringify(reportJson({ ...blank, sections })));
+    });
+    const { client, streams } = fakeAnthropic(staged(payload, replies));
+    const results = await runReportCalls(client, calls, { deadlineAt: Date.now() + 60_000, now: Date.now, retryWindowMs: 60_000, onNotes: () => {} });
+    const partOf = partsOf(payload);
+    expect(streams.map((s) => partOf(s.body))[0]).toBe("intro");
+    expect(new Set(streams.map((s) => partOf(s.body)))).toEqual(new Set(calls.map((c) => c.part)));
+    expect(results.map((r) => r.r?.kind)).toEqual(["ok", "ok", "ok", "ok", "ok", "ok"]);
+
+    const merged = mergeReportCalls(payload, results);
+    expect(merged.status).toBe("done");
+    const c = merged.content!;
+    expect(c.sections.map((s) => s.about)).toEqual(["group", ...names(order.persons), "group", "group"]);
+    expect(c.sections.map((s) => s.part)).toEqual(["nag_open", ...order.persons.map(() => "nag_cards"), "nag_others", "nag_last"]);
+    // 별명 칩은 그 사람을 맡은 호출의 것만(남의 몫은 빠졌다)
+    expect(c.sections.filter((s) => s.persona).map((s) => s.persona!.title)).toEqual(names(order.persons).map((n) => `${n.slice(-2)} 반장`));
+    expect(c.checks).toMatchObject({ calls: { intro: "ok", people: "ok", people_2: "ok", people_3: "ok", people_4: "ok", outro: "ok" }, off_stage: 1 });
+    // usage는 호출 여섯을 모두 더한다
+    expect(merged.usage?.input_tokens).toBe(600);
+  });
+
+  it("개인별 호출 하나가 응답 전에 실패하면 그 호출의 사람만 빠지고 partial이다(나머지 다섯은 그대로)", async () => {
+    const calls = buildRequests(payload);
+    const { client } = fakeAnthropic(
+      staged(payload, {
+        intro: whole(JSON.stringify(reportJson({ sections: [block("nag_open")] }))),
+        people: whole(JSON.stringify(reportJson({ ...blank, sections: calls[1].people.map((n) => person(n)) }))),
+        people_2: { status: 400, error: { type: "invalid_request_error", message: "bad" } },
+        people_3: whole(JSON.stringify(reportJson({ ...blank, sections: calls[3].people.map((n) => person(n)) }))),
+        people_4: whole(JSON.stringify(reportJson({ ...blank, sections: [...calls[4].people.map((n) => person(n)), othersSection(names(order.others))] }))),
+        outro: whole(JSON.stringify(reportJson({ ...blank, sections: [block("nag_last")] }))),
+      }),
+    );
+    const results = await runReportCalls(client, calls, { deadlineAt: Date.now() + 60_000, now: Date.now, retryWindowMs: 60_000, onNotes: () => {} });
+    const merged = mergeReportCalls(payload, results);
+    expect(merged.status).toBe("partial");
+    expect(merged.content?.checks?.calls).toEqual({ intro: "ok", people: "ok", people_2: "fatal", people_3: "ok", people_4: "ok", outro: "ok" });
+    const abouts = merged.content!.sections.map((s) => s.about);
+    for (const n of calls[2].people) expect(abouts).not.toContain(n);
+    for (const n of [...calls[1].people, ...calls[3].people, ...calls[4].people]) expect(abouts).toContain(n);
+  });
+
+  it("개인별 호출이 429(retry-after)를 받으면 그 호출만 기다렸다 한 번 다시 한다", async () => {
+    const calls = buildRequests(payload);
+    const { client, streams } = fakeAnthropic(
+      staged(payload, {
+        people_3: (attempt) =>
+          attempt === 1
+            ? { status: 429, error: { type: "rate_limit_error", message: "slow down" }, headers: { "retry-after-ms": "20" } }
+            : whole(JSON.stringify(reportJson({ ...blank, sections: calls[3].people.map((n) => person(n)) }))),
+      }),
+    );
+    const results = await runReportCalls(client, calls, { deadlineAt: Date.now() + 60_000, now: Date.now, retryWindowMs: 60_000, onNotes: () => {} });
+    const partOf = partsOf(payload);
+    expect(streams.filter((s) => partOf(s.body) === "people_3")).toHaveLength(2);
+    expect(results.find((r) => r.call.part === "people_3")?.r?.kind).toBe("ok");
+  });
+});

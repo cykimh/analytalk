@@ -1,6 +1,6 @@
 // 데모 리포트 한 편(v2.8): 가짜 단톡방(lib/demo/chat)의 통계와 손으로 쓴 리포트. /demo(로그인 없이, 운영에서도)와 dev 미리보기가 같이 쓴다.
 // 실제 데이터·실명은 없다. 리포트는 잔소리하는 친구 말투로 하이라이트 카드·ㅋ 유형·케미 온도가 모두 보이게 썼다.
-// v2.9: 사람마다 페르소나(명대사는 가짜 대화의 실제 줄)와 관계 카드도 넣었다.
+// v2.9: 사람마다 페르소나(명대사는 가짜 대화의 실제 줄)와 관계 카드도 넣었다. v3.3: 페르소나마다 별명 칩(title)
 // 숫자는 {{stat:…}}로만 쓰고, 근거와 문단 속 큰따옴표 대사는 가짜 대화에 그대로 있는 말이다(lib/demo/report.test가 검증을 통과하는지 본다).
 // dev 전용 코드(app/dev/preview)에 기대지 않는다. 서버 컴포넌트(/demo)가 쓰면 이 모듈은 서버에서만 돈다
 import type { StoredPersona, StoredReport } from "@/lib/llm/schema";
@@ -129,6 +129,7 @@ export const demoReport: StoredReport = {
       ],
       evidence: [evidence("e1", "민지", `좋아좋아 ${KEKS(6)} 날짜는 누가 정해?`)],
       persona: persona("민지", {
+        title: "질문 반장",
         intro: "질문 먼저, 계획은 나중인 이 방의 엔진",
         traits: [
           "묻고 또 묻는다. 대답보다 다음 질문이 빠르다.",
@@ -158,6 +159,7 @@ export const demoReport: StoredReport = {
       ],
       evidence: [evidence("e1", "영희", `아 진짜 ${KEKS(11)} 나도 먹고 싶어`)],
       persona: persona("영희", {
+        title: "효과음 담당",
         intro: "웃음소리가 먼저 도착하는 사람",
         traits: [
           "한 줄을 보내도 반은 웃음이다.",
@@ -187,6 +189,7 @@ export const demoReport: StoredReport = {
       ],
       evidence: [evidence("e1", "철수", "새벽 두 시에 라면 끓이는 사람 나야 나 ㅋ")],
       persona: persona("철수", {
+        title: "야간 특파원",
         intro: "말보다 사진이 먼저인 야간 특파원",
         traits: ["짧게 말하고 사진으로 보탠다.", "ㅋ 하나에 기분이 다 들어 있다.", "새벽 라면 같은 생활 개그가 주무기다.", "남들 잘 때 깨어난다."],
         interests: ["라면", "사진", "야식"],
@@ -211,6 +214,7 @@ export const demoReport: StoredReport = {
       ],
       evidence: [evidence("e1", "지훈", "주말에 다 같이 보자ㅋㅋㅋ")],
       persona: persona("지훈", {
+        title: "약속 발의 담당",
         intro: "주말 약속을 발의하고 사라지는 사람",
         traits: ["할 말만 하는데 그게 꼭 약속 얘기다.", "적당히 웃고 적당히 빠진다.", "크게 웃기진 않아도 판을 깔아 준다.", "주말 앞에서 가장 높아진다."],
         interests: ["주말 모임", "여행", "맛집 예약"],
@@ -235,6 +239,7 @@ export const demoReport: StoredReport = {
       ],
       evidence: [evidence("e1", "수아", "아무거나")],
       persona: persona("수아", {
+        title: "무표정 해결사",
         intro: "웃지 않고 일을 끝내는 사람",
         traits: ["답은 한두 단어인데 빠르다.", "표현은 적어도 할 건 다 한다.", "무표정한 한마디가 의외로 웃기다.", "필요할 때만 켜지고 그때는 가장 빠르다."],
         interests: ["점심 메뉴", "일정", "날씨"],

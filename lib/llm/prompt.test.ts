@@ -7,7 +7,9 @@ import { STAT_PATHS } from "@/lib/stats/paths";
 import { statsForPrompt } from "@/lib/stats/view";
 import { syntheticGroupChat } from "@/test/syntheticChat";
 import { CONCEPTS, DEFAULT_TONE, PICKABLE_TONES, type PickableTone, TONE_KEYS, TONES, type Tone } from "./concepts";
-import { memberCodes } from "@/lib/payload/build";
+import { memberCodes, readBlock } from "@/lib/payload/build";
+/** transcript에 한 줄이라도 쓴 범례 기호 */
+const readCodes = (p: Payload) => readBlock(p.transcript).flatMap((l) => (l.type === "message" ? [l.code] : []));
 import {
   buildRequests,
   type CallPart,
@@ -15,14 +17,20 @@ import {
   DEADLINE_ESTIMATE,
   PARAGRAPH_MAX,
   PARAGRAPH_MIN,
+  isPeoplePart,
+  MAX_PEOPLE_CALLS,
+  MIN_PERSON_MESSAGES,
+  ONE_LINERS_CAP,
   PEOPLE_CAP,
-  PEOPLE_SPLIT_FROM,
+  PEOPLE_PER_CALL,
   PROMPT_VERSION,
   peopleOrder,
   peopleShape,
   quoteShares,
   reportParts,
   requestMessages,
+  SIGNATURES,
+  signatureShare,
   speakerCount,
   VOLUME_FULL_FROM,
   VOLUME_SMALL_BELOW,
@@ -72,6 +80,12 @@ const hugePayload = (tone: PickableTone = "fact") =>
   buildPayload({ messages: syntheticGroupChat(40, 60), tone, concept: "group", kind: "group", tokenBudget: 200_000, tokensPerChar: 1 });
 /** 1:1 800일 = 1,600개(full 분량) */
 const longPair = (tone: PickableTone = "fact") => payload("couple", tone, 800);
+/** n명 × months개월 단톡(예산이 넉넉해 전부 보낸다) */
+const group = (n: number, months: number, tone: PickableTone = "fact") =>
+  buildPayload({ messages: syntheticGroupChat(n, months), tone, concept: "group", kind: "group", tokenBudget: 1_000_000, tokensPerChar: 1 });
+/** 8명 × 60개월(실측 방과 같은 크기, 사람마다 60개 이상) */
+const eightPayload = (tone: PickableTone = "show") =>
+  buildPayload({ messages: syntheticGroupChat(8, 60), tone, concept: "group", kind: "group", tokenBudget: 200_000, tokensPerChar: 1 });
 
 describe("CONCEPTS·TONES", () => {
   it("컨셉 제목 2개, 고를 수 있는 제3자 말투 5개(v2.3: 상담 선생님·생활기록부를 담임 선생님으로 합침, 기본 fact)", () => {
@@ -113,22 +127,33 @@ describe("CONCEPTS·TONES", () => {
     for (const old of ["chronicle", "characters", "scenes", "rhythm", "map", "first", "shift", "letter", "case_exhibits"]) expect(keys).not.toContain(old);
   });
 
-  it("개인별 섹션 수: 말한 사람 중 메시지 많은 순 상위 6명, 그다음 순위는 많아야 6명을 others 섹션에서 한 문단씩", () => {
-    expect(PEOPLE_CAP).toBe(6);
+  it("v3.3 개인별 섹션 수: 말한 사람 중 메시지 30개 이상인 상위 12명, 그다음(메시지가 적은 사람 포함) 많아야 12명을 others 섹션에서 한 문단씩", () => {
+    expect([PEOPLE_CAP, ONE_LINERS_CAP, MIN_PERSON_MESSAGES, PEOPLE_PER_CALL, MAX_PEOPLE_CALLS]).toEqual([12, 12, 30, 3, 4]);
     expect(peopleShape(payload())).toEqual({ persons: 2, others: 0 });
-    expect(peopleShape(hugePayload())).toEqual({ persons: 6, others: 6 });
-    const eight = buildPayload({ messages: syntheticGroupChat(8, 60), tone: "show", concept: "group", kind: "group", tokenBudget: 200_000, tokensPerChar: 1 });
-    expect(peopleShape(eight)).toEqual({ persons: 6, others: 2 });
-    const three = buildPayload({ messages: syntheticGroupChat(3, 2), tone: "warm", concept: "group", kind: "group", tokenBudget: 1_000_000, tokensPerChar: 1 });
+    // 40명: 12명 섹션 + 그다음 12명 한 문단(v3.3: <stats> 밖이어도 <conversation>에 줄이 있으면)
+    expect(peopleShape(hugePayload())).toEqual({ persons: 12, others: 12 });
+    const eight = eightPayload();
+    expect(peopleShape(eight)).toEqual({ persons: 8, others: 0 });
+    const three = group(3, 30, "warm");
     expect(peopleShape(three)).toEqual({ persons: 3, others: 0 });
+    // 메시지가 30개 미만인 멤버는 섹션 대신 한 문단: 8명 × 4개월은 한 사람(월 8개 × 4 = 32개)만 섹션을 받는다
+    const short = group(8, 4);
+    const counts = (who: number[]) => who.map((i) => short.stats.byPerson[short.members[i]]);
+    expect(peopleShape(short)).toEqual({ persons: 1, others: 7 });
+    expect(Math.min(...counts(peopleOrder(short).persons))).toBeGreaterThanOrEqual(MIN_PERSON_MESSAGES);
+    expect(Math.max(...counts(peopleOrder(short).others))).toBeLessThan(MIN_PERSON_MESSAGES);
+    // 모두 30개 미만이면 섹션 없이 others만
+    expect(peopleShape(group(3, 2))).toEqual({ persons: 0, others: 3 });
+    // 1:1은 메시지가 적어도 두 사람 모두 섹션
+    expect(peopleShape(payload("couple", "fact", 1))).toEqual({ persons: 2, others: 0 });
     // others 구성은 그다음 순위가 있을 때만, small은 인트로·마무리를 하나씩(첫 intro·마지막 outro)
-    expect(reportParts(eight).others?.key).toBe("show_others");
-    // v2.5: 사람은 메시지 많은 순(statsForPrompt와 같은 순서)이고 말한 사람만
-    const order = peopleOrder(eight);
-    const counts = order.persons.map((i) => eight.stats.byPerson[eight.members[i]]);
-    expect(counts).toEqual([...counts].sort((a, b) => b - a));
-    expect(order.others).toHaveLength(2);
-    expect(Math.min(...counts)).toBeGreaterThanOrEqual(Math.max(...order.others.map((i) => eight.stats.byPerson[eight.members[i]])));
+    expect(reportParts(short).others?.key).toBe("nag_others");
+    // 사람은 메시지 많은 순(statsForPrompt와 같은 순서)이고 말한 사람만
+    const order = peopleOrder(hugePayload());
+    const huge = hugePayload();
+    const n = (who: number[]) => who.map((i) => huge.stats.byPerson[huge.members[i]]);
+    expect(n(order.persons)).toEqual([...n(order.persons)].sort((a, b) => b - a));
+    expect(Math.min(...n(order.persons))).toBeGreaterThanOrEqual(Math.max(...n(order.others)));
     expect(reportParts(three).others).toBeUndefined();
     const small = reportParts(payload("couple", "show"));
     expect([small.intro.map((p) => p.key), small.outro.map((p) => p.key)]).toEqual([["show_open"], ["show_close"]]);
@@ -139,7 +164,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-11-report-14");
+    expect(PROMPT_VERSION).toBe("2026-11-report-15");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -172,27 +197,90 @@ describe("buildRequest", () => {
     }
   });
 
-  it("v2.5 나눠 쓰기: 1:1·사람 3명 이하는 ①인트로 ②개인별 ③마무리, 4명 이상이면 개인별을 상위 3명 / 나머지 + 그 밖의 멤버로 나눈다", () => {
-    expect(PEOPLE_SPLIT_FROM).toBe(4);
+  it("v3.3 나눠 쓰기: 개인별 호출은 사람 3명씩(1:1·3명 이하 하나, 4~6명 둘 … 12명 넷), 그 밖의 멤버는 마지막 개인별 호출이 쓴다", () => {
     expect(buildRequests(payload()).map((c) => c.part)).toEqual(["intro", "people", "outro"]);
     expect(buildRequests(longPair()).map((c) => c.part)).toEqual(["intro", "people", "outro"]);
-    const three = buildPayload({ messages: syntheticGroupChat(3, 2), tone: "warm", concept: "group", kind: "group", tokenBudget: 1_000_000, tokensPerChar: 1 });
-    expect(buildRequests(three).map((c) => c.part)).toEqual(["intro", "people", "outro"]);
-    const eight = buildPayload({ messages: syntheticGroupChat(8, 60), tone: "show", concept: "group", kind: "group", tokenBudget: 200_000, tokensPerChar: 1 });
+    expect(buildRequests(group(3, 30, "warm")).map((c) => c.part)).toEqual(["intro", "people", "outro"]);
+    const eight = eightPayload();
     const calls = buildRequests(eight);
-    expect(calls.map((c) => c.part)).toEqual(["intro", "people", "people_rest", "outro"]);
-    expect(calls.map((c) => c.stages)).toEqual([["intro"], ["people", "others"], ["people", "others"], ["outro"]]);
+    expect(calls.map((c) => c.part)).toEqual(["intro", "people", "people_2", "people_3", "outro"]);
+    expect(calls.map((c) => c.stages)).toEqual([["intro"], ["people", "others"], ["people", "others"], ["people", "others"], ["outro"]]);
     const order = peopleOrder(eight);
     const names = (who: number[]) => who.map((i) => eight.members[i]);
-    expect(calls[1].people).toEqual(names(order.persons.slice(0, 3)));
-    expect(calls[2].people).toEqual(names(order.persons.slice(3)));
+    expect(calls.slice(1, 4).map((c) => c.people)).toEqual([names(order.persons.slice(0, 3)), names(order.persons.slice(3, 6)), names(order.persons.slice(6))]);
     // 호출마다 자기 사람을 범례 기호로 받는다(지시에 실명을 싣지 않는다)
-    const [, a, b] = calls.map((c) => instructionOf(c.req));
-    expect(a).toContain(`show_cast 「출연자 소개」에서 기호 ${codesOf(eight, calls[1].people)} 각자 섹션 하나씩. 나머지 사람은 다른 응답이 쓴다.`);
-    expect(b).toContain(`show_cast 「출연자 소개」에서 기호 ${codesOf(eight, calls[2].people)} 각자 섹션 하나씩, 그리고 show_others 「그 밖의 출연자」 섹션 하나.`);
-    expect(a).not.toContain("- show_others ");
-    expect(b).toContain(`- show_others 「그 밖의 출연자」: 섹션 하나, about은 group, 기호 ${codesOf(eight, names(order.others))} 2명을 한 사람에 문단 하나씩(문단 2개). `);
-    for (const body of [a, b]) for (const name of eight.members) expect(body).not.toContain(name);
+    const [, a, b, c] = calls.map((x) => instructionOf(x.req));
+    for (const [body, call] of [[a, calls[1]], [b, calls[2]], [c, calls[3]]] as const) {
+      expect(body).toContain(`show_cast 「출연자 소개」에서 기호 ${codesOf(eight, call.people)} 각자 섹션 하나씩. 나머지 사람은 다른 응답이 쓴다.`);
+      expect(body).not.toContain("- show_others ");
+      for (const name of eight.members) expect(body).not.toContain(name);
+    }
+    // 12명 + 그 밖의 12명: 개인별 넷(3명씩), 그 밖의 멤버는 넷째가 쓴다
+    const huge = hugePayload("show");
+    const hc = buildRequests(huge);
+    expect(hc.map((x) => x.part)).toEqual(["intro", "people", "people_2", "people_3", "people_4", "outro"]);
+    expect(hc.filter((x) => isPeoplePart(x.part)).map((x) => x.people.length)).toEqual([3, 3, 3, 3]);
+    const hOrder = peopleOrder(huge);
+    expect(instructionOf(hc[4].req)).toContain(`각자 섹션 하나씩, 그리고 show_others 「그 밖의 출연자」 섹션 하나.`);
+    expect(instructionOf(hc[4].req)).toContain(`- show_others 「그 밖의 출연자」: 섹션 하나, about은 group, 기호 ${codesOf(huge, hOrder.others.map((i) => huge.members[i]))} 12명을 한 사람에 문단 하나씩(문단 12개). `);
+    for (const x of hc.slice(1, 4)) expect(instructionOf(x.req)).not.toContain("- show_others ");
+    // 섹션을 받는 사람이 1명이고 나머지 7명은 한 문단씩: 개인별 하나가 둘 다 쓴다
+    const short = group(8, 4, "show");
+    expect(buildRequests(short).map((x) => x.part)).toEqual(["intro", "people", "outro"]);
+    expect(instructionOf(buildRequests(short)[1].req)).toContain("각자 섹션 하나씩, 그리고 show_others 「그 밖의 출연자」 섹션 하나.");
+    // 모두 30개 미만이면 개인별 호출 하나가 그 밖의 멤버 섹션만 쓴다(사람 섹션 줄·페르소나 없음)
+    const tiny = group(3, 2, "show");
+    const tc = buildRequests(tiny);
+    expect(tc.map((x) => x.part)).toEqual(["intro", "people", "outro"]);
+    expect(tc[1].people).toEqual([]);
+    const tinyBody = instructionOf(tc[1].req);
+    expect(tinyBody).not.toMatch(/\n- show_cast /);
+    expect(tinyBody).toContain("분량: 이번 응답은 개인별 섹션 1개다(그 밖의 멤버 1).");
+    expect(tinyBody.split("\n").at(-1)).toContain("이번 응답: [2. 개인별 특징 리포트]의 섹션 1개만 쓴다: show_others 「그 밖의 출연자」 섹션 하나.");
+    expect(tinyBody).toContain(`사람: 메시지가 ${MIN_PERSON_MESSAGES}개 이상인 멤버가 없어 사람마다 섹션을 따로 주지 않는다. 말한 멤버 3명(기호 `);
+  });
+
+  it("v3.3 말버릇: 말투마다 시그니처 문구가 3개 이상이고, 호출마다 문구 하나를 한 번까지만 받아 리포트 전체에서 문구마다 2번을 넘지 않는다", () => {
+    for (const t of PICKABLE_TONES) {
+      expect(SIGNATURES[t].length, t).toBeGreaterThanOrEqual(3);
+      // 호출이 가장 많은 리포트(인트로 1 + 개인별 4 + 마무리 1)
+      const p = hugePayload(t);
+      const calls = buildRequests(p);
+      expect(calls).toHaveLength(2 + MAX_PEOPLE_CALLS);
+      const used = new Map<string, number>();
+      calls.forEach((c, at) => {
+        const share = signatureShare(t, at);
+        used.set(share, (used.get(share) ?? 0) + 1);
+        const body = instructionOf(c.req);
+        const habit = body.split("\n").find((l) => l.startsWith("말버릇: "))!;
+        expect(habit).toContain(`(${SIGNATURES[t].map((x) => `'${x}'`).join(", ")})는 리포트 전체에서 문구마다 2번까지다.`);
+        expect(habit).toContain(`응답 ${calls.length}개가 서로의 글을 못 보고 나눠 쓰므로 이번 응답은 '${share}'만 한 번까지 쓰고(안 써도 된다) 나머지 시그니처 문구는 쓰지 않는다.`);
+        expect(habit).toContain("같은 맺음말·리액션 한 줄을 섹션·문단마다 되풀이하지 않는다.");
+        if (isPeoplePart(c.part)) expect(habit).toContain("하나·둘·셋 번호 틀로 사람마다 같은 모양을 찍어 내지 않는다. 번호를 붙이면 순서대로 쓴다.");
+        else expect(habit).not.toContain("번호 틀");
+      });
+      for (const [phrase, n] of used) expect(n, `${t} ${phrase}`).toBeLessThanOrEqual(2);
+    }
+    // 잔소리 말투의 시그니처에 실제 리포트가 되풀이한 말이 있다
+    expect(SIGNATURES.fact).toEqual(expect.arrayContaining(["다 보여", "판정 나왔다", "그건 인정"]));
+    // system: 반복 줄이기와 서수 순서
+    const s = systemOf(buildRequest(payload()));
+    expect(s).toContain("## 반복 줄이기");
+    expect(s).toContain("문단 앞에 번호(첫째·둘째, 첫 번째·두 번째)를 붙이면 그 순서대로 쓴다.");
+    expect(s).toContain("모든 사람을 같은 번호 틀(하나·둘·셋)로 찍어 내지 않는다.");
+    // 잔소리 카드는 '잔소리 하나·둘·셋 + 인정' 틀을 시키지 않는다
+    const cards = ins(hugePayload("fact"), "people").split("\n").find((l) => l.startsWith("- nag_cards "))!;
+    expect(cards).not.toContain("+ 인정 1");
+    expect(cards).not.toContain("마지막 문단은 그래도 인정할 점");
+    expect(cards).toContain("잔소리에 하나·둘·셋 번호를 매기지 않고, 사람마다 같은 맺음말로 섹션을 닫지 않는다.");
+  });
+
+  it("v3.3 별명 칩: system이 persona.title(2~14자)을 알리고 스키마 페르소나 맨 앞에 title이 있다", () => {
+    const s = systemOf(buildRequest(payload()));
+    expect(s).toContain("title은 컨셉 인물이 그 사람에게 붙이는 별명·감투 하나(2~14자, 예: 소집 반장, 간보기 장인.");
+    for (const c of buildRequests(hugePayload())) {
+      if (isPeoplePart(c.part) && c.people.length > 0) expect(instructionOf(c.req).split("\n").at(-1)).toContain("페르소나(title 별명 칩 포함)");
+    }
   });
 
   it("v2.5: 한 리포트의 호출끼리 system·데이터 블록·모델·thinking·output_config·betas가 바이트 단위로 같고 마지막 지시만 다르다(캐시 앞부분)", () => {
@@ -215,7 +303,7 @@ describe("buildRequest", () => {
     expect(last("intro")).toBe(
       "이번 응답: [1. 인트로 종합 리포트]의 섹션 2개(nag_open, nag_room)만 쓴다. 개인별·마무리 섹션은 쓰지 않는다. 인트로는 방 전체의 장면·습관·흐름을 쓰고, 한 사람을 깊게 다루는 이야기는 개인별 응답에 남긴다. headline·dek와 reading_notes(12개 이하), chemistry(케미 온도)도 이 응답이 쓴다. relationship은 null로 둔다.",
     );
-    for (const part of ["people", "people_rest", "outro"] as const) {
+    for (const part of ["people", "people_2", "outro"] as const) {
       expect(last(part)).toContain('headline·dek는 빈 글(""), reading_notes는 빈 배열, chemistry는 null로 둔다.');
       expect(last(part)).toContain(part === "outro" ? "relationship(관계 카드)도 이 응답이 쓴다." : "relationship은 null로 둔다.");
     }
@@ -354,7 +442,7 @@ describe("buildRequest", () => {
     const deref = (o: Obj): Obj => (o.$ref ? schema.$defs![o.$ref.slice("#/$defs/".length)] : o);
     const objectOf = (o: Obj) => deref(o.anyOf!.find((x) => x.type !== "null")!);
     const persona = objectOf(schema.properties!.sections.items!.properties!.persona);
-    expect(Object.keys(persona.properties!)).toEqual(["intro", "traits", "interests", "values", "quotes", "hidden", "tip"]);
+    expect(Object.keys(persona.properties!)).toEqual(["title", "intro", "traits", "interests", "values", "quotes", "hidden", "tip"]);
     expect(Object.keys(deref(persona.properties!.traits).properties!)).toEqual(["communication", "emotion", "humor", "energy"]);
     expect(Object.keys(deref(persona.properties!.quotes.items!).properties!)).toEqual(["msg_id", "quote"]);
     const relationship = objectOf(schema.properties!.relationship);
@@ -366,7 +454,7 @@ describe("buildRequest", () => {
     for (const p of [payload(), hugePayload("docu")]) {
       for (const c of buildRequests(p)) {
         const last = instructionOf(c.req).split("\n").at(-1)!;
-        if (c.part === "people" || c.part === "people_rest") expect(last).toContain("persona에");
+        if (isPeoplePart(c.part)) expect(last).toContain("persona에");
         else expect(last).not.toContain("persona");
       }
     }
@@ -513,7 +601,7 @@ describe("buildRequest", () => {
           expect(heads.every((i) => i >= 0), `${t} ${c.part}`).toBe(true);
           expect(heads).toEqual([...heads].sort((a, b) => a - b));
           const at = (part: { key: string; title: string }) => body.indexOf(`\n- ${part.key} 「${part.title}」: `);
-          const isPeople = c.part === "people" || c.part === "people_rest";
+          const isPeople = isPeoplePart(c.part);
           const mine = c.part === "intro" ? intro : c.part === "outro" ? outro : [people];
           const theirs = [...intro, people, ...(others ? [others] : []), ...outro].filter((x) => !mine.includes(x) && !(isPeople && x === others));
           // 자기 몫은 구성 줄이 순서대로, 다른 몫은 구성 줄이 없다
@@ -530,19 +618,19 @@ describe("buildRequest", () => {
         expect(ins(p, "outro")).toContain(`목소리: 첫 섹션 제목부터 마지막 문단까지 ${TONES[t].label}의 목소리와 형식으로 쓴다.`);
       }
     }
-    // 개인별(v2.5): 단톡 full은 문단 4~6개(적어도 4개, 잔소리 3~5개 + 인정 1), 1:1 full은 5~7개, medium 단톡은 3~5개, small 1:1은 3~4개
+    // 개인별(v2.5, v3.3): 단톡 full은 문단 4~6개(적어도 4개, 잔소리 거리 3~5개와 봐줄 점 하나), 1:1 full은 5~7개, medium 단톡은 3~5개, small 1:1은 3~4개
     const fact = ins(hugePayload("fact"), "people");
-    expect(fact).toMatch(/- nag_cards 「사람별 잔소리 카드」: 사람마다 섹션 하나\(about은 그 사람\), 한 사람에 문단 4~6개\(적어도 4개\)\. [^\n]*잔소리 3~5개 \+ 인정 1[^\n]*근거 인용/);
-    expect(ins(longPair("fact"), "people")).toMatch(/- nag_cards 「사람별 잔소리 카드」: [^\n]*문단 5~7개\(적어도 5개\)\. [^\n]*잔소리 4~6개 \+ 인정 1/);
-    expect(ins(bigPayload("fact"), "people")).toMatch(/- nag_cards 「사람별 잔소리 카드」: [^\n]*문단 3~5개\(적어도 3개\)\. [^\n]*잔소리 2~4개 \+ 인정 1/);
+    expect(fact).toMatch(/- nag_cards 「사람별 잔소리 카드」: 사람마다 섹션 하나\(about은 그 사람\), 한 사람에 문단 4~6개\(적어도 4개\)\. [^\n]*잔소리 거리 3~5개와 그래도 봐줄 점 하나[^\n]*근거 인용/);
+    expect(ins(longPair("fact"), "people")).toMatch(/- nag_cards 「사람별 잔소리 카드」: [^\n]*문단 5~7개\(적어도 5개\)\. [^\n]*잔소리 거리 4~6개와 그래도 봐줄 점 하나/);
+    expect(ins(bigPayload("fact"), "people")).toMatch(/- nag_cards 「사람별 잔소리 카드」: [^\n]*문단 3~5개\(적어도 3개\)\. [^\n]*잔소리 거리 2~4개와 그래도 봐줄 점 하나/);
     expect(ins(payload("couple", "fact"), "people")).toMatch(/- nag_cards 「사람별 잔소리 카드」: [^\n]*문단 3~4개\(적어도 3개\)/);
     // 인트로·마무리 섹션은 섹션 하나씩, 단계의 문단 수(full 4~5개)
     expect(ins(hugePayload("fact"), "intro")).toContain("- nag_open 「첫 잔소리」: 섹션 하나, about은 group(1:1이면 pair), 문단 4~5개. ");
     expect(ins(hugePayload("fact"), "outro")).toContain("- nag_last 「마지막 한마디」: 섹션 하나, about은 group(1:1이면 pair), 문단 4~5개. ");
-    // 그 밖의 멤버: 개인별 뒤 호출의 섹션 하나에 한 사람 한 문단
+    // 그 밖의 멤버: 마지막 개인별 호출의 섹션 하나에 한 사람 한 문단
     const huge = hugePayload("fact");
     const others = peopleOrder(huge).others.map((i) => huge.members[i]);
-    expect(ins(huge, "people_rest")).toContain(`- nag_others 「그 밖의 멤버 한 줄 잔소리」: 섹션 하나, about은 group, 기호 ${codesOf(huge, others)} 6명을 한 사람에 문단 하나씩(문단 6개). `);
+    expect(ins(huge, "people_4")).toContain(`- nag_others 「그 밖의 멤버 한 줄 잔소리」: 섹션 하나, about은 group, 기호 ${codesOf(huge, others)} 12명을 한 사람에 문단 하나씩(문단 12개). `);
     expect(allIns(longPair("fact")).join("\n")).not.toContain("nag_others");
     const show = ins(payload("group", "show"), "people");
     expect(show).toMatch(/- show_cast 「출연자 소개」: [^\n]*별명\(보이는 행동으로 지은 것\)과 캐치프레이즈/);
@@ -619,10 +707,12 @@ describe("buildRequest", () => {
         expect(body).toContain("문단마다 통계 하나를 읽고 해설하기");
       }
     }
-    // 40명 단톡: 인트로 2 + 개인별 3 + (개인별 3 + 그 밖의 멤버 1) + 마무리 2
+    // 40명 단톡: 인트로 2 + 개인별 3 × 3 + (개인별 3 + 그 밖의 멤버 1) + 마무리 2
     const huge = hugePayload("show");
     expect(allIns(huge).map((b) => /분량: 이번 응답은 ([^.]+)\./.exec(b)![1])).toEqual([
       "인트로 섹션 2개다",
+      "개인별 섹션 3개다(사람 3명)",
+      "개인별 섹션 3개다(사람 3명)",
       "개인별 섹션 3개다(사람 3명)",
       "개인별 섹션 4개다(사람 3명 + 그 밖의 멤버 1)",
       "마무리 섹션 2개다",
@@ -642,7 +732,7 @@ describe("buildRequest", () => {
       expect(body).toContain("같은 장면·같은 인용을 되풀이하거나 없는 장면·대사를 지어내 분량을 채우지 않는다");
     }
     const medium = bigPayload();
-    expect(buildRequests(medium).map((c) => c.part)).toEqual(["intro", "people", "people_rest", "outro"]);
+    expect(buildRequests(medium).map((c) => c.part)).toEqual(["intro", "people", "people_2", "people_3", "people_4", "outro"]);
     expect(ins(medium, "intro")).toContain("분량: 이번 응답은 인트로 섹션 2개다.");
     expect(ins(medium, "intro")).toContain("- nag_open 「첫 잔소리」: 섹션 하나, about은 group(1:1이면 pair), 문단 3~4개. ");
     expect(ins(medium, "outro")).toContain("분량: 이번 응답은 마무리 섹션 1개다.");
@@ -692,7 +782,7 @@ describe("buildRequest", () => {
           expect(lo).toBeLessThan(hi);
           expect(paragraphs * hi, `${label} ${paragraphs}문단 × ${hi}자`).toBe(bodyCharsMax);
           // 마감 어림: 본문(위쪽 끝) + JSON + 생각 토큰(+ v2.9 개인별은 사람마다 페르소나, 마무리는 관계 카드)이 그 호출의 출력 창 × 출력 속도 안에 든다
-          const isPeople = c.part === "people" || c.part === "people_rest";
+          const isPeople = isPeoplePart(c.part);
           const extra = (isPeople ? persons * e.personaTokens : 0) + (c.part === "outro" ? e.relationshipTokens : 0);
           const outputTokens = paragraphs * hi * TOKENS_PER_CHAR + e.jsonTokens + e.thinkingTokens + extra;
           const startsAt = c.part === "intro" ? 0 : e.ttftSec;
@@ -704,7 +794,7 @@ describe("buildRequest", () => {
     }
   });
 
-  it("마감 어림(v2.5): 출력 120 tok/s·첫 토큰 25초·생각 2,500토큰. ①의 출력 창은 230초, ①의 첫 토큰 뒤 시작하는 나머지는 205초이고, 개인별을 나누지 않으면 빠듯하다", () => {
+  it("마감 어림(v2.5, v3.3): 출력 120 tok/s·첫 토큰 25초·생각 2,500토큰. ①의 출력 창은 230초, 나머지는 205초이고, 개인별 호출 하나(3명 + 그 밖의 12명)도 창 안이다", () => {
     expect(DEADLINE_ESTIMATE).toEqual({
       outputTokensPerSec: 120,
       ttftSec: 25,
@@ -722,29 +812,23 @@ describe("buildRequest", () => {
     expect([window(0), window(e.ttftSec)]).toEqual([27_600, 24_600]);
     const max = (range: string) => Number(range.split("~")[1]);
     const overhead = e.jsonTokens + e.thinkingTokens;
-    // 개인별을 나누지 않았다면(사람 6명 + 그 밖의 6명): 42문단 × 400자 + 5,700 = 22,500토큰. 창 안이지만 2,100토큰(17초)만 남는다
-    const whole = (PEOPLE_CAP * max(VOLUMES.full.peopleParagraphs) + 6) * PARAGRAPH_MAX * TOKENS_PER_CHAR + overhead;
-    expect(whole).toBe(22_500);
-    expect(window(e.ttftSec) - whole).toBe(2_100);
-    // 나누면: ②a 3명 18문단, ②b 3명 + 그 밖의 6명 24문단
-    const a = 3 * max(VOLUMES.full.peopleParagraphs) * PARAGRAPH_MAX + overhead;
-    const b = (3 * max(VOLUMES.full.peopleParagraphs) + 6) * PARAGRAPH_MAX + overhead;
-    expect([a, b]).toEqual([12_900, 15_300]);
-    expect(window(e.ttftSec) - b).toBeGreaterThanOrEqual(9_000);
-    // v2.9 페르소나(사람마다 1,500토큰): ②a·②b가 4,500토큰씩 늘어도 창 안이고 ②b에 4,800토큰(40초)이 남는다.
-    // 나누지 않았다면 6명 × 1,500이 더해져 창을 넘는다(나누는 근거가 하나 더 생긴다)
-    expect([a + 3 * e.personaTokens, b + 3 * e.personaTokens]).toEqual([17_400, 19_800]);
-    expect(window(e.ttftSec) - (b + 3 * e.personaTokens)).toBe(4_800);
-    expect(whole + PEOPLE_CAP * e.personaTokens).toBeGreaterThan(window(e.ttftSec));
+    const personCall = (persons: number, others: number) =>
+      (persons * max(VOLUMES.full.peopleParagraphs) + others) * PARAGRAPH_MAX * TOKENS_PER_CHAR + overhead + persons * e.personaTokens;
+    // v3.3 개인별 호출 하나의 위쪽 끝: 3명 × 6문단 + 그 밖의 12명 = 30문단 × 400자 + 5,700 + 페르소나 4,500 = 22,200토큰(185초), 2,400토큰(20초) 남는다
+    expect(personCall(PEOPLE_PER_CALL, ONE_LINERS_CAP)).toBe(22_200);
+    expect(window(e.ttftSec) - personCall(PEOPLE_PER_CALL, ONE_LINERS_CAP)).toBe(2_400);
+    expect(personCall(PEOPLE_PER_CALL, 0)).toBe(17_400);
+    // 6명을 한 호출에 두면 창을 넘는다(3명씩 나누는 근거)
+    expect(personCall(6, 0)).toBe(29_100);
+    expect(personCall(6, 0)).toBeGreaterThan(window(e.ttftSec));
     // 실측(v2.8, 2026-11-27): 4호출 129초, 출력 합 25,931토큰. 호출 하나 평균 약 6.5K토큰이라 어림(위쪽 끝)보다 한참 작다
-    expect(25_931 / 4).toBeLessThan(b + 3 * e.personaTokens);
+    expect(25_931 / 4).toBeLessThan(personCall(PEOPLE_PER_CALL, 0));
     // 마무리(2섹션 × 5문단 + 관계 카드)도 창 안
-    expect(2 * max(VOLUMES.full.blockParagraphs) * PARAGRAPH_MAX + overhead + e.relationshipTokens).toBeLessThanOrEqual(window(e.ttftSec));
+    expect(2 * max(VOLUMES.full.blockParagraphs) * PARAGRAPH_MAX + overhead + e.relationshipTokens).toBe(10_500);
     // 인트로(2섹션 × 5문단)는 ① 창 안에 넉넉하다
     expect(2 * max(VOLUMES.full.blockParagraphs) * PARAGRAPH_MAX + overhead).toBeLessThanOrEqual(window(0) / 2);
     // 출력 상한은 호출 하나의 위쪽 끝보다 커서 리포트를 먼저 자르지 않는다(실제 한계는 마감)
-    expect(DEFAULT_REPORT_MAX_TOKENS).toBeGreaterThanOrEqual(whole);
-    expect(DEFAULT_REPORT_MAX_TOKENS).toBeGreaterThanOrEqual(b + 3 * e.personaTokens);
+    expect(DEFAULT_REPORT_MAX_TOKENS).toBeGreaterThanOrEqual(personCall(PEOPLE_PER_CALL, ONE_LINERS_CAP));
   });
 
   it("couple 지시: 방·참여자 수, 연애·썸 소재(한쪽 편 없이, 판정은 대화 습관에만), 1:1은 두 사람 중심", () => {
@@ -765,41 +849,40 @@ describe("buildRequest", () => {
     expect(parts(allIns(payload("group")))).toEqual(parts(allIns(payload("couple"))));
   });
 
-  it("group 지시: 단톡 소재, 참여자가 적으면 모두 섹션 하나씩, 많으면 상위 6명만 길게, 그다음 순위는 그 밖의 멤버 섹션에서 한 문단씩", () => {
+  it("group 지시: 단톡 소재, 참여자가 적으면 모두 섹션 하나씩, 많으면 상위 12명만 길게, 그다음 순위는 그 밖의 멤버 섹션에서 한 문단씩", () => {
     const body = instructionOf(buildRequest(payload("group")));
     expect(body).toContain("방: 단톡방 · 참여자 2명(<members>의 범례)");
     expect(body).toMatch(/소재\(친구·가족 단톡방\): [^\n]*명장면/);
-    const three = buildPayload({ messages: syntheticGroupChat(3, 2), tone: "warm", concept: "group", kind: "group", tokenBudget: 1_000_000, tokensPerChar: 1 });
+    const three = group(3, 30, "warm");
     const threeNames = peopleOrder(three).persons.map((i) => three.members[i]);
     expect(instructionOf(buildRequest(three))).toContain(
       `사람: 개인별 섹션은 <conversation>에 줄이 있는 멤버 중 메시지가 많은 3명이 care_people 「학생별 종합 의견」에서 한 사람에 하나씩 받는다. 메시지 많은 순으로 기호 ${codesOf(three, threeNames)}(<members>의 범례)다. <conversation>에 줄이 없는 멤버는 짐작으로 묘사하지 않는다.`,
     );
-    // full: 상위 6명만 섹션, 그다음(<stats>에 있는 12명 안) 많아야 6명은 그 밖의 멤버 섹션에서 한 문단씩, 그 아래는 이름 없이 한 문장
+    // full: 상위 12명만 섹션, 그다음 12명은 그 밖의 멤버 섹션에서 한 문단씩, 그 아래는 이름 없이 한 문장
     const hp = hugePayload();
     const order = peopleOrder(hp);
     const names = (who: number[]) => who.map((i) => hp.members[i]);
     expect(instructionOf(buildRequest(hp))).toContain(
-      `사람: 개인별 섹션은 <conversation>에 줄이 있는 멤버 중 메시지가 많은 6명이 nag_cards 「사람별 잔소리 카드」에서 한 사람에 하나씩 받는다. 메시지 많은 순으로 기호 ${codesOf(hp, names(order.persons))}(<members>의 범례)다. 그다음 6명(기호 ${codesOf(hp, names(order.others))})은 nag_others 「그 밖의 멤버 한 줄 잔소리」 섹션 하나에서 한 사람에 문단 하나씩 다룬다. 그 밖의 멤버는 이름을 부르지 않고 '나머지 멤버들'처럼 한 문장으로 묶는다. <conversation>에 줄이 없는 멤버는 짐작으로 묘사하지 않는다.`,
+      `사람: 개인별 섹션은 <conversation>에 줄이 있는 멤버 중 메시지가 많은 12명이 nag_cards 「사람별 잔소리 카드」에서 한 사람에 하나씩 받는다. 메시지 많은 순으로 기호 ${codesOf(hp, names(order.persons))}(<members>의 범례)다. 그다음 12명(기호 ${codesOf(hp, names(order.others))})은 nag_others 「그 밖의 멤버 한 줄 잔소리」 섹션 하나에서 한 사람에 문단 하나씩 다룬다. 그 밖의 멤버는 이름을 부르지 않고 '나머지 멤버들'처럼 한 문장으로 묶는다. <conversation>에 줄이 없는 멤버는 짐작으로 묘사하지 않는다.`,
     );
     expect(instructionOf(buildRequest(hugePayload("detective")))).toContain("에서 한 사람에 하나씩 받는다.");
     expect(instructionOf(buildRequest(hugePayload("detective")))).toContain("은 case_others 「그 밖의 관련자」 섹션 하나에서");
-    // 한 문단을 받는 사람은 모두 <stats>(12명)에 있다
-    const top = Object.entries(hp.stats.byPerson).sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1)).slice(0, PROMPT_STATS_MAX_PEOPLE).map(([n]) => n);
-    for (const i of order.others) expect(top).toContain(hp.members[i]);
-    expect(order.others.length).toBeLessThanOrEqual(6);
-    // 8명 단톡(실측 방과 같은 크기): 6명 섹션 + 2명은 그 밖의 멤버에서 한 문단씩
-    const eight = buildPayload({ messages: syntheticGroupChat(8, 60), tone: "show", concept: "group", kind: "group", tokenBudget: 200_000, tokensPerChar: 1 });
-    expect(peopleShape(eight)).toEqual({ persons: 6, others: 2 });
-    expect(ins(eight, "people_rest")).toMatch(/- show_others 「그 밖의 출연자」: 섹션 하나, about은 group, 기호 [A-Z], [A-Z] 2명을 한 사람에 문단 하나씩\(문단 2개\)\. /);
+    // 한 문단을 받는 사람은 <conversation>에 줄이 있다(v3.3: <stats> 12명 밖이어도 된다)
+    const spoke = new Set(readCodes(hp));
+    for (const i of order.others) expect(spoke.has(memberCodes(hp.members)[i])).toBe(true);
+    expect(order.others.length).toBeLessThanOrEqual(ONE_LINERS_CAP);
+    // 8명 × 4개월: 1명 섹션 + 7명은 그 밖의 멤버에서 한 문단씩
+    const short = group(8, 4, "show");
+    expect(peopleShape(short)).toEqual({ persons: 1, others: 7 });
+    expect(ins(short, "people")).toMatch(/- show_others 「그 밖의 출연자」: 섹션 하나, about은 group, 기호 [A-Z](?:, [A-Z]){6} 7명을 한 사람에 문단 하나씩\(문단 7개\)\. /);
   });
 
-  it("개인별 섹션은 <conversation>에 말한 사람만: 말한 사람이 6명 이하이면 그 사람들만 섹션을 받는다", () => {
+  it("개인별 섹션은 <conversation>에 말한 사람만: 말한 사람이 적으면 그 사람들만 섹션을 받는다", () => {
     const big = bigPayload();
     expect(speakerCount(big)).toBeGreaterThan(5);
     expect(speakerCount(payload())).toBe(2);
     // 10명 방에서 세 사람만 말했다
-    const rows = syntheticGroupChat(3, 2);
-    const quiet = buildPayload({ messages: rows, tone: "fact", concept: "group", kind: "group", tokenBudget: 1_000_000, tokensPerChar: 1 });
+    const quiet = group(3, 30);
     const tenMembers = { ...quiet, members: [...quiet.members, ...Array.from({ length: 7 }, (_, i) => `조용${i}`)] };
     expect(speakerCount(tenMembers)).toBe(3);
     const ten = instructionOf(buildRequest(tenMembers));
@@ -861,19 +944,39 @@ describe("buildRequest", () => {
     expect(text(buildRequest({ ...p, anchors }).messages[0].content)).toContain(`</stats><anchors>${anchors}</anchors><conversation>`);
   });
 
-  it("40명 × 60개월: 데이터 블록의 stats는 요약(사람 12명, 최근 24개월)이고 지시가 그 사실을 알린다", () => {
-    const p = bigPayload();
+  it("40명 × 72개월: 데이터 블록의 stats는 요약(사람 12명, 최근 60개월)이고 지시가 그 사실을 알린다", () => {
+    expect(PROMPT_STATS_MAX_MONTHS).toBe(60);
+    const p = buildPayload({ messages: syntheticGroupChat(40, 72), tone: "fact", concept: "group", kind: "group", tokenBudget: 20_000, tokensPerChar: 1 });
     const req = buildRequest(p);
     const stats = JSON.parse(/<stats>(.*?)<\/stats>/.exec(text(req.messages[0].content))![1]);
     expect(stats).not.toHaveProperty("dailyCounts");
     expect(Object.keys(stats.byPerson).length).toBeLessThanOrEqual(PROMPT_STATS_MAX_PEOPLE);
     expect(Object.keys(stats.monthly)).toHaveLength(PROMPT_STATS_MAX_MONTHS);
-    expect(stats.omitted).toEqual({ people: 28, months: 36 });
+    expect(stats.omitted).toEqual({ people: 28, months: 12 });
     // 페이로드에는 전체 stats가 그대로 남는다(서버의 자리표시자 해석용)
     expect(Object.keys(p.stats.byPerson)).toHaveLength(40);
     const body = instructionOf(req);
     expect(body).toContain("통계에는 메시지가 많은 12명만 있다");
-    expect(body).toContain("stats.monthly에는 최근 24개월만 있다");
+    expect(body).toContain("stats.monthly에는 최근 60개월만 있다");
+    // 60개월 대화(분석 기간 상한)는 달을 빼지 않는다
+    expect(instructionOf(buildRequest(bigPayload()))).not.toContain("개월만 있다");
+  });
+
+  it("v3.3 호칭 지도: <stats>에 보낸 사람 → 부른 멤버 → 가장 많이 쓴 호칭이 짧게 들어가고 system이 알린다", () => {
+    const rows: ChatMessage[] = [];
+    for (let d = 1; d <= 3; d++) {
+      for (let k = 0; k < 4; k++) {
+        rows.push({ id: rows.length, ts: kst(d, 20, k * 2), sender: "철수", kind: "text", text: "민찌 오늘 뭐해?", line: rows.length + 1 });
+        rows.push({ id: rows.length, ts: kst(d, 20, k * 2 + 1), sender: "민지", kind: "text", text: "집에서 쉬는 중 ㅋㅋ", line: rows.length + 1 });
+      }
+    }
+    const p = buildPayload({ messages: rows, tone: "fact", concept: "couple", kind: "pair", tokenBudget: 1_000_000, tokensPerChar: 1 });
+    expect(p.stats.nicknames?.철수?.민지?.[0]?.[0]).toBe("민찌");
+    const stats = JSON.parse(/<stats>(.*?)<\/stats>/.exec(text(buildRequest(p).messages[0].content))![1]);
+    expect(stats.nicknames).toEqual({ 철수: { 민지: "민찌" } });
+    // 호칭이 없으면 키가 없다
+    expect(JSON.parse(/<stats>(.*?)<\/stats>/.exec(text(buildRequest(payload()).messages[0].content))![1])).not.toHaveProperty("nicknames");
+    expect(systemOf(buildRequest(p))).toContain("<stats>의 nicknames는 코드가 센 호칭 지도다: 보낸 사람 → 부른 멤버 → 가장 많이 부른 호칭");
   });
 
   it("사람·달을 뺀 것이 없으면 지시에 요약 안내가 없다", () => {

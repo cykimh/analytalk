@@ -1,4 +1,4 @@
-// 실측(비용이 드는 실행, 사용자가 직접 돌린다). 리포트 한 번을 기준으로 잰다(v2.5: 앱과 같이 호출 3~4개로 나눠 쓴 한 편).
+// 실측(비용이 드는 실행, 사용자가 직접 돌린다). 리포트 한 번을 기준으로 잰다(v2.5: 앱과 같이 호출 3~6개로 나눠 쓴 한 편).
 //
 //   pnpm measure <파일> [--concept group|couple] [--tone fact|warm|show|docu|detective|record] [--model id] [--budget n] [--runs n]
 //                       [--count-only | --check-limits] [--dry-run] [--prod] [--yes]
@@ -170,7 +170,7 @@ export interface ReportMeasure {
   ttftMs: number | null;
   /** 요청부터 마지막 호출이 끝날 때까지 */
   totalMs: number;
-  /** 호출 수(v2.5: 3~4)와 호출마다 runReport 결과(시작하지 않았으면 not_started) */
+  /** 호출 수(v2.5: 3~4, v3.3: 3~6)와 호출마다 runReport 결과(시작하지 않았으면 not_started) */
   calls: number;
   callKinds: string[];
   /** 아래 토큰은 호출 합이다. inputTokens는 캐시 밖 입력만 */
@@ -279,7 +279,7 @@ export async function measureTokens(client: CountClient, payload: Payload, s: Mo
 
 // ── 리포트 실행 ──
 
-/** 리포트 한 번(호출 3~4개). 응답 시간·토큰·원가·요청/응답 모델을 잰다. 응답 전 오류를 다시 하지 않는다(있는 그대로 잰다) */
+/** 리포트 한 번(호출 3~6개). 응답 시간·토큰·원가·요청/응답 모델을 잰다. 응답 전 오류를 다시 하지 않는다(있는 그대로 잰다) */
 export async function measureReport(
   client: Anthropic,
   payload: Payload,

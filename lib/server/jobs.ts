@@ -1,5 +1,5 @@
 // 리포트 한 편을 실행하고 저장한다(runReportJob). 서버 전용. 생성·다시 쓰기 라우트가 after()에서 같은 함수 호출 안에서 부른다.
-// v2.5: 리포트 한 편을 호출 3~4개로 나눠 쓴다(lib/llm/split.ts). 모두 이 함수 호출 안의 Promise로 돌고, 결과는 합쳐서 한 행에 저장한다.
+// v2.5: 리포트 한 편을 호출 3~4개로 나눠 쓴다(lib/llm/split.ts, v3.3: 개인별이 사람 3명씩이라 3~6개). 모두 이 함수 호출 안의 Promise로 돌고, 결과는 합쳐서 한 행에 저장한다.
 // 페이로드는 메모리로만 넘긴다. DB·로그에 남기지 않는다.
 import "server-only";
 import { CYCLE_ANCHOR_DAY } from "@/lib/config";

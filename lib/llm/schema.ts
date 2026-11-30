@@ -8,6 +8,8 @@
 //   (스키마에 min/max·pattern을 넣으면 틀린 값 하나로 리포트 전체가 failed가 된다).
 // v2.9: 개인별 응답이 사람 섹션마다 페르소나(persona)를, 마무리 응답이 관계 카드(relationship)를 쓴다(맡지 않은 응답·섹션은 null).
 //   개수·글자 수·명대사 원문 확인은 validateReport가 한다
+// v3.3: 페르소나 맨 앞에 title(별명 칩, 2~14자)을 더했다. 모델 출력 스키마에서는 required(모든 속성이 required다)이고,
+//   예전 출력·저장 리포트에는 없다(validateReport의 손질이 빈 글로 채우고, 저장 리포트의 title은 선택이다)
 import { z } from "zod";
 
 export const SAFETY_FLAGS = ["none", "self_harm", "violence", "minor", "abuse"] as const;
@@ -40,6 +42,7 @@ const section = z.object({
   evidence: z.array(evidence),
   persona: z
     .object({
+      title: z.string().describe("그 사람의 별명·감투 하나(2~14자, 예: 소집 반장). 화면에 칩으로 보인다"),
       intro: z.string().describe("한 줄 소개(80자 이하)"),
       traits: z
         .object({ communication: z.string(), emotion: z.string(), humor: z.string(), energy: z.string() })
@@ -116,6 +119,8 @@ export type DropReason = (typeof DROP_REASONS)[number];
  * - unquoted(v2.5): 원문과 안 맞아 따옴표 문자만 뗀 글 안 인용 수
  * - calls(v2.5): 나눠 쓴 호출마다 결과(ok, 자기 몫 섹션이 없으면 empty, 아니면 오류 코드: max_tokens·timeout·refused·retryable·fatal·limit·invalid_output·not_started)
  * - off_stage(v2.5): 다른 호출 몫의 구성이거나 앞 호출과 같은 사람이라 뺀 섹션 수(삭제율에 넣지 않는다)
+ * - repeats(v3.3, 측정용·화면 없음): 리포트 문단(모델 글)에서 가장 많이 되풀이된 짧은 구(어절 1~3개, 공백 빼고 2~6자) 상위 3개와 횟수.
+ *   따옴표 속 원문 인용·자리표시자·멤버 이름과 호칭이 든 구는 세지 않는다(2번 이상인 것만). 지우지 않고 세기만 한다
  */
 export type ValidationChecks = {
   relinked: number;
@@ -124,6 +129,7 @@ export type ValidationChecks = {
   dropped_by: Partial<Record<DropReason, number>>;
   calls?: Record<string, string>;
   off_stage?: number;
+  repeats?: [string, number][];
 };
 
 /** 케미 온도(v2.8). score는 0~100 정수, line은 검증을 거친 한 줄(비었을 수 있다) */
@@ -131,8 +137,8 @@ export type Chemistry = { score: number; line: string };
 
 /** 저장하는 근거·명대사 한 줄: 페이로드에서 찾은 실제 메시지의 번호·원문 부분·보낸 사람·시각(ISO +09:00) */
 export type StoredQuote = { msg_id: string; quote: string; sender: string; at: string };
-/** 페르소나(v2.9). 글은 검증을 거쳤고 비었을 수 있다. 명대사는 그 사람의 실제 메시지만 */
-export type StoredPersona = Omit<NonNullable<Report["sections"][number]["persona"]>, "quotes"> & { quotes: StoredQuote[] };
+/** 페르소나(v2.9). 글은 검증을 거쳤고 비었을 수 있다. 명대사는 그 사람의 실제 메시지만. title(v3.3 별명 칩)은 검증을 통과했을 때만 있다(예전 리포트에는 없다) */
+export type StoredPersona = Omit<NonNullable<Report["sections"][number]["persona"]>, "quotes" | "title"> & { title?: string; quotes: StoredQuote[] };
 /** 관계 카드(v2.9) */
 export type StoredRelationship = NonNullable<Report["relationship"]>;
 

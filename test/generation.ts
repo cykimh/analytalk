@@ -160,9 +160,10 @@ export function makePayload(variant = 0, tone: PickableTone = "fact"): Payload {
 
 /** 사흘 저녁 다섯 명 단톡. 하루에 민지 5·철수 4·영희 3·지훈 2·수아 1개라 메시지 많은 순은 민지·철수·영희·지훈·수아. 본문은 "<이름> 왔어 <n>" */
 export const GROUP_NAMES = ["민지", "철수", "영희", "지훈", "수아"] as const;
+/** 5명 단톡 30일(v3.3: 사람마다 30개 이상이라 모두 개인별 섹션을 받는다. 메시지 150·120·90·60·30개) */
 export function makeGroupPayload(tone: PickableTone = "fact"): Payload {
   const rows: [string, number, string][] = [];
-  for (let d = 1; d <= 3; d++) {
+  for (let d = 1; d <= 30; d++) {
     let minute = 0;
     GROUP_NAMES.forEach((name, k) => {
       for (let j = 0; j < GROUP_NAMES.length - k; j++) rows.push([name, kst(d, 20, minute++), `${name} 왔어 ${d}${j}`]);
@@ -241,7 +242,7 @@ export function instructionOf(body: StreamCall["body"]): string {
   return typeof m.content === "string" ? m.content : JSON.stringify(m.content);
 }
 
-/** 그 페이로드의 호출 지시 → 몫(intro·people·people_rest·outro). 지시 글이 같으면 같은 호출이다 */
+/** 그 페이로드의 호출 지시 → 몫(intro·people·people_2…·outro). 지시 글이 같으면 같은 호출이다 */
 export function partsOf(payload: Payload): (body: StreamCall["body"]) => CallPart {
   const parts = new Map(buildRequests(payload).map((c) => [instructionOf(c.req as unknown as StreamCall["body"]), c.part]));
   return (body) => {
@@ -271,14 +272,16 @@ export function stageJson(part: CallPart, over: Record<string, unknown> = {}) {
     case "intro":
       return reportJson({ sections: [section("nag_open", "저녁의 리듬")], ...over });
     case "people":
-    case "people_rest":
+    case "people_2":
+    case "people_3":
+    case "people_4":
       return reportJson({ ...blank, sections: [personSection("철수"), personSection("민지")], ...over });
     case "outro":
       return reportJson({ ...blank, sections: [section("nag_last", "마지막 한마디")], ...over });
   }
 }
 
-/** 지시 마지막 줄(이번 응답의 몫)로 몫을 가린다. 개인별 둘(people·people_rest)은 가리지 않는다(people) */
+/** 지시 마지막 줄(이번 응답의 몫)로 몫을 가린다. 개인별 호출끼리(people·people_2…)는 가리지 않는다(people) */
 export function partFromInstruction(body: StreamCall["body"]): CallPart {
   const last = instructionOf(body).split("\n").at(-1) ?? "";
   if (last.startsWith("이번 응답: [1.")) return "intro";

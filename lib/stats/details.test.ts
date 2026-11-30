@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type ChatStats, computeStats } from "./compute";
-import { DETAIL_RULES, habitTable, keywordRows, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "./details";
+import { DETAIL_RULES, habitTable, KEYWORD_GROUP_FROM, keywordRows, keywordYears, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "./details";
 
 const stats = (over: Partial<ChatStats>): ChatStats => ({ ...computeStats([]), ...over });
 const HOUR = 3_600_000;
@@ -89,7 +89,13 @@ describe("숫자 부록(v2.9): 읽씹 리포트·대화 버릇·자주 쓰는 �
     ]);
     expect(partnerCardRows(s)).toEqual([{ name: "민수", partner: "찬희", n: 50 }, { name: "찬희", partner: "민수", n: 40 }]);
     expect(keywordRows(s)).toEqual([{ label: "24년 6월", word: "대전", count: 14 }, { label: "25년 1월", word: "눈", count: 9 }]);
-    for (const f of [nicknameCardRows, partnerCardRows, keywordRows]) expect(f(computeStats([]))).toEqual([]);
+    for (const f of [nicknameCardRows, partnerCardRows, keywordRows, keywordYears]) expect(f(computeStats([]))).toEqual([]);
+    // v3.3: 12달을 넘으면 화면이 연도별 한 줄로 묶는다
+    expect(KEYWORD_GROUP_FROM).toBe(12);
+    expect(keywordYears(s)).toEqual([
+      { year: "2024", months: [{ month: 6, word: "대전", count: 14 }] },
+      { year: "2025", months: [{ month: 1, word: "눈", count: 9 }] },
+    ]);
   });
 
   it("자주 쓰는 단어: 메시지 많은 순 6명까지, 단어가 있는 사람만", () => {

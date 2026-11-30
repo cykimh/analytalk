@@ -87,6 +87,20 @@ export function keywordRows(stats: ChatStats): { label: string; word: string; co
   return (stats.monthKeywords ?? []).map(({ month, word, count }) => ({ label: `${month.slice(2, 4)}년 ${Number(month.slice(5))}월`, word, count }));
 }
 
+/** 월별 키워드가 이 달 수를 넘으면 화면은 연도별 한 줄로 묶는다(v3.3: 최대 60달이라 휴대폰에서 한 달 한 줄은 너무 길다) */
+export const KEYWORD_GROUP_FROM = 12;
+
+/** 월별 키워드를 연도별로 묶은 줄("2024" → [1월 대전, 6월 방어 …]). 연도·달 순서 */
+export function keywordYears(stats: ChatStats): { year: string; months: { month: number; word: string; count: number }[] }[] {
+  const out: { year: string; months: { month: number; word: string; count: number }[] }[] = [];
+  for (const { month, word, count } of stats.monthKeywords ?? []) {
+    const year = month.slice(0, 4);
+    if (out.at(-1)?.year !== year) out.push({ year, months: [] });
+    out.at(-1)!.months.push({ month: Number(month.slice(5)), word, count });
+  }
+  return out;
+}
+
 /** 자주 쓰는 단어: 단어가 있는 사람 */
 export function wordRows(stats: ChatStats): { name: string; words: [string, number][] }[] {
   const w = stats.topWords ?? {};

@@ -57,38 +57,34 @@ test.describe("업로드 흐름", () => {
     expect(sent.filter((s) => s.includes(encodeURIComponent(UNIQUE_SENTENCE)))).toEqual([]);
   });
 
-  test("대화가 12개월보다 길면 분석 기간 기본값은 최근 12개월이고, 바꾸면 요약 숫자가 따라 바뀐다", async ({ page }) => {
-    // 2024-12-01 ~ 2026-11-30, 하루에 한 줄(민지·철수 번갈아)
+  test("대화가 5년보다 길면 묻지 않고 최근 5년(60개월)만 읽고, 기간 줄에 뺀 메시지 수를 알린다", async ({ page }) => {
+    // 2020-11-01 ~ 2026-11-30, 하루에 한 줄(민지·철수 번갈아). 최근 60개월은 2021-11-30부터
     const rows: string[] = [];
-    for (let i = 0; i < 730; i++) {
-      const d = new Date(Date.UTC(2024, 11, 1 + i));
-      rows.push(`${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 오후 3:10, ${i % 2 ? "철수" : "민지"} : ${i}번째 이야기`);
+    let before = 0;
+    let days = 0;
+    for (let d = new Date(Date.UTC(2020, 10, 1)); d <= new Date(Date.UTC(2026, 10, 30)); d = new Date(d.getTime() + 86_400_000)) {
+      if (d < new Date(Date.UTC(2021, 10, 30))) before++;
+      rows.push(`${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 오후 3:10, ${days % 2 ? "철수" : "민지"} : ${days}번째 이야기`);
+      days++;
     }
     const text = ["테스트방 님과 카카오톡 대화", "저장한 날짜 : 2026년 12월 1일 오전 11:29", "", ...rows, ""].join("\n");
     await upload(page, textUpload("KakaoTalkChats.txt", text));
     await toReview(page);
 
-    const period = page.getByRole("group", { name: "분석 기간" });
-    await expect(period.getByRole("radio")).toHaveCount(4);
-    await expect(period.getByRole("radio", { name: "최근 12개월" })).toBeChecked();
-    await expect(page.getByText("2025-11-30 ~ 2026-11-30")).toBeVisible();
-    await expect(page.getByText("366개", { exact: true })).toBeVisible();
-
-    await period.getByRole("radio", { name: "최근 3개월" }).click();
-    await expect(page.getByText("2026-08-30 ~ 2026-11-30")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("93개", { exact: true })).toBeVisible();
-    await expect(page.getByText("전체 기간에서 93개")).toBeVisible();
-
-    await period.getByRole("radio", { name: "전체" }).click();
-    await expect(page.getByText("2024-12-01 ~ 2026-11-30")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("730개", { exact: true })).toBeVisible();
+    // 고르는 화면은 없다
+    await expect(page.getByRole("group", { name: "분석 기간" })).toHaveCount(0);
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    await expect(page.getByText("2021-11-30 ~ 2026-11-30")).toBeVisible();
+    await expect(page.getByText(`${(days - before).toLocaleString("en-US")}개`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`최근 5년(그 앞 ${before.toLocaleString("en-US")}개 메시지는 빼요)`)).toBeVisible();
     await expectNoHorizontalScroll(page);
   });
 
-  test("대화가 3개월보다 짧으면 분석 기간을 묻지 않는다", async ({ page }) => {
+  test("대화가 5년 이하면 전체를 읽고 기간 안내 줄이 없다", async ({ page }) => {
     await upload(page, textUpload("KakaoTalkChats.txt", androidChat()));
     await toReview(page);
-    await expect(page.getByRole("group", { name: "분석 기간" })).toHaveCount(0);
+    await expect(page.getByText(/최근 5년\(/)).toHaveCount(0);
+    await expect(page.getByText("전체 기간에서 11개")).toBeVisible();
   });
 
   test("인식률이 98%보다 낮으면 경고한다", async ({ page }) => {

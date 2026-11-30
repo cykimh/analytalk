@@ -30,11 +30,15 @@
 // v2.9: 사람 섹션의 페르소나(persona)와 관계 카드(relationship)도 칸마다 같은 검사로 비우고, 목록은 비운 칸을 빼고 개수를 자른다.
 //   페르소나 명대사는 근거와 같은 대조(verify)로 원문을 확인하고 그 사람이 보낸 메시지만 남긴다(persona_quote_unmatched). 남은 것이 없으면 저장하지 않는다
 // 자리표시자 경로 속 범례 기호(A, B…)는 표시 이름으로 바꾼다(모델이 줄의 기호를 그대로 옮겨 쓴 경우).
+// v3.3: 페르소나 title(별명 칩)은 제목과 같은 검사 + 2~14자·자리표시자 없음만 남긴다(틀리면 그 칸만 버린다).
+//   섹션 문단이 서수(첫 번째·첫째·'잔소리 하나.'·1.)로 시작하면 그 서수 순서로 안정 정렬한다(서수 없는 문단은 제자리, 근거 배치는 문단을 따라간다).
+//   말버릇 반복은 지우지 않고 세기만 한다(checks.repeats: 가장 많이 되풀이된 짧은 구 상위 3개)
 import "server-only";
 import { MAX_QUOTES_PER_REPORT, PARTIAL_DROP_RATIO } from "@/lib/config";
 import { isBannedFor } from "@/lib/payload/banned";
 import { memberCodes, type payloadIndex } from "@/lib/payload/build";
 import { hasPII, maskPasswords } from "@/lib/payload/mask";
+import { nameForms } from "@/lib/payload/names";
 import type { ChatStats } from "@/lib/stats/compute";
 import { resolveStat } from "@/lib/stats/paths";
 import { type Tone, TONES } from "./concepts";
@@ -93,6 +97,7 @@ export const MAX_CHARS = {
   icon: 8,
   chemistryLine: 80,
   // v2.9 페르소나·관계 카드
+  personaTitle: 14,
   personaIntro: 80,
   personaTrait: 150,
   personaTag: 20,
@@ -102,6 +107,8 @@ export const MAX_CHARS = {
   relationText: 200,
   insideJoke: 80,
 } as const;
+/** v3.3 페르소나 title(별명 칩)의 글자 수 하한(상한은 MAX_CHARS.personaTitle) */
+export const PERSONA_TITLE_MIN = 2;
 /** v2.9 목록 개수 상한 */
 export const PERSONA_LIMITS = { interests: 5, values: 5, quotes: 5, insideJokes: 3 } as const;
 const length = (text: string) => Array.from(text).length;
@@ -318,6 +325,7 @@ function preparePersona(v: unknown): unknown {
   if (!isRecord(v)) return null;
   const t = isRecord(v.traits) ? v.traits : {};
   return {
+    title: str(v.title),
     intro: str(v.intro),
     traits: { communication: str(t.communication), emotion: str(t.emotion), humor: str(t.humor), energy: str(t.energy) },
     interests: strs(v.interests),
@@ -401,6 +409,105 @@ function relink(lines: NumberedLine[], claimed: string, quote: string, nq: strin
 
 /** 번호 붙은 보낸 줄. 정규화본은 처음 볼 때 만든다 */
 type NumberedLine = { ref: string; n: number; line: IndexLine; norm: () => string };
+
+// ===== v3.3 서수 문단 정렬 =====
+
+const ORDINAL_COUNT = ["첫", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"];
+const ORDINAL_JJAE = ["첫째", "둘째", "셋째", "넷째", "다섯째", "여섯째", "일곱째", "여덟째", "아홉째", "열째"];
+const ORDINAL_NATIVE = ["하나", "둘", "셋", "넷", "다섯", "여섯", "일곱", "여덟", "아홉", "열"];
+const CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩";
+const alt = (words: readonly string[]) => [...words].sort((a, b) => b.length - a.length).join("|");
+/** 첫 번째·두번째 … */
+const ORDINAL_BEONJJAE = new RegExp(`^(${alt(ORDINAL_COUNT)})\\s?번째`);
+/** 첫째·둘째 …: 뒤에 문장부호나 '로' (첫째 날·첫째는 맏이 같은 말은 서수로 보지 않는다) */
+const ORDINAL_JJAE_RE = new RegExp(`^(${alt(ORDINAL_JJAE)})(?:로)?[,.:·)]|^(${alt(ORDINAL_JJAE)})로\\s`);
+/** '잔소리 하나.'·'하나:'·'잔소리 1.'·'1)': 앞에 두 글자 이상 말 하나까지('이 둘,'·'그 셋은'은 서수가 아니다), 서수 바로 뒤에 문장부호 */
+const ORDINAL_COUNTED = new RegExp(`^(?:[^\\s.!?]{2,8}\\s)?(${alt(ORDINAL_NATIVE)}|\\d{1,2})[.:·,)!]`);
+
+/** 문단 첫머리의 서수(1부터). 없으면 null. 앞의 따옴표·괄호·이모지 같은 기호는 건너뛴다 */
+export function ordinalOf(text: string): number | null {
+  const first = text.trimStart()[0];
+  if (first !== undefined && CIRCLED.includes(first)) return CIRCLED.indexOf(first) + 1;
+  const t = text.trimStart().replace(/^[^\p{L}\p{N}]+/u, "");
+  const a = ORDINAL_BEONJJAE.exec(t);
+  if (a) return ORDINAL_COUNT.indexOf(a[1]) + 1;
+  const b = ORDINAL_JJAE_RE.exec(t);
+  if (b) return ORDINAL_JJAE.indexOf(b[1] ?? b[2]) + 1;
+  const c = ORDINAL_COUNTED.exec(t);
+  if (c) return /^\d/.test(c[1]) ? Number(c[1]) : ORDINAL_NATIVE.indexOf(c[1]) + 1;
+  return null;
+}
+
+/**
+ * 서수로 시작하는 문단이 둘 이상이면 그 문단들만 서수 순서로 안정 정렬한다(같은 서수는 원래 순서). 서수 없는 문단은 제자리.
+ * 예: [소개, 둘째, 첫째, 맺음] → [소개, 첫째, 둘째, 맺음]
+ */
+export function sortByOrdinal<T extends { text: string }>(paragraphs: T[]): T[] {
+  const ranked = paragraphs.flatMap((p, i) => {
+    const n = ordinalOf(p.text);
+    return n === null ? [] : [{ p, n, i }];
+  });
+  if (ranked.length < 2) return paragraphs;
+  const slots = ranked.map((x) => x.i);
+  const sorted = [...ranked].sort((a, b) => a.n - b.n || a.i - b.i);
+  const out = [...paragraphs];
+  slots.forEach((slot, k) => (out[slot] = sorted[k].p));
+  return out;
+}
+
+// ===== v3.3 말버릇 반복 세기 =====
+
+/** 짧은 구: 어절 1~maxWords개, 공백을 뺀 글자 수 minChars~maxChars. 2번 이상 나온 것 중 상위 top개 */
+export const REPEAT_RULES = { maxWords: 3, minChars: 2, maxChars: 6, top: 3, minCount: 2 } as const;
+/**
+ * 말버릇이 아닌 흔한 어절(지시어·'이 방'·있다/없다/했다 같은 끝말·접속어·흔한 명사). 구의 어절이 모두 이것이면 세지 않는다
+ * (데모 리포트에서 '이 방의'·'않는다'가 말버릇보다 위에 올라왔다). '그래도'·'또'·'다'처럼 말버릇에 섞이는 말은 넣지 않는다
+ */
+const REPEAT_STOP = new Set([
+  "이", "그", "저", "더", "잘", "안", "못", "늘", "한", "두", "수", "것", "것이다", "때", "때마다",
+  "방", "방의", "방은", "방이", "방에", "방에서", "방을", "방에는",
+  "있다", "없다", "있는", "없는", "있었다", "없었다", "했다", "한다", "하는", "된다", "됐다", "이다", "않는다", "않았다", "않고", "같은", "같다",
+  "그리고", "하지만", "그런데", "그래서", "그러다", "그러면",
+  "사람", "사람은", "사람이", "멤버", "멤버들", "멤버들이", "대화", "대화가", "대화를", "대화는", "메시지", "말", "말을", "말이",
+]);
+
+/**
+ * 리포트 문단(모델 글)에서 가장 많이 되풀이된 짧은 구(측정용). 따옴표 구간(원문 인용·별명)과 자리표시자는 덮고, 문장 안에서만 어절을 잇는다.
+ * names(멤버 이름·이름 꼴·호칭)가 든 어절이 있는 구, 어절이 모두 흔한 말(REPEAT_STOP)인 구는 세지 않는다. 긴 구가 짧은 구 횟수의 80% 이상이면 짧은 구는 뺀다(다 보여 ⊃ 보여).
+ * 많은 순 → 긴 구 → 가나다
+ */
+export function repeatedPhrases(texts: readonly string[], names: readonly string[]): [string, number][] {
+  const forms = [...new Set(names.flatMap((n) => [n.trim().toLowerCase(), ...nameForms(n)]).filter((f) => length(f) >= 2))];
+  const named = (word: string) => {
+    const w = word.toLowerCase();
+    return forms.some((f) => w.includes(f));
+  };
+  const counts = new Map<string, number>();
+  for (const text of texts) {
+    for (const sentence of findQuotes(text).masked.split(/[.!?…\n]+/)) {
+      const words = sentence
+        .split(/\s+/)
+        .map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
+        .filter((w) => w !== "");
+      for (let i = 0; i < words.length; i++) {
+        for (let n = 1; n <= REPEAT_RULES.maxWords && i + n <= words.length; n++) {
+          const run = words.slice(i, i + n);
+          const chars = length(run.join(""));
+          if (chars > REPEAT_RULES.maxChars) break;
+          if (chars < REPEAT_RULES.minChars || run.some(named) || run.every((w) => REPEAT_STOP.has(w))) continue;
+          const phrase = run.join(" ");
+          counts.set(phrase, (counts.get(phrase) ?? 0) + 1);
+        }
+      }
+    }
+  }
+  const repeated = [...counts].filter(([, c]) => c >= REPEAT_RULES.minCount);
+  const inside = (short: string, long: string) => long !== short && ` ${long} `.includes(` ${short} `);
+  const kept = repeated.filter(([phrase, c]) => !repeated.some(([other, oc]) => inside(phrase, other) && oc >= c * 0.8));
+  return kept
+    .sort(([a, x], [b, y]) => y - x || length(b) - length(a) || (a < b ? -1 : a > b ? 1 : 0))
+    .slice(0, REPEAT_RULES.top);
+}
 
 /**
  * 구조만 본다(v2.5: 나눠 쓴 호출마다 먼저 보고 합친다). safety가 먼저다: 걸린 응답이 구조 검사에서 failed가 되면 도움 안내 대신
@@ -558,6 +665,19 @@ export function validateReport(
       .map((t) => line(fix(t), max))
       .filter((t) => t !== "")
       .slice(0, limit);
+  /**
+   * v3.3 별명 칩: 앞의 🏆·감싼 따옴표를 떼고 제목과 같은 검사(line). 자리표시자·줄바꿈이 있거나 PERSONA_TITLE_MIN~personaTitle자가 아니면 빈 글(그 칸만 버린다)
+   */
+  const personaTitle = (raw: string): string => {
+    const t = raw
+      .trim()
+      .replace(/^🏆\uFE0F?\s*/u, "")
+      .replace(/^['"‘’“”「『]+|['"‘’“”」』]+$/gu, "")
+      .trim();
+    if (t.includes("{{") || /[\n\r]/.test(t)) return "";
+    const kept = line(t, MAX_CHARS.personaTitle);
+    return length(kept) >= PERSONA_TITLE_MIN ? kept : "";
+  };
   /** v2.9 페르소나: 사람 섹션만. 남은 것이 없으면 null */
   const personaOf = (raw: NonNullable<Report["sections"][number]["persona"]>, person: string): StoredPersona | null => {
     const quotes: StoredQuote[] = [];
@@ -571,7 +691,9 @@ export function validateReport(
       if (quotes.some((x) => x.msg_id === found.msg_id)) continue;
       quotes.push({ msg_id: found.msg_id, quote: found.quote, sender: found.sender, at: found.at });
     }
+    const title = personaTitle(raw.title);
     const persona: StoredPersona = {
+      ...(title === "" ? {} : { title }),
       intro: line(raw.intro, MAX_CHARS.personaIntro),
       traits: {
         communication: line(raw.traits.communication, MAX_CHARS.personaTrait),
@@ -587,7 +709,7 @@ export function validateReport(
       tip: line(raw.tip, MAX_CHARS.personaTip),
     };
     const empty =
-      [persona.intro, persona.hidden, persona.tip, ...Object.values(persona.traits)].every((t) => t === "") &&
+      [title, persona.intro, persona.hidden, persona.tip, ...Object.values(persona.traits)].every((t) => t === "") &&
       persona.interests.length + persona.values.length + quotes.length === 0;
     return empty ? null : persona;
   };
@@ -609,7 +731,7 @@ export function validateReport(
       icon: cleanIcon(section.icon),
       title: clean(named(section.title), MAX_CHARS.title, stats, corpus, opts.members, checks),
       about: ABOUT_FIXED.has(section.about) || j.aboutPerson ? section.about : "group",
-      paragraphs: j.paragraphs.map((p, i) => ({ ...p, key: `p${i + 1}`, evidence_ids: p.evidence_ids.filter((id) => kept.has(id)) })),
+      paragraphs: sortByOrdinal(j.paragraphs).map((p, i) => ({ ...p, key: `p${i + 1}`, evidence_ids: p.evidence_ids.filter((id) => kept.has(id)) })),
       evidence,
       ...(persona === null ? {} : { persona }),
     };
@@ -635,6 +757,13 @@ export function validateReport(
       chemistry = { score: parsedChemistry.score, line: cleanLine(named(parsedChemistry.line), MAX_CHARS.chemistryLine, stats, corpus, opts.members, checks) };
     } else drop("chemistry_invalid");
   }
+
+  // v3.3 말버릇 반복(측정용): 남은 문단에서 가장 많이 되풀이된 짧은 구. 이름·호칭이 든 구는 세지 않는다
+  const repeats = repeatedPhrases(
+    sections.flatMap((x) => x.paragraphs.map((q) => q.text)),
+    [...opts.members, ...Object.values(stats.nicknames ?? {}).flatMap((t) => Object.values(t).flatMap((terms) => terms.map(([term]) => term)))],
+  );
+  if (repeats.length > 0) checks.repeats = repeats;
 
   const dropped = { paragraphs: paragraphsIn - paragraphsOut, evidence: evidenceIn - evidenceOut, checks };
   if (sections.length === 0) return { status: "failed", content: null, dropped };

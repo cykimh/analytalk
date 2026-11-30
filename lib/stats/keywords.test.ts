@@ -6,7 +6,7 @@ const month = (o: Record<string, MonthWordStat>) => new Map(Object.entries(o));
 
 describe("월별 키워드 연대기(v3.3)", () => {
   it("기준값을 상수로 고정한다", () => {
-    expect(KEYWORD_RULES).toEqual({ maxMonths: 24, minCount: 5, minLift: 2, minSenders: 2 });
+    expect(KEYWORD_RULES).toEqual({ maxMonths: 60, minCount: 5, minLift: 2, minSenders: 2 });
   });
 
   it("달마다 lift가 가장 큰 단어 하나(그 달 횟수 5 이상·lift 2 이상·보낸 사람 2명 이상)", () => {
@@ -25,14 +25,14 @@ describe("월별 키워드 연대기(v3.3)", () => {
     expect(monthlyKeywords(months, totals, new Set())[0].word).toBe("차니");
   });
 
-  it("최근 24달까지, 달 순서", () => {
+  it("최근 60달까지(v3.3: 분석 기간 5년과 같다), 달 순서", () => {
     const months = new Map<string, Map<string, MonthWordStat>>();
-    const totals = new Map([["키워드", 10 * 30]]);
-    for (let i = 0; i < 30; i++) months.set(`${2022 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`, month({ 키워드: w(10, "a", "b"), 그외: w(10, "a", "b") }));
+    const totals = new Map([["키워드", 10 * 66]]);
+    for (let i = 0; i < 66; i++) months.set(`${2020 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`, month({ 키워드: w(10, "a", "b"), 그외: w(10, "a", "b") }));
     totals.set("그외", 100_000);
     const out = monthlyKeywords(months, totals, new Set());
-    expect(out).toHaveLength(24);
-    expect(out[0].month).toBe("2022-07");
-    expect(out[23].month).toBe("2024-06");
+    expect(out).toHaveLength(60);
+    expect(out[0].month).toBe("2020-07");
+    expect(out[59].month).toBe("2025-06");
   });
 });
