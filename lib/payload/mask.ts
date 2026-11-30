@@ -97,6 +97,21 @@ const PASSWORD_RULE = {
   re: new RegExp(String.raw`(?<=(?:${PW_KEYWORD})${PW_GAP}{0,12})(?:${PW_VALUE})`, "gi"),
   mark: "[비번]",
 };
+/**
+ * 값이 키워드보다 앞에 오는 꼴(v3.3 배포 후 발견: 모델이 `"1234*" 비번까지 알려 주는`처럼 쓴다).
+ * 값 앞은 숫자·영문이 아니어야 하고, 값과 키워드 사이에는 따옴표·괄호·빈칸과 짧은 조사(라는·이라는·란·가·이·는·은·도·로·으로)만 온다
+ */
+const PW_GAP_BEFORE = String.raw`(?:[\s"'“”‘’「」『』()\[\]]|라는|이라는|이란|란|으로|로|가|이|는|은|도)`;
+const PW_VALUE_BEFORE = [
+  String.raw`(?=[a-z0-9]*[a-z])(?=[a-z0-9]*\d)[a-z0-9]{4,}(?![a-z0-9])`,
+  String.raw`[\d*#]{3,}(?![\d원년월일시분개명%동호층\-])`,
+].join("|");
+const PASSWORD_BEFORE_RULE = {
+  kind: "password" as const,
+  // 띄어 쓰거나 하이픈으로 나눈 숫자(C)는 계좌·전화와 헷갈려 앞 꼴에서는 받지 않는다
+  re: new RegExp(String.raw`(?<![a-z0-9*#\-])(?:${PW_VALUE_BEFORE})(?=${PW_GAP_BEFORE}{0,6}(?:${PW_KEYWORD}))`, "gi"),
+  mark: "[비번]",
+};
 
 /**
  * 앞의 규칙이 먼저 가린다: 링크 속 이메일·숫자, 주민번호 속 전화번호 모양을 먼저 처리하려는 순서다.
@@ -127,6 +142,7 @@ const RULES: { kind: MaskKind; re: RegExp; mark: string | ((hit: string) => stri
     mark: "[가림:전화]",
   },
   PASSWORD_RULE,
+  PASSWORD_BEFORE_RULE,
   // 하이픈·빈칸으로 나뉜 숫자 묶음이나 이어진 숫자 중 숫자가 10~16자리인 것(정산 메시지의 "110 123 456789", 카드 번호).
   // 마지막 묶음은 한 자리여도 된다(새마을금고 "9002-1234-5678-9", 3-4-4-2-1). 전화번호는 앞 규칙이 먼저 가린다.
   // 빈칸으로 나뉜 것은 세 자리 이상인 묶음이 하나는 있어야 한다. 연도로 시작하는 날짜·시각(DATE_TIME)은 둔다.
