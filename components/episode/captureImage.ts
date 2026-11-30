@@ -30,6 +30,15 @@ function stripIds(el: HTMLElement) {
   for (const child of el.querySelectorAll("[id]")) child.removeAttribute("id");
 }
 
+/**
+ * 그림에 맞게 복제본을 다듬는다(v3.4): 화면에서만 뜻이 있는 표시(data-capture-skip, 이름 칩의 ↓)를 빼고,
+ * 크레파스 막대(.crayon)의 결 무늬는 지운다. 결 무늬 data: SVG 안의 url(#n)을 html-to-image가 주소로 풀려다 실패해 막대가 까맣게 칠해진다
+ */
+function prepareForImage(el: HTMLElement) {
+  for (const node of el.querySelectorAll("[data-capture-skip]")) node.remove();
+  for (const bar of el.querySelectorAll<HTMLElement>(".crayon")) bar.style.backgroundImage = "none";
+}
+
 /** 임시 판은 한 칸짜리라 PC 두 칸 배치용 칸·줄 지정(lg:col-span-2 등)을 떼야 칸이 늘어나지 않는다 */
 function dropGridPlacement(el: HTMLElement) {
   for (const node of [el, ...el.querySelectorAll<HTMLElement>("[class]")]) {
@@ -124,6 +133,7 @@ async function renderOnSheet(parts: HTMLElement[], width: number): Promise<Blob>
     const copy = part.cloneNode(true) as HTMLElement;
     stripIds(copy);
     dropGridPlacement(copy);
+    prepareForImage(copy);
     // 표지 조각은 기울기를 그대로 두고, 사람 카드(바깥 카드 하나)만 편다
     if (parts.length === 1) copy.style.transform = "none";
     sheet.append(copy);

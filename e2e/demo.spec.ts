@@ -53,7 +53,7 @@ test("/demo: noindex(메타·헤더), 데모 안내, 하이라이트 6장(케미
   const relation = page.getByRole("heading", { level: 2, name: /이 방의 관계$/ });
   await expect(relation).toBeVisible();
   const appendix = page.getByRole("region", { name: "부록 · 숫자로 본 이 방" });
-  await expect(appendix.getByRole("heading", { level: 3 })).toHaveText(["읽씹 리포트", "대화 버릇", "호칭 지도", "단짝 지도", "월별 키워드", "자주 쓰는 단어 TOP 10"]);
+  await expect(appendix.getByRole("heading", { level: 3 })).toHaveText(["대화 지분", "읽씹 리포트", "대화 버릇", "호칭 지도", "단짝 지도", "월별 키워드", "자주 쓰는 단어 TOP 10"]);
   await expect(appendix.getByRole("table")).toBeVisible();
   // 대화 버릇 표는 줄 = 사람(다섯 모두), 호칭 지도에 가짜 별명, 월별 키워드는 여섯 달
   await expect(appendix.getByRole("table").getByRole("rowheader")).toHaveCount(5);
@@ -70,9 +70,12 @@ test("/demo: noindex(메타·헤더), 데모 안내, 하이라이트 6장(케미
   expect(order).toBeTruthy();
   await expect(page.locator(".tape")).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-  // 버튼·링크는 #report-capture 바깥
+  // 버튼·링크는 #report-capture 바깥. v3.4 예외: 표지 이름 칩은 같은 페이지의 그 사람 분석 카드로 가는 링크(#report-section-N)뿐
   await expect(page.locator("#report-capture").getByRole("button")).toHaveCount(0);
-  await expect(page.locator("#report-capture").getByRole("link")).toHaveCount(0);
+  await expect(page.locator("#report-capture").getByRole("link")).toHaveCount(5);
+  for (const href of await page.locator("#report-capture").getByRole("link").evaluateAll((els) => els.map((e) => e.getAttribute("href")))) {
+    expect(href).toMatch(/^#report-section-\d+$/);
+  }
   await expect(page.getByRole("link", { name: "나도 해보기" })).toBeVisible();
   // 서버 API를 부르지 않는다
   expect(requests.filter((u) => new URL(u).pathname.startsWith("/api/"))).toEqual([]);
@@ -80,6 +83,30 @@ test("/demo: noindex(메타·헤더), 데모 안내, 하이라이트 6장(케미
 
 test.describe("375px", () => {
   test.use({ viewport: { width: 375, height: 812 } });
+
+  test("v3.4 표지 이름 칩을 누르면 그 사람 분석 카드로 바로 간다(누르는 영역 44px, 그래프 카드도 보인다)", async ({ page }) => {
+    await page.goto("/demo");
+    const chip = page.getByRole("link", { name: "수아 분석으로 이동" });
+    await expect(chip).toBeVisible();
+    expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const href = await chip.getAttribute("href");
+    await chip.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    const target = page.locator(href!);
+    await expect(target).toBeInViewport();
+    await expect(target.getByRole("heading", { level: 2 })).toBeVisible();
+    // 그 섹션이 수아의 섹션이다(칩 줄 이름표)
+    await expect(target.getByRole("list", { name: "수아의 유형" })).toBeVisible();
+    // v3.4 그래프: 케미 온도 온도계, 1:1이 아니라 칭호 막대는 없음, 부록 대화 지분 막대 다섯
+    const appendix = page.getByRole("region", { name: "부록 · 숫자로 본 이 방" });
+    const share = appendix.locator("section", { has: page.getByRole("heading", { level: 3, name: "대화 지분" }) });
+    await expect(share.locator(".crayon")).toHaveCount(5);
+    await expect(page.getByRole("region", { name: "한 줄 하이라이트" }).locator(".crayon")).toHaveCount(1);
+    await expect(page.getByRole("region", { name: "누가 더 ___?" }).locator(".crayon")).toHaveCount(0);
+    // 버릇 표의 1위 칸은 가장 진한 칸 색
+    await expect(appendix.getByRole("table").locator("td.font-bold").first()).toHaveAttribute("style", /background-color/);
+    await expectNoHorizontalScroll(page);
+  });
 
   test("/demo에 가로 스크롤이 없고 글이 잘리지 않는다", async ({ page }) => {
     await page.goto("/demo");
@@ -145,10 +172,10 @@ test("/demo: [이미지로 저장]은 리포트 바깥, 표지·사람마다 버
   await page.goto("/demo");
   const save = page.getByRole("region", { name: "이미지로 저장" });
   await expect(save.getByRole("button")).toHaveText(["표지", "민지", "영희", "철수", "지훈", "수아"]);
-  // 캡처 영역 안에는 버튼·링크가 없고, 저장 영역은 그 바깥이다
+  // 캡처 영역 안에는 버튼이 없고(링크는 표지 이름 칩의 같은 페이지 이동뿐), 저장 영역은 그 바깥이다
   const capture = page.locator("#report-capture");
   await expect(capture.getByRole("button")).toHaveCount(0);
-  await expect(capture.getByRole("link")).toHaveCount(0);
+  await expect(capture.getByRole("link").filter({ hasNotText: "↓" })).toHaveCount(0);
   await expect(capture.locator("#image-save-title")).toHaveCount(0);
   for (const name of ["표지", "영희"]) {
     const button = save.getByRole("button", { name, exact: true });

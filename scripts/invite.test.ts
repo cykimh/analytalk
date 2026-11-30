@@ -32,8 +32,8 @@ function fakeStore(revokedCount = 1) {
 
 describe("parseArgs", () => {
   it("add: 별칭, 월 한도(기본 2), --prod", () => {
-    expect(parseArgs(["add", "--label", "친구A"])).toEqual({ kind: "add", label: "친구A", limit: 2, prod: false });
-    expect(parseArgs(["add", "--label", "친구A", "--limit", "3", "--prod"])).toEqual({ kind: "add", label: "친구A", limit: 3, prod: true });
+    expect(parseArgs(["add", "--label", "친구A"])).toEqual({ kind: "add", label: "친구A", limit: 3, prod: false });
+    expect(parseArgs(["add", "--label", "친구A", "--limit", "5", "--prod"])).toEqual({ kind: "add", label: "친구A", limit: 5, prod: true });
   });
 
   it("revoke: 코드나 id 하나", () => {

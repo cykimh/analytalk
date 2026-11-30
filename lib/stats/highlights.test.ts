@@ -42,6 +42,8 @@ describe("highlightCards (v2.8 리포트 맨 위 한 줄 카드, v2.9 방 전체
       ["daily", "하루 평균", "20개", null],
     ]);
     expect(cards[0].note).toBe("둘은 이미 한 팀이다");
+    // v3.4 온도계 막대는 케미 온도에만(점수 ÷ 100)
+    expect(cards.map((c) => c.meter ?? null)).toEqual([0.78, null, null, null, null, null]);
     for (const c of cards) expect([...c.emoji].length).toBeLessThanOrEqual(2);
   });
 

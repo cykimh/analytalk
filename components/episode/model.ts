@@ -226,3 +226,29 @@ export function personSections(sections: readonly { about: string }[], byPerson:
   });
   return out;
 }
+
+/** 리포트 섹션 카드의 id(v3.4). 표지 이름 칩이 이 id로 그 사람 분석 카드에 바로 간다 */
+export const sectionAnchor = (index: number) => `report-section-${index}`;
+
+/** '그 밖의 멤버' 구성 키(사람마다 한 문단씩 쓰는 섹션) */
+const OTHERS_PART_KEYS: ReadonlySet<string> = new Set(
+  Object.values(TONES).flatMap((t) => t.parts.filter((p) => p.stage === "others").map((p) => p.key)),
+);
+
+/**
+ * 표지 이름 칩 → 그 사람 분석 카드 id(v3.4, 2026-12-01 사용자: "단톡방은 이름 뱃지를 누르면 그 사람 분석으로 스크롤").
+ * 자기 섹션이 있으면 그 첫 섹션(personSections와 같은 곳), 없으면 문단에 이름이 나오는 첫 '그 밖의 멤버' 섹션. 둘 다 없는 사람은 칩만 남는다
+ */
+export function memberTargets(
+  sections: readonly { part: string; about: string; paragraphs: readonly { text: string }[] }[],
+  byPerson: Record<string, number>,
+): Map<string, string> {
+  const out = new Map(personSections(sections, byPerson).map(({ name, index }) => [name, sectionAnchor(index)]));
+  for (const name of Object.keys(byPerson)) {
+    // 한 글자 이름은 다른 말 속에 너무 쉽게 들어 있어 문단 찾기로 잇지 않는다
+    if (out.has(name) || Array.from(name.trim()).length < 2) continue;
+    const at = sections.findIndex((s) => OTHERS_PART_KEYS.has(s.part) && s.paragraphs.some((p) => p.text.includes(name)));
+    if (at >= 0) out.set(name, sectionAnchor(at));
+  }
+  return out;
+}

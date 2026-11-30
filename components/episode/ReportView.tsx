@@ -7,6 +7,7 @@
 // v2.8: 폴라로이드 다음에 하이라이트 한 줄 카드(통계 + 케미 온도)를, 사람 섹션(about이 참여자)의 제목 아래에 칩(ㅋ 유형, v3.3 🏆 별명)을 그린다. 칩은 그 사람의 첫 섹션에만 단다. 예전 리포트(케미 온도 없음)는 통계로 만든 카드·ㅋ 유형만 보인다.
 // v2.9: 하이라이트 다음에 '누가 더 ___?' 칭호, 사람 섹션 끝에 페르소나 카드, 마무리 부분 앞에 관계 카드, 리포트 끝에 숫자 부록(읽씹·버릇·단어).
 // 칭호·부록은 통계로 만들고(예전 통계에 없는 칸은 빠진다) 페르소나·관계 카드는 검증을 거친 AI 글이다(예전 리포트에는 없다)
+// v3.4: 섹션 카드마다 id(sectionAnchor)를 달아 표지 이름 칩(CoverStickers targets)이 그 사람 분석 카드로 바로 간다. 1:1 칭호 막대는 사람 색(personColor).
 // v3.2(PC): lg(1024px~)에서 두 칸이다. 표지는 두 칸을 가로지르고, 왼쪽 칸에 폴라로이드 → 부분들 → 관계 → 부록, 오른쪽 옆 칸에 하이라이트·칭호.
 // 문서 순서(= 휴대폰 순서: 표지 → 폴라로이드 → 하이라이트·칭호 → 부분들 → 부록)는 그대로 두고, 옆 칸만 grid-row로 2행부터 왼쪽 칸 줄 수만큼 걸친다
 import { Fragment, type ReactNode } from "react";
@@ -18,6 +19,7 @@ import { alternate, highlightAt, tapeAt } from "@/components/scrap/tilt";
 import { HighlightCards } from "@/components/stats/HighlightCards";
 import { hasStatAppendix, StatAppendix } from "@/components/stats/StatAppendix";
 import { TitleCards } from "@/components/stats/TitleCards";
+import { personColor } from "@/components/stats/charts";
 import { hasStatText } from "@/lib/episode/statText";
 import type { StoredReport } from "@/lib/llm/schema";
 import type { ChatStats } from "@/lib/stats/compute";
@@ -26,7 +28,7 @@ import { LAUGH_TYPE_HINT, LAUGH_TYPE_LABEL, laughType } from "@/lib/stats/laughT
 import { titleCards } from "@/lib/stats/titles";
 import { cn } from "@/lib/utils";
 import { Evidence } from "./Evidence";
-import { groupStages, personSections, placeEvidence, STAGE_LABEL } from "./model";
+import { groupStages, personSections, placeEvidence, sectionAnchor, STAGE_LABEL } from "./model";
 import { PersonaCard } from "./PersonaCard";
 import { RelationshipCard } from "./RelationshipCard";
 import { StatText } from "./StatText";
@@ -127,7 +129,7 @@ export function ReportView({
             <div data-capture="cover-highlights" className="min-w-0 empty:hidden">
               <HighlightCards cards={highlights} stats={stats} />
             </div>
-            <TitleCards cards={titles} />
+            <TitleCards cards={titles} colorOf={personColor(stats)} />
           </div>
         </div>
       )}
@@ -151,10 +153,11 @@ export function ReportView({
                 <Paper
                   as="section"
                   key={`${si}-${section.title}`}
+                  id={sectionAnchor(si)}
                   data-capture-person={chipAt.get(si)}
                   tilt={alternate(si + 1)}
                   calm
-                  className="grid grid-cols-1 gap-4 px-5 pt-7 pb-6 md:px-8 md:pt-8 md:pb-7"
+                  className="grid scroll-mt-4 grid-cols-1 gap-4 px-5 pt-7 pb-6 md:px-8 md:pt-8 md:pb-7"
                 >
                   <h2 className="flex min-w-0 items-start gap-2 text-[1.25rem] leading-tight font-bold wrap-anywhere tracking-tight">
                     <Sticker aria-hidden index={si} className="mt-0.5 shrink-0 px-1.5 font-sans text-lg leading-none">

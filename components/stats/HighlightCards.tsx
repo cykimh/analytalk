@@ -4,6 +4,7 @@
 import { StatText } from "@/components/episode/StatText";
 import type { HighlightCard } from "@/lib/stats/highlights";
 import type { ChatStats } from "@/lib/stats/compute";
+import { MeterBar, PALETTE } from "./charts";
 
 export function HighlightCards({ cards, stats }: { cards: HighlightCard[]; stats: ChatStats }) {
   if (cards.length === 0) return null;
@@ -23,7 +24,11 @@ export function HighlightCards({ cards, stats }: { cards: HighlightCard[]; stats
               </span>
               <span className="min-w-0 wrap-anywhere">{c.label}</span>
             </dt>
-            <dd className="pl-7 text-[1.125rem] leading-snug font-bold tabular-nums wrap-anywhere">{c.value}</dd>
+            <dd className="pl-7 text-[1.125rem] leading-snug font-bold tabular-nums wrap-anywhere">
+              {c.value}
+              {/* v3.4 케미 온도 온도계(0~100°, 장식) */}
+              {c.meter !== undefined && <MeterBar className="mt-1.5 mb-0.5" ratio={c.meter} color={PALETTE.main} />}
+            </dd>
             {c.quip && <dd className="pl-7 text-base leading-snug text-ink-soft">{c.quip}</dd>}
             {c.note && (
               <dd className="pt-1 pl-7 text-base leading-relaxed wrap-anywhere">

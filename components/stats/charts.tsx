@@ -3,7 +3,9 @@
 import type { ReactNode } from "react";
 import { Paper } from "@/components/scrap/Paper";
 import { alternate } from "@/components/scrap/tilt";
+import type { ChatStats } from "@/lib/stats/compute";
 import { cn } from "@/lib/utils";
+import { topPeople } from "./format";
 
 export type ChartLook = "plain" | "scrap";
 
@@ -23,6 +25,15 @@ export const PALETTE = {
   /** '그 밖 N명' 막대 */
   rest: "#b9ab99",
 } as const;
+
+/**
+ * 사람 색(v3.4): 메시지 많은 순으로 CRAYON_SERIES를 붙이고(대화 통계 화면과 같은 순서라 같은 사람이 같은 색), 아홉째부터는 rest.
+ * 리포트의 부록 막대·1:1 칭호 막대가 쓴다
+ */
+export function personColor(stats: ChatStats): (name: string) => string {
+  const order = new Map(topPeople(stats, CRAYON_SERIES.length).people.map((p, i) => [p, CRAYON_SERIES[i]]));
+  return (name) => order.get(name) ?? PALETTE.rest;
+}
 
 /** 축·범례 글자(짧은 라벨이라 12px). 문장으로 읽는 설명은 16px이다 */
 export const AXIS_TEXT = "text-xs tabular-nums text-muted-foreground";
@@ -94,6 +105,34 @@ export function BarList({ rows, max, look = "plain" }: { rows: BarRow[]; max?: n
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * 글 줄 아래에 붙이는 가로 막대 하나(v3.4, 리포트 부록·하이라이트). 값은 바로 위 글자가 이미 말하므로 막대는 장식이다(aria-hidden).
+ * ratio는 0~1(넘으면 1), 0보다 크면 적어도 2%는 보인다
+ */
+export function MeterBar({ ratio, color, className }: { ratio: number; color: string; className?: string }) {
+  const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
+  return (
+    <div aria-hidden className={cn("h-3 min-w-0 rounded-sm bg-muted", className)}>
+      <div className="crayon h-3" style={{ width: `${r > 0 ? Math.max(2, r * 100) : 0}%`, backgroundColor: color }} />
+    </div>
+  );
+}
+
+/**
+ * 1:1 두 사람 값을 한 막대에 나눈다(v3.4, 칭호 카드). 왼쪽이 1위. 글자가 값을 말하므로 장식이다(aria-hidden). 합이 0이면 그리지 않는다
+ */
+export function SplitBar({ parts, className }: { parts: readonly { value: number; color: string }[]; className?: string }) {
+  const total = parts.reduce((n, p) => n + Math.max(0, p.value), 0);
+  if (!(total > 0)) return null;
+  return (
+    <div aria-hidden className={cn("flex h-3 min-w-0 gap-0.5 overflow-hidden rounded-sm bg-muted", className)}>
+      {parts.map((p, i) =>
+        p.value > 0 ? <div key={i} className="crayon h-3" style={{ width: `${(p.value / total) * 100}%`, backgroundColor: p.color }} /> : null,
+      )}
+    </div>
   );
 }
 

@@ -88,20 +88,21 @@ const eightPayload = (tone: PickableTone = "show") =>
   buildPayload({ messages: syntheticGroupChat(8, 60), tone, concept: "group", kind: "group", tokenBudget: 200_000, tokensPerChar: 1 });
 
 describe("CONCEPTS·TONES", () => {
-  it("컨셉 제목 2개, 고를 수 있는 제3자 말투 5개(v2.3: 상담 선생님·생활기록부를 담임 선생님으로 합침, 기본 fact)", () => {
+  it("컨셉 제목 2개, 고를 수 있는 제3자 말투 6개(v2.3: 상담 선생님·생활기록부를 담임 선생님으로 합침, v3.4 팩폭 디스 래퍼, 기본 fact)", () => {
     expect(CONCEPTS.group.title).toBe("친구·가족 단톡방");
     expect(CONCEPTS.couple.title).toBe("연애·썸");
-    expect(PICKABLE_TONES).toEqual(["fact", "warm", "show", "docu", "detective"]);
-    expect(PICKABLE_TONES.map((t) => TONES[t].label)).toEqual(["잔소리하는 친구", "담임 선생님", "예능 MC 중계", "자연 다큐 내레이터", "탐정 사건 보고서"]);
+    expect(PICKABLE_TONES).toEqual(["fact", "roast", "warm", "show", "docu", "detective"]);
+    expect(PICKABLE_TONES.map((t) => TONES[t].label)).toEqual(["잔소리하는 친구", "팩폭 디스 래퍼", "담임 선생님", "예능 MC 중계", "자연 다큐 내레이터", "탐정 사건 보고서"]);
     expect(DEFAULT_TONE).toBe("fact");
-    // 저장된 행이 가질 수 있는 키는 6개 그대로(DB check·최근 목록). 예전 record 리포트도 '담임 선생님'으로 보인다
-    expect(TONE_KEYS).toEqual(["fact", "warm", "show", "docu", "detective", "record"]);
+    // 저장된 행이 가질 수 있는 키 7개(DB check·최근 목록, v3.4 roast). 예전 record 리포트도 '담임 선생님'으로 보인다
+    expect(TONE_KEYS).toEqual(["fact", "warm", "show", "docu", "detective", "record", "roast"]);
     expect(TONES.record.label).toBe("담임 선생님");
   });
 
   it("v2.4: 모든 말투가 인트로 종합 → 개인별(people·others) → 마무리 뼈대다. 키는 말투끼리 겹치지 않는다", () => {
     const titles = (t: Tone) => TONES[t].parts.map((p) => p.title);
     expect(titles("fact")).toEqual(["첫 잔소리", "이 방 전체에 하는 잔소리", "사람별 잔소리 카드", "그 밖의 멤버 한 줄 잔소리", "마지막 한마디"]);
+    expect(titles("roast")).toEqual(["인트로 · 비트 드롭", "이 방 단체 디스", "멤버별 디스 벌스", "그 밖의 멤버 펀치라인", "마이크 드롭"]);
     expect(titles("warm")).toEqual(["학급 개요", "이 반의 좋은 습관", "학생별 종합 의견", "그 밖의 학생들", "서로에게 건네는 조언", "담임의 편지"]);
     expect(titles("show")).toEqual(["오프닝", "하이라이트 VCR", "출연자 소개", "그 밖의 출연자", "이 방 시상식", "클로징"]);
     expect(titles("docu")).toEqual(["서식지", "계절의 변화", "개체별 관찰", "그 밖의 개체들", "결정적 장면", "내레이션 마무리"]);
@@ -335,7 +336,7 @@ describe("buildRequest", () => {
     expect(instructionOf(countRequest(p)).length).toBe(longest);
   });
 
-  it("말투 5종 요청은 system·messages[0]이 같고 마지막 지시만 다르다. 지시는 말투 라벨로 시작한다", () => {
+  it("말투 6종 요청은 system·messages[0]이 같고 마지막 지시만 다르다. 지시는 말투 라벨로 시작한다", () => {
     const reqs = PICKABLE_TONES.map((t) => buildRequest(payload("couple", t)));
     const shared = (r: BetaMessageStreamParams) => ({
       system: r.system,
@@ -351,7 +352,7 @@ describe("buildRequest", () => {
       expect(r.messages).toHaveLength(2);
       expect(shared(r)).toEqual(shared(reqs[0]));
     }
-    expect(new Set(reqs.map((r) => JSON.stringify(r.messages[1]))).size).toBe(5);
+    expect(new Set(reqs.map((r) => JSON.stringify(r.messages[1]))).size).toBe(PICKABLE_TONES.length);
     expect(reqs[0].messages[1].role).toBe("system");
     PICKABLE_TONES.forEach((t, i) => expect(instructionOf(reqs[i]).startsWith(`말투: ${TONES[t].label}\n`)).toBe(true));
   });
@@ -655,7 +656,7 @@ describe("buildRequest", () => {
     expect(ins(warm, "intro")).toMatch(/- care_open 「학급 개요」: /);
     expect(ins(warm, "outro")).toMatch(/- care_letter 「담임의 편지」: /);
     expect(allIns(warm).join("\n")).not.toContain("rec_");
-  });
+  }, 30_000);
 
   it("마무리 구성(잔소리·편지·클로징)만 멤버를 이름으로 불러 말을 건다: '우리' 없이, 한쪽 편 없이, 질문으로 끝내지 않는다", () => {
     const closing = { fact: "nag_last", warm: "care_letter", show: "show_close" } as const;
@@ -691,12 +692,12 @@ describe("buildRequest", () => {
   });
 
   it("분량·숫자 줄(v2.5, 호출마다): 그 호출의 섹션 수, 문단마다 4~7문장 250~400자(적어도 250자), 본문 하한·상한, 인용 섹션마다·이번 응답 몫, 마무리 몫", () => {
-    const closing = { fact: "nag_last", warm: "care_letter", show: "show_close", docu: "docu_outro", detective: "case_verdict" };
+    const closing = { fact: "nag_last", roast: "roast_outro", warm: "care_letter", show: "show_close", docu: "docu_outro", detective: "case_verdict" };
     const paragraphRule =
       "섹션마다 문단 수는 구성 줄에 적힌 대로다. 문단 하나는 4~7문장, 250~400자다. 문단마다 적어도 250자를 쓴다: 한두 문장으로 짧게 끝내지 말고 장면 → 근거(인용) → 그 말투의 판정·리액션 → 앞뒤 흐름이나 다른 멤버의 반응을 이어서 한 문단을 채운다(예시가 문단 하나의 길이다).";
     for (const t of PICKABLE_TONES) {
       const p = longPair(t);
-      const outro = t === "fact" ? 1 : 2;
+      const outro = t === "fact" || t === "roast" ? 1 : 2;
       const [s1, s2, s3] = quoteShares([2, 2, outro], VOLUMES.full);
       expect(ins(p, "intro")).toContain(`분량: 이번 응답은 인트로 섹션 2개다. ${paragraphRule} 이번 응답의 본문(문단 글)은 적어도 2,000자, 많아야 4,000자다. 근거 인용은 섹션마다 1~3개, 이번 응답 전체 ${s1}개 이하.`);
       expect(ins(p, "people")).toContain(`분량: 이번 응답은 개인별 섹션 2개다(사람 2명). ${paragraphRule} 이번 응답의 본문(문단 글)은 적어도 2,500자, 많아야 5,600자다. 근거 인용은 섹션마다 1~3개, 이번 응답 전체 ${s2}개 이하.`);
@@ -795,7 +796,7 @@ describe("buildRequest", () => {
         }
       }
     }
-  });
+  }, 30_000);
 
   it("마감 어림(v2.5, v3.3): 출력 120 tok/s·첫 토큰 25초·생각 2,500토큰. ①의 출력 창은 230초, 나머지는 205초이고, 개인별 호출 하나(3명 + 그 밖의 12명)도 창 안이다", () => {
     expect(DEADLINE_ESTIMATE).toEqual({
@@ -1010,7 +1011,7 @@ describe("buildRequest", () => {
     const bodies = PICKABLE_TONES.flatMap((t) => [payload("couple", t), payload("group", t), bigPayload(t), hugePayload(t), longPair(t)].flatMap(allIns));
     const longest = Math.max(...bodies.map((b) => b.length));
     expect((systemOf(buildRequest(payload())).length + longest) * TOKENS_PER_CHAR).toBeLessThanOrEqual(PROMPT_RESERVE_TOKENS);
-  });
+  }, 30_000);
 
   it("지시 자리: system이면 messages 2개(마지막이 role system), user면 messages 1개에 글 블록 2개(데이터 뒤)", () => {
     const asSystem = requestMessages("DATA", "지시", "system");

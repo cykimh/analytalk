@@ -1,4 +1,5 @@
 // 숫자 부록(v2.9): 읽씹 리포트·대화 버릇·자주 쓰는 단어. 코드가 통계로 만든다(AI 비용 없음). 리포트 끝(마무리 뒤)의 표·목록이 쓴다.
+// v3.4: 대화 지분 막대(shareRows), 읽씹 비율·단짝 횟수 막대의 길이(ratio), 버릇 표 칸의 진하기(levels)도 여기서 정한다.
 // v3.3: 호칭 지도·단짝 지도·월별 키워드 카드와 뒤집은 버릇 표(줄 = 사람)도 여기서 만든다. 사람은 메시지 많은 순(동률은 이름 순)으로 DETAIL_RULES.maxPeople(20)명까지. 예전 통계(필드 없음)는 빈 목록이라 화면이 그 카드를 뺀다
 import { formatDuration, formatPercent, topPeople } from "@/components/stats/format";
 import type { ChatStats } from "./compute";
@@ -35,6 +36,8 @@ export interface UnansweredRow {
   turns: number;
   ignored: number;
   rate: string;
+  /** 막대 길이(0~1): 그 사람의 답 못 받은 비율 ÷ 목록에서 가장 높은 비율 */
+  bar: number;
   /** 가장 오래 기다린 시간("2일 3시간"). 없으면 "-" */
   maxWait: string;
   maxStreak: number;
@@ -43,13 +46,26 @@ export interface UnansweredRow {
 /** 읽씹 리포트: 차례가 DETAIL_RULES.minTurns번 이상인 사람 */
 export function unansweredRows(stats: ChatStats): UnansweredRow[] {
   const u = stats.unanswered ?? {};
-  return ranked(stats)
+  const names = ranked(stats)
     .filter((name) => (u[name]?.turns ?? 0) >= DETAIL_RULES.minTurns)
-    .slice(0, DETAIL_RULES.maxPeople)
-    .map((name) => {
-      const r = u[name];
-      return { name, turns: r.turns, ignored: r.ignored, rate: formatPercent(r.ignored / r.turns), maxWait: formatDuration(r.maxWaitMs), maxStreak: r.maxStreak };
-    });
+    .slice(0, DETAIL_RULES.maxPeople);
+  const top = Math.max(0, ...names.map((name) => u[name].ignored / u[name].turns));
+  return names.map((name) => {
+    const r = u[name];
+    const ratio = r.ignored / r.turns;
+    return { name, turns: r.turns, ignored: r.ignored, rate: formatPercent(ratio), bar: top > 0 ? ratio / top : 0, maxWait: formatDuration(r.maxWaitMs), maxStreak: r.maxStreak };
+  });
+}
+
+/**
+ * 대화 지분(v3.4): 메시지 많은 순 DETAIL_RULES.maxPeople명. 막대 길이(bar)는 1위 지분을 1로 둔 비율이라 사람이 많아도 차이가 보인다.
+ * 말한 사람이 둘 미만이면 빈 목록(견줄 게 없다)
+ */
+export function shareRows(stats: ChatStats): { name: string; share: string; count: number; bar: number }[] {
+  const people = ranked(stats).filter((name) => (stats.byPerson[name] ?? 0) > 0).slice(0, DETAIL_RULES.maxPeople);
+  if (people.length < 2 || stats.total <= 0) return [];
+  const top = stats.byPerson[people[0]];
+  return people.map((name) => ({ name, share: formatPercent(stats.byPerson[name] / stats.total), count: stats.byPerson[name], bar: stats.byPerson[name] / top }));
 }
 
 /** 버릇 표 칸의 %: 세 자리("100")는 375px의 좁은 칸을 넘어 옆 칸과 겹치므로 100은 "99+"로 줄인다 */
@@ -63,7 +79,17 @@ export const percentCell = (ratio: number): string => {
  * 값은 글 메시지 중 그 버릇이 든 %(숫자만, 표 위 설명이 %라고 알린다), 이모티콘만 전체 메시지 중 이모티콘 메시지 %(카톡은 유니코드 이모지가 거의 없다). 모든 사람 값이 같은 칸(모두 0 포함)은 뺀다.
  * tops는 칸마다 1위 사람 번호(동률이면 앞사람)
  */
-export function habitTable(stats: ChatStats): { people: string[]; columns: (typeof HABIT_COLUMNS)[number][]; rows: { name: string; values: string[] }[]; tops: number[] } {
+/** 버릇 표 칸 진하기 단계 수(1~HABIT_LEVELS, 0은 칠하지 않는다) */
+export const HABIT_LEVELS = 3;
+/** 칸 1위 값에 견준 비율이 이 이상이면 2단계·3단계(그 아래는 1단계). 1위 근처만 가장 진해서 표가 한 색으로 뭉개지지 않는다 */
+export const HABIT_STEPS = { mid: 0.5, top: 0.9 } as const;
+
+export function habitTable(stats: ChatStats): {
+  people: string[];
+  columns: (typeof HABIT_COLUMNS)[number][];
+  rows: { name: string; values: string[]; levels: number[] }[];
+  tops: number[];
+} {
   const h = stats.habits ?? {};
   const texts = (name: string) => stats.style?.[name]?.texts ?? 0;
   const people = ranked(stats)
@@ -76,7 +102,17 @@ export function habitTable(stats: ChatStats): { people: string[]; columns: (type
   return {
     people,
     columns: kept.map(({ c }) => c),
-    rows: people.map((name, i) => ({ name, values: kept.map(({ v }) => percentCell(v[i])) })),
+    // v3.4 진하기: 그 칸(버릇)의 1위 값에 견준 단계(HABIT_STEPS). 0이면 0, 1위는 HABIT_LEVELS
+    rows: people.map((name, i) => ({
+      name,
+      values: kept.map(({ v }) => percentCell(v[i])),
+      levels: kept.map(({ v }) => {
+        const top = Math.max(...v);
+        if (!(v[i] > 0 && top > 0)) return 0;
+        const r = v[i] / top;
+        return r >= HABIT_STEPS.top ? HABIT_LEVELS : r >= HABIT_STEPS.mid ? 2 : 1;
+      }),
+    })),
     tops: kept.map(({ v }) => v.indexOf(Math.max(...v))),
   };
 }
@@ -85,8 +121,12 @@ export function habitTable(stats: ChatStats): { people: string[]; columns: (type
 export const nicknameCardRows = (stats: ChatStats): NicknameRow[] =>
   nicknameRows(stats.nicknames, ranked(stats).slice(0, DETAIL_RULES.maxPeople), DETAIL_RULES.nicknameTargets);
 
-/** 단짝 지도 카드의 줄: 사람마다 '가장 많이 답해 주는 사람' */
-export const partnerCardRows = (stats: ChatStats) => partnerRows(stats.replyPairs, ranked(stats).slice(0, DETAIL_RULES.maxPeople));
+/** 단짝 지도 카드의 줄: 사람마다 '가장 많이 답해 주는 사람'. bar는 목록에서 가장 많은 횟수를 1로 둔 막대 길이(v3.4) */
+export function partnerCardRows(stats: ChatStats): { name: string; partner: string; n: number; bar: number }[] {
+  const rows = partnerRows(stats.replyPairs, ranked(stats).slice(0, DETAIL_RULES.maxPeople));
+  const top = Math.max(0, ...rows.map((r) => r.n));
+  return rows.map((r) => ({ ...r, bar: top > 0 ? r.n / top : 0 }));
+}
 
 /** 월별 키워드 카드의 줄(달 순서, "24년 6월") */
 export function keywordRows(stats: ChatStats): { label: string; word: string; count: number }[] {

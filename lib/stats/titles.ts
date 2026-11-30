@@ -18,6 +18,11 @@ export interface TitleCard {
   desc: string;
   winner: string;
   value: string;
+  /**
+   * v3.4: 1:1에서 값이 큰 쪽이 1위인 칭호만, 두 사람 값을 한 막대에 나눠 그린다([1위, 2위]). 작은 쪽이 1위인 칭호(광속답장러)는
+   * 막대가 긴 쪽이 지는 쪽이라 헷갈려서 없다. 단톡·베프 페어에도 없다
+   */
+  split?: [Row, Row];
 }
 
 export const TITLE_RULES = {
@@ -54,11 +59,20 @@ const asc = (rows: Row[]) => [...rows].sort(([a, x], [b, y]) => x - y || byName(
 const rowsOf = (rec: Record<string, number | null | undefined> | undefined, keep: (name: string, v: number) => boolean = () => true): Row[] =>
   Object.entries(rec ?? {}).filter((e): e is Row => typeof e[1] === "number" && Number.isFinite(e[1]) && keep(e[0], e[1]));
 
-/** 순위 rows(1위가 맨 앞)로 칭호 한 장: 1:1이면 두 사람, 아니면 1위만 */
-function card(base: Omit<TitleCard, "winner" | "value">, ranked: Row[], pair: boolean, show: (v: number) => string, solo: (v: number) => string): TitleCard {
+/** 순위 rows(1위가 맨 앞)로 칭호 한 장: 1:1이면 두 사람(큰 값이 1위면 나눈 막대도), 아니면 1위만 */
+function card(
+  base: Omit<TitleCard, "winner" | "value" | "split">,
+  ranked: Row[],
+  pair: boolean,
+  show: (v: number) => string,
+  solo: (v: number) => string,
+  smaller = false,
+): TitleCard {
   const [[winner, v]] = ranked;
-  const value = pair && ranked.length === 2 ? `${winner} ${show(v)} vs ${ranked[1][0]} ${show(ranked[1][1])}` : `${winner} · ${solo(v)}`;
-  return { ...base, winner, value };
+  const versus = pair && ranked.length === 2;
+  const value = versus ? `${winner} ${show(v)} vs ${ranked[1][0]} ${show(ranked[1][1])}` : `${winner} · ${solo(v)}`;
+  const split = versus && !smaller && v > 0 ? { split: [ranked[0], ranked[1]] as [Row, Row] } : {};
+  return { ...base, winner, value, ...split };
 }
 
 /**
@@ -75,7 +89,7 @@ export function spread(ranked: Row[], taken: ReadonlySet<string>, smaller = fals
 }
 
 interface Draft {
-  base: Omit<TitleCard, "winner" | "value">;
+  base: Omit<TitleCard, "winner" | "value" | "split">;
   ranked: Row[];
   show: (v: number) => string;
   solo: (v: number) => string;
@@ -155,7 +169,7 @@ export function titleCards(stats: ChatStats): TitleCard[] {
   const out: TitleCard[] = drafts.map((d) => {
     const ranked = pair ? d.ranked : spread(d.ranked, taken, d.smaller);
     taken.add(ranked[0][0]);
-    return card(d.base, ranked, pair, d.show, d.solo);
+    return card(d.base, ranked, pair, d.show, d.solo, d.smaller);
   });
 
   // 베프 페어: 사람이 아니라 짝이라 한 사람에 하나 규칙에서 빼고, 단톡에서만(1:1은 둘이 서로뿐)

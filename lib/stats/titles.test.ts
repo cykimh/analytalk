@@ -51,6 +51,17 @@ describe("titleCards (v2.9 '누가 더 ___' 칭호, v3.3 공정하게)", () => {
       expect(t.desc.length).toBeGreaterThan(0);
       expect(t.winner).toBe(t.value.split(" ")[0]);
     }
+    // v3.4 나눈 막대: 큰 값이 1위인 칭호만 [1위, 2위] 값. 광속답장러(작은 쪽이 1위)는 막대가 없다
+    expect(cards.map((t) => [t.key, t.split?.map(([name]) => name) ?? null])).toEqual([
+      ["obsessed", ["민지", "철수"]],
+      ["speedy", null],
+      ["ghost", ["철수", "민지"]],
+      ["laugh", ["민지", "철수"]],
+      ["essay", ["철수", "민지"]],
+      ["owl", ["철수", "민지"]],
+    ]);
+    expect(cards[0].split).toEqual([["민지", 62], ["철수", 38]]);
+    for (const t of cards) if (t.split) expect(t.split[0][1]).toBeGreaterThanOrEqual(t.split[1][1]);
   });
 
   it("ㅋ 폭격기·새벽요정은 개수가 아니라 비율: 말 많은 사람이 개수로 이기지 못한다", () => {

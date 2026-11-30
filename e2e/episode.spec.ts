@@ -346,6 +346,7 @@ test.describe("AI 리포트", () => {
   });
 
   for (const [label, tone] of [
+    ["팩폭 디스 래퍼", "roast"],
     ["예능 MC 중계", "show"],
     ["탐정 사건 보고서", "detective"],
   ] as const) {

@@ -1,6 +1,6 @@
 // 초대 코드 발급·폐기 (운영자가 직접 돌린다).
 //
-//   pnpm invite:add --label <별칭> [--limit 2] [--prod]
+//   pnpm invite:add --label <별칭> [--limit 3] [--prod]
 //   pnpm invite:revoke <코드 또는 id> [--prod]
 //
 // 먼저 접속할 Supabase 호스트를 찍는다. 기본은 .env.local(package.json의 --env-file),

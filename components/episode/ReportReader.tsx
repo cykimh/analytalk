@@ -9,7 +9,7 @@ import { KpiPolaroids } from "@/components/stats/KpiPolaroids";
 import { buttonVariants } from "@/components/ui/button";
 import { CoverStickers } from "./CoverStickers";
 import { ImageSave } from "./ImageSave";
-import { AI_NOTICE, type ConversationView, personSections, reportPhase, SAFETY_HELP, SERIES_TITLE } from "./model";
+import { AI_NOTICE, type ConversationView, memberTargets, personSections, reportPhase, SAFETY_HELP, SERIES_TITLE } from "./model";
 import { blocking, PageFrame, PageState, ReportCapture } from "./PageState";
 import { ReportView } from "./ReportView";
 import { useConversation } from "./useConversation";
@@ -39,7 +39,14 @@ export function ReportReaderView({ id, conversation: c }: { id: string; conversa
               stats={c.stats}
               kicker={`${SERIES_TITLE[c.concept]} · ${AI_NOTICE}`}
               fallbackTitle={SERIES_TITLE[c.concept]}
-              stickers={<CoverStickers tone={c.tone} names={c.displayNames} dailyCounts={c.stats.dailyCounts} />}
+              stickers={
+                <CoverStickers
+                  tone={c.tone}
+                  names={c.displayNames}
+                  dailyCounts={c.stats.dailyCounts}
+                  targets={memberTargets(content.sections, c.stats.byPerson)}
+                />
+              }
               snapshot={<KpiPolaroids stats={c.stats} />}
             />
           </ReportCapture>

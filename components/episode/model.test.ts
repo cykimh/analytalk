@@ -5,12 +5,14 @@ import {
   isActive,
   isSettled,
   kstDay,
+  memberTargets,
   mergeNotes,
   placeEvidence,
   readRange,
   reportAction,
   reportPhase,
   retryKept,
+  sectionAnchor,
 } from "./model";
 import { buildPayload, readBlock } from "@/lib/payload/build";
 import { syntheticBurstyChat } from "@/test/syntheticChat";
@@ -210,5 +212,29 @@ describe("groupStages (v2.4: 종합 → 멤버별 → 마무리)", () => {
       ["people", [0]],
       ["outro", [1]],
     ]);
+  });
+});
+
+describe("memberTargets(v3.4): 표지 이름 칩 → 그 사람 분석 카드", () => {
+  const sec = (part: string, about: string, ...texts: string[]) => ({ part, about, paragraphs: texts.map((text, i) => ({ key: `p${i}`, text })) });
+  it("자기 섹션이 있으면 첫 섹션, 없으면 문단에 이름이 나오는 '그 밖의 멤버' 섹션, 둘 다 없거나 한 글자 이름이면 없다", () => {
+    const sections = [
+      sec("nag_open", "group", "민지와 철수와 수아가 모인 방"),
+      sec("nag_cards", "민지", "민지 이야기"),
+      sec("nag_cards", "철수", "철수 이야기"),
+      sec("nag_cards", "민지", "민지 두 번째"),
+      sec("nag_others", "group", "수아는 사진만 올린다.", "영희는 늦게 온다."),
+      sec("nag_last", "group", "지훈까지 모두에게"),
+    ];
+    const byPerson = { 민지: 300, 철수: 200, 수아: 50, 영희: 40, 지훈: 10, 훈: 5 };
+    expect(Object.fromEntries(memberTargets(sections, byPerson))).toEqual({
+      민지: sectionAnchor(1),
+      철수: sectionAnchor(2),
+      수아: sectionAnchor(4),
+      영희: sectionAnchor(4),
+    });
+    expect(sectionAnchor(4)).toBe("report-section-4");
+    // 예전 리포트(사람 섹션 없음)는 비어 있다
+    expect(memberTargets([sec("", "group", "민지")], { 민지: 1 }).size).toBe(0);
   });
 });

@@ -16,6 +16,8 @@ export interface HighlightCard {
   value: string;
   /** 숫자 아래 재치 한 줄(코드가 고른 고정 문구) */
   quip?: string;
+  /** v3.4: 숫자 아래 온도계 막대 길이(0~1). 케미 온도만 있다(점수 ÷ 100) */
+  meter?: number;
   /** 케미 온도의 한 줄(모델이 쓴 글, {{stat:…}}이 있을 수 있다) */
   note?: string;
 }
@@ -37,7 +39,7 @@ type Chemistry = { score: number; line: string } | null | undefined;
 function chemistryCard(c: Chemistry): HighlightCard | null {
   if (!c || !Number.isInteger(c.score) || c.score < 0 || c.score > 100) return null;
   const line = typeof c.line === "string" ? c.line.trim() : "";
-  return { key: "chemistry", emoji: "🌡️", label: "케미 온도", value: `${c.score}°`, note: line === "" ? undefined : line };
+  return { key: "chemistry", emoji: "🌡️", label: "케미 온도", value: `${c.score}°`, meter: c.score / 100, note: line === "" ? undefined : line };
 }
 
 /** 답장 속도(방 전체 답장 간격의 중앙값, v2.9 통계. 예전 통계에는 없다) */

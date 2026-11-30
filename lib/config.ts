@@ -37,7 +37,7 @@ export const MAX_ANALYSIS_MONTHS = 60;
 
 // 보관·한도·예산
 export const RETENTION_DAYS = 30;
-export const DEFAULT_MONTHLY_LIMIT = 2; // 초대 코드 기본 월 한도(건)
+export const DEFAULT_MONTHLY_LIMIT = 3; // 초대 코드 기본 월 한도(건). v3.4: 2 → 3 (2026-12-01 사용자 "초대코드로는 3번까지")
 export const WEEKLY_CAP_USD = 22.5; // 전역 주간 차단
 export const MONTHLY_BUDGET_USD = 90;
 /**

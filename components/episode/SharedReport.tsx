@@ -13,7 +13,7 @@ import type { StoredReport } from "@/lib/llm/schema";
 import type { ChatStats } from "@/lib/stats/compute";
 import { CoverStickers } from "./CoverStickers";
 import { ImageSave } from "./ImageSave";
-import { AI_NOTICE, personSections, SERIES_TITLE } from "./model";
+import { AI_NOTICE, memberTargets, personSections, SERIES_TITLE } from "./model";
 import { PageFrame, ReportCapture } from "./PageState";
 import { ReportView } from "./ReportView";
 
@@ -28,7 +28,9 @@ export interface SharedReportData {
 
 export function SharedReport({ view, notice }: { view: SharedReportData; notice?: ReactNode }) {
   const kicker = `${SERIES_TITLE[view.concept]} · ${AI_NOTICE}`;
-  const stickers = <CoverStickers tone={view.tone} names={view.displayNames} dailyCounts={view.stats.dailyCounts} />;
+  // 리포트가 있으면 이름 칩이 그 사람 분석 카드로 간다(v3.4)
+  const targets = view.report ? memberTargets(view.report.sections, view.stats.byPerson) : undefined;
+  const stickers = <CoverStickers tone={view.tone} names={view.displayNames} dailyCounts={view.stats.dailyCounts} targets={targets} />;
   const snapshot = <KpiPolaroids stats={view.stats} />;
   return (
     <PageFrame width="report">

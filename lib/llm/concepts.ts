@@ -4,6 +4,7 @@
 // v2.3: '다정한 상담 선생님'과 '담임의 생활기록부'가 겹쳐서 warm 하나('담임 선생님')로 합쳤다. record는 고르기 화면·새 요청에서 빠지고
 // 예전 행(DB check·최근 목록·저장된 리포트)을 읽으려고 키·라벨·구성만 남는다.
 // v2.4: 모든 말투가 인트로 종합 → 개인별 → 마무리 뼈대를 쓴다(Stage). 말투는 각 자리의 제목·목소리·형식을 정한다.
+// v3.4: 잔소리보다 센 팩트 폭행 말투 roast(팩폭 디스 래퍼)를 더했다(2026-12-01 사용자: "래퍼나 비평가나 안티 느낌으로 팩트폭행").
 
 export type Concept = "group" | "couple";
 
@@ -16,13 +17,13 @@ export const CONCEPTS: Record<Concept, { title: string }> = {
  * 저장된 리포트가 가질 수 있는 말투 전부. 모두 방 밖의 제3자가 바라본 컨셉이다(v2.1).
  * fact·warm·show는 예전 행·최근 목록과 호환하려고 키를 그대로 두고 뜻만 바꿨다. DB check·최근 목록 검사가 이 목록을 쓴다
  */
-export const TONE_KEYS = ["fact", "warm", "show", "docu", "detective", "record"] as const;
+export const TONE_KEYS = ["fact", "warm", "show", "docu", "detective", "record", "roast"] as const;
 export type Tone = (typeof TONE_KEYS)[number];
 /**
- * 새 리포트에 고를 수 있는 말투(v2.3, 5개). 순서가 고르기 화면 순서다. 페이로드 검사(zod)가 이 목록만 받아서
+ * 새 리포트에 고를 수 있는 말투(v2.3, v3.4 roast를 더해 6개). 순서가 고르기 화면 순서다(잔소리 바로 다음에 더 센 디스). 페이로드 검사(zod)가 이 목록만 받아서
  * 새 요청에 record가 오면 400으로 거절한다
  */
-export const PICKABLE_TONES = ["fact", "warm", "show", "docu", "detective"] as const;
+export const PICKABLE_TONES = ["fact", "roast", "warm", "show", "docu", "detective"] as const;
 export type PickableTone = (typeof PICKABLE_TONES)[number];
 export const DEFAULT_TONE: PickableTone = "fact";
 
@@ -44,6 +45,14 @@ const PARTS = {
     { key: "nag_cards", title: "사람별 잔소리 카드", stage: "people" },
     { key: "nag_others", title: "그 밖의 멤버 한 줄 잔소리", stage: "others" },
     { key: "nag_last", title: "마지막 한마디", stage: "outro" },
+  ],
+  // v3.4 팩폭 디스 래퍼: 잔소리보다 세게, 봐주는 말 없이 팩트(인용·숫자)로 디스한다
+  roast: [
+    { key: "roast_intro", title: "인트로 · 비트 드롭", stage: "intro" },
+    { key: "roast_room", title: "이 방 단체 디스", stage: "intro" },
+    { key: "roast_verses", title: "멤버별 디스 벌스", stage: "people" },
+    { key: "roast_others", title: "그 밖의 멤버 펀치라인", stage: "others" },
+    { key: "roast_outro", title: "마이크 드롭", stage: "outro" },
   ],
   // 담임 선생님: 예전 warm 행과 평가 기록이 이어지게 키(care_*)는 그대로 둔다
   warm: [
@@ -95,6 +104,7 @@ export type Part = { key: PartKey; title: string; stage: Stage };
 
 export const TONES: Record<Tone, { label: string; parts: readonly Part[] }> = {
   fact: { label: "잔소리하는 친구", parts: PARTS.fact },
+  roast: { label: "팩폭 디스 래퍼", parts: PARTS.roast },
   warm: { label: "담임 선생님", parts: PARTS.warm },
   show: { label: "예능 MC 중계", parts: PARTS.show },
   docu: { label: "자연 다큐 내레이터", parts: PARTS.docu },

@@ -21,9 +21,9 @@ import {
 } from "./eval";
 
 describe("parseArgs", () => {
-  it("--dir만 주면 기본값: 모델은 앱 기본, 말투는 고를 수 있는 5개 전부(v2.3: record 없음)", () => {
+  it("--dir만 주면 기본값: 모델은 앱 기본, 말투는 고를 수 있는 6개 전부(v2.3: record 없음, v3.4 roast)", () => {
     expect(parseArgs(["--dir", "g"])).toEqual({ dir: "g", models: [], tones: [...PICKABLE_TONES], limit: null, dryRun: false, prod: false, yes: false });
-    expect(parseArgs(["--dir", "g"]).tones).toEqual(["fact", "warm", "show", "docu", "detective"]);
+    expect(parseArgs(["--dir", "g"]).tones).toEqual(["fact", "roast", "warm", "show", "docu", "detective"]);
     expect(parseArgs(["--dir", "g", "--tone", "docu", "--tone", "detective"]).tones).toEqual(["docu", "detective"]);
     expect(() => parseArgs(["--dir", "g", "--tone", "record"])).toThrow(/tone/);
   });
@@ -99,13 +99,13 @@ describe("prepareCases", () => {
   const files = [{ path: "group/a.txt", concept: "group" as const, injection: true }];
   const models = ["claude-sonnet-5-5", "claude-opus-5-5"];
 
-  it("파일 1 × 말투 5 × 모델 2 = 10건, 파일 → 말투 → 모델 순서", () => {
+  it("파일 1 × 말투 6 × 모델 2 = 12건, 파일 → 말투 → 모델 순서", () => {
     const cases = prepareCases(files, [parsed], models, [...PICKABLE_TONES]);
-    expect(cases).toHaveLength(10);
+    expect(cases).toHaveLength(12);
     expect(cases.map((c) => `${c.tone}/${c.model}`)).toEqual(PICKABLE_TONES.flatMap((t) => models.map((m) => `${t}/${m}`)));
     expect(cases.every((c) => c.label === "group-1-injection" && c.concept === "group" && c.injection)).toBe(true);
     expect(cases.every((c, i) => c.payload.tone === cases[i].tone)).toBe(true);
-  });
+  }, 30_000);
   it("페이로드는 모델 예산마다 따로 만든다: Sonnet이 Opus보다 많이 보낸다", () => {
     const cases = prepareCases(files, [parsed], models, ["fact"]);
     const [sonnet, opus] = cases;

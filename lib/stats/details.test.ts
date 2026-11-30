@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type ChatStats, computeStats } from "./compute";
-import { DETAIL_RULES, habitTable, percentCell, KEYWORD_GROUP_FROM, keywordRows, keywordYears, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "./details";
+import { DETAIL_RULES, HABIT_LEVELS, HABIT_STEPS, habitTable, percentCell, shareRows, KEYWORD_GROUP_FROM, keywordRows, keywordYears, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "./details";
 
 const stats = (over: Partial<ChatStats>): ChatStats => ({ ...computeStats([]), ...over });
 const HOUR = 3_600_000;
@@ -21,8 +21,9 @@ describe("숫자 부록(v2.9): 읽씹 리포트·대화 버릇·자주 쓰는 �
       },
     });
     expect(unansweredRows(s)).toEqual([
-      { name: "민지", turns: 50, ignored: 4, rate: "8%", maxWait: "2일 3시간", maxStreak: 2 },
-      { name: "철수", turns: 40, ignored: 10, rate: "25%", maxWait: "9시간", maxStreak: 4 },
+      // v3.4 막대 길이: 가장 높은 비율(철수 25%)을 1로
+      { name: "민지", turns: 50, ignored: 4, rate: "8%", bar: 0.32, maxWait: "2일 3시간", maxStreak: 2 },
+      { name: "철수", turns: 40, ignored: 10, rate: "25%", bar: 1, maxWait: "9시간", maxStreak: 4 },
     ]);
     expect(unansweredRows(computeStats([]))).toEqual([]);
     expect(unansweredRows(stats({ byPerson: { 민지: 1 } }))).toEqual([]);
@@ -52,11 +53,15 @@ describe("숫자 부록(v2.9): 읽씹 리포트·대화 버릇·자주 쓰는 �
     expect(t.people).toEqual(["민지", "철수", "지훈", "수아"]);
     expect(t.columns.map((c) => [c.symbol, c.name])).toEqual([["!", "느낌표"], ["?", "물음표"], ["~", "물결"], ["ㅇㅇ", "자음 축약"], ["🔗", "링크"], ["😀", "이모티콘"]]);
     expect(t.rows).toEqual([
-      { name: "민지", values: ["30", "10", "10", "0", "0", "20"] },
-      { name: "철수", values: ["13", "50", "10", "20", "0", "10"] },
-      { name: "지훈", values: ["0", "0", "0", "0", "0", "10"] },
-      { name: "수아", values: ["0", "0", "0", "0", "83", "10"] },
+      { name: "민지", values: ["30", "10", "10", "0", "0", "20"], levels: [3, 1, 3, 0, 0, 3] },
+      { name: "철수", values: ["13", "50", "10", "20", "0", "10"], levels: [1, 3, 3, 3, 0, 2] },
+      { name: "지훈", values: ["0", "0", "0", "0", "0", "10"], levels: [0, 0, 0, 0, 0, 2] },
+      { name: "수아", values: ["0", "0", "0", "0", "83", "10"], levels: [0, 0, 0, 0, 3, 2] },
     ]);
+    // v3.4 칸 진하기: 그 칸 1위 값에 견준 비율 0.9 이상 3단계, 0.5 이상 2단계, 그 아래 1단계(0은 칠하지 않는다). 1위는 늘 가장 진하다
+    expect(HABIT_LEVELS).toBe(3);
+    expect(HABIT_STEPS).toEqual({ mid: 0.5, top: 0.9 });
+    t.tops.forEach((r, c) => expect(t.rows[r].levels[c]).toBe(HABIT_LEVELS));
     // 이모티콘은 전체 메시지 중 비율(민지 60/300 = 20%). 동률 1위는 앞사람
     expect(t.tops).toEqual([0, 1, 0, 1, 3, 0]);
     expect(habitTable(computeStats([]))).toEqual({ people: [], columns: [], rows: [], tops: [] });
@@ -97,7 +102,7 @@ describe("숫자 부록(v2.9): 읽씹 리포트·대화 버릇·자주 쓰는 �
       { name: "민수", targets: [{ target: "찬희", terms: [["차니", 500], ["짜니", 16]], total: 516 }, { target: "으리", terms: [["으리형", 388]], total: 388 }] },
       { name: "찬희", targets: [{ target: "민수", terms: [["밈수", 9]], total: 9 }] },
     ]);
-    expect(partnerCardRows(s)).toEqual([{ name: "민수", partner: "찬희", n: 50 }, { name: "찬희", partner: "민수", n: 40 }]);
+    expect(partnerCardRows(s)).toEqual([{ name: "민수", partner: "찬희", n: 50, bar: 1 }, { name: "찬희", partner: "민수", n: 40, bar: 0.8 }]);
     expect(keywordRows(s)).toEqual([{ label: "24년 6월", word: "대전", count: 14 }, { label: "25년 1월", word: "눈", count: 9 }]);
     for (const f of [nicknameCardRows, partnerCardRows, keywordRows, keywordYears]) expect(f(computeStats([]))).toEqual([]);
     // v3.3: 12달을 넘으면 화면이 연도별 한 줄로 묶는다
@@ -118,5 +123,17 @@ describe("숫자 부록(v2.9): 읽씹 리포트·대화 버릇·자주 쓰는 �
       { name: "영희", words: [["netflix", 4]] },
     ]);
     expect(wordRows(computeStats([]))).toEqual([]);
+  });
+
+  it("v3.4 대화 지분: 메시지 많은 순 20명까지, 지분 %·개수, 막대는 1위를 1로. 말한 사람이 둘 미만이면 없다", () => {
+    const s = stats({ total: 400, byPerson: { 철수: 100, 민지: 300 } });
+    expect(shareRows(s)).toEqual([
+      { name: "민지", share: "75%", count: 300, bar: 1 },
+      { name: "철수", share: "25%", count: 100, bar: 1 / 3 },
+    ]);
+    expect(shareRows(stats({ total: 5, byPerson: { 민지: 5 } }))).toEqual([]);
+    expect(shareRows(computeStats([]))).toEqual([]);
+    const many = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`사람${String(i).padStart(2, "0")}`, 100 - i]));
+    expect(shareRows(stats({ total: 2200, byPerson: many }))).toHaveLength(DETAIL_RULES.maxPeople);
   });
 });

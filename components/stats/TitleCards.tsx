@@ -1,8 +1,10 @@
 // '누가 더 ___?' 칭호 카드(v2.9): 하이라이트 아래, 흰 카드 한 장에 칭호를 한 줄씩(구분선) 쌓는다. 칭호는 lib/stats/titles가 통계로 정한다.
 // 읽는 순서는 칭호·기준(dt) → 1위와 값(dd). 이모지는 장식(aria-hidden). 훅이 없어 서버·클라이언트 어디서나 쓴다
+// v3.4: 1:1에서 큰 값이 이기는 칭호는 값 줄 아래 두 사람 색으로 나눈 막대(왼쪽이 1위, 장식)를 단다
 import type { TitleCard } from "@/lib/stats/titles";
+import { PALETTE, SplitBar } from "./charts";
 
-export function TitleCards({ cards }: { cards: TitleCard[] }) {
+export function TitleCards({ cards, colorOf = () => PALETTE.main }: { cards: TitleCard[]; colorOf?: (name: string) => string }) {
   if (cards.length === 0) return null;
   return (
     <section aria-labelledby="report-titles" className="grid min-w-0 grid-cols-1 gap-3">
@@ -20,7 +22,10 @@ export function TitleCards({ cards }: { cards: TitleCard[] }) {
               <span className="text-base font-bold">{c.title}</span>
               <span className="text-[0.875rem] text-ink-soft">{c.desc}</span>
             </dt>
-            <dd className="pl-7 text-[1.0625rem] leading-snug font-bold tabular-nums wrap-anywhere">{c.value}</dd>
+            <dd className="pl-7 text-[1.0625rem] leading-snug font-bold tabular-nums wrap-anywhere">
+              {c.value}
+              {c.split && <SplitBar className="mt-1.5" parts={c.split.map(([name, value]) => ({ value, color: colorOf(name) }))} />}
+            </dd>
           </div>
         ))}
       </dl>

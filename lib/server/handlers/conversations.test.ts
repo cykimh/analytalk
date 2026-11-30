@@ -31,7 +31,17 @@ import { handleStatus } from "./status";
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
+
+/**
+ * 한 테스트에서 대화를 둘 이상 만들 때: 하루 한도는 월 예산 ÷ 남은 날수라 달 초(1·2일)에는 하루 1건뿐이다.
+ * 날짜에 따라 깨지지 않게 시계를 달 중간(서울 11/20 정오)에 두고 흐르게 한다
+ */
+const midMonth = () => {
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  vi.setSystemTime(new Date("2026-11-20T03:00:00Z"));
+};
 
 const create = (cookie: string | null, body: unknown) => request("POST", "/api/conversations", cookie, body);
 const statusOf = (cookie: string, id: string) => request("GET", `/api/conversations/${id}/status`, cookie);
@@ -76,6 +86,7 @@ describe("POST /api/conversations", () => {
   });
 
   it("tone만 다른 같은 대화는 중복이 아니라 새 id(202). findDuplicate에 tone을 넘긴다", async () => {
+    midMonth();
     const h = await harness();
     h.state.manual = true;
     const find = vi.spyOn(h.repo, "findDuplicate");
@@ -147,6 +158,7 @@ describe("POST /api/conversations", () => {
   });
 
   it("전역 정지 중: 같은 payload는 200·기존 id, 새 payload는 countTokens·claim 전에 423. 정지가 풀리면 받는다", async () => {
+    midMonth();
     const h = await harness();
     h.state.manual = true;
     const payload = makePayload(0);
