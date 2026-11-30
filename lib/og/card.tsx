@@ -1,5 +1,5 @@
 // 공유 미리보기 카드 그림(1200×630 PNG, v3.3). 스크랩북 모양: 종이 바탕, 기울어진 흰 카드, 테이프, 형광펜 제목, 폴라로이드 세 장, 케미 온도 동그라미.
-// 글자는 저장소의 Pretendard(woff 서브셋)를 서버에서 읽어 넣는다(satori는 woff2를 못 읽는다). 외부 글꼴·이미지 주소는 쓰지 않는다.
+// 글자는 저장소의 Pretendard(lib/og/fonts의 woff 서브셋)를 서버에서 읽어 넣는다(satori는 woff2를 못 읽는다). 외부 글꼴·이미지 주소는 쓰지 않는다.
 // 이름은 그리지 않는다(OgFacts에 이름이 없다)
 import "server-only";
 import { readFile } from "node:fs/promises";
@@ -13,7 +13,8 @@ export const OG_CONTENT_TYPE = "image/png";
 /** 공유를 끄면 곧 사라지게 짧게. 카톡 같은 곳은 자기 쪽에도 캐시한다 */
 export const OG_CACHE_CONTROL = "public, max-age=300, s-maxage=300";
 
-const FONT_DIR = join(process.cwd(), "node_modules/pretendard/dist/web/static/woff-subset");
+// 저장소 안의 사본(lib/og/fonts, SIL OFL 1.1 — LICENSE.txt 같이). node_modules의 심볼릭 링크는 배포 묶음에 안 들어갈 수 있다
+const FONT_DIR = join(process.cwd(), "lib/og/fonts");
 
 let fonts: Promise<[Buffer, Buffer]> | undefined;
 function loadFonts() {

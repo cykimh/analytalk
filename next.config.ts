@@ -1,10 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // 공유·데모 미리보기 그림(lib/og/card)은 Pretendard woff를 런타임에 읽는다. 배포 묶음에 그 파일이 들어가게 한다
+  // 공유·데모 미리보기 그림(lib/og/card)은 lib/og/fonts의 Pretendard woff를 런타임에 읽는다. 배포 묶음에 그 파일이 들어가게 한다.
+  // 키는 picomatch glob이라 동적 경로의 대괄호는 이스케이프해야 한다("/s/[token]/..."로 쓰면 적용되지 않는다)
   outputFileTracingIncludes: {
-    "/s/[token]/opengraph-image": ["./node_modules/pretendard/dist/web/static/woff-subset/Pretendard-{Regular,Bold}.subset.woff"],
-    "/demo/opengraph-image": ["./node_modules/pretendard/dist/web/static/woff-subset/Pretendard-{Regular,Bold}.subset.woff"],
+    "/s/\\[token\\]/opengraph-image": ["./lib/og/fonts/*.woff"],
+    "/demo/opengraph-image": ["./lib/og/fonts/*.woff"],
   },
   async headers() {
     return [

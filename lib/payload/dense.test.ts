@@ -196,3 +196,18 @@ describe("예산 빌더(Sonnet 500K)에서도 불변식이 유지된다", () => 
     }
   });
 });
+
+describe("큰 1:1 대화(리뷰 I3)", () => {
+  it("20만 개 대화에서 멤버 최소 몫 계산이 제곱으로 느려지지 않는다(시간 상한)", () => {
+    const rand = rng(5);
+    const rows: Raw[] = [];
+    for (let i = 0; i < 200_000; i++) rows.push([i % 2 === 0 ? "민지" : "철수", kst(2022, 1, 1) + i * 600_000, `말 ${i} ${"가나다".repeat(1 + Math.floor(rand() * 3))}`]);
+    const messages = chat(rows);
+    const t0 = performance.now();
+    const p = buildPayload({ messages, tone: "fact", concept: "couple", kind: "pair", tokenBudget: 200_000, tokensPerChar: 1 });
+    const ms = performance.now() - t0;
+    expect(p.members.length).toBe(2);
+    // 고치기 전에는 같은 입력이 10초를 넘었다(줄마다 배열을 통째로 복사). 느린 CI도 넘지 않을 만큼 넉넉하게 둔다
+    expect(ms).toBeLessThan(8000);
+  }, 30_000);
+});

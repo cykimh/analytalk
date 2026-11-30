@@ -717,7 +717,12 @@ function sampleRanges({ chars, days, sessionStart, busyDays, member, hasText, bo
   }
   // 멤버 최소 몫으로 떼어 둘 몫: 멤버마다 (글 줄 수와 MEMBER_FLOOR 중 작은 쪽) × 평균 줄 비용의 합, 상한 budget × SAMPLE_FLOOR_SHARE
   const textByMember = new Map<number, number[]>();
-  for (let i = 0; i < n; i++) if (hasText[i]) textByMember.set(member[i], [...(textByMember.get(member[i]) ?? []), i]);
+  for (let i = 0; i < n; i++) {
+    if (!hasText[i]) continue;
+    const list = textByMember.get(member[i]);
+    if (list) list.push(i);
+    else textByMember.set(member[i], [i]);
+  }
   let reserve = 0;
   for (const idx of textByMember.values()) {
     const sum = idx.reduce((t, i) => t + chars[i] + HEADER_CHARS, 0);

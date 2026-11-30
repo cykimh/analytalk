@@ -966,7 +966,7 @@ describe("buildRequest", () => {
     const rows: ChatMessage[] = [];
     for (let d = 1; d <= 3; d++) {
       for (let k = 0; k < 4; k++) {
-        rows.push({ id: rows.length, ts: kst(d, 20, k * 2), sender: "철수", kind: "text", text: "민찌 오늘 뭐해?", line: rows.length + 1 });
+        rows.push({ id: rows.length, ts: kst(d, 20, k * 2), sender: "철수", kind: "text", text: "민찌야 오늘 뭐해?", line: rows.length + 1 });
         rows.push({ id: rows.length, ts: kst(d, 20, k * 2 + 1), sender: "민지", kind: "text", text: "집에서 쉬는 중 ㅋㅋ", line: rows.length + 1 });
       }
     }
