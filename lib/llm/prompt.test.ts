@@ -277,7 +277,7 @@ describe("buildRequest", () => {
     expect(cards).not.toContain("+ 인정 1");
     expect(cards).not.toContain("마지막 문단은 그래도 인정할 점");
     expect(cards).toContain("잔소리에 하나·둘·셋 번호를 매기지 않고, 사람마다 같은 맺음말로 섹션을 닫지 않는다.");
-  });
+  }, 30_000); // 말투 × 호출마다 프롬프트를 통째로 만든다 — CI 러너에서 5초를 넘긴다(로컬 1~2초)
 
   it("v3.3 별명 칩: system이 persona.title(2~14자)을 알리고 스키마 페르소나 맨 앞에 title이 있다", () => {
     const s = systemOf(buildRequest(payload()));
