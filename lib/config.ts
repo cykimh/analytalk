@@ -50,6 +50,13 @@ export const DEFAULT_EST_COST_USD = 2.2;
 export const MAX_REPORT_RUNS = 3; // 리포트의 유료 실행 상한(처음 1번 + [다시 쓰기] 2번). 넘으면 retry가 429 retry_limit
 export const CYCLE_ANCHOR_DAY = 1; // 크레딧 주기 기준일(서울 00:00 시작). settings.cycle_anchor_day 기본값과 같다
 
+// 관리자 화면(/admin, v3.5). 관리자는 초대 코드의 속성(invites.admin)이다
+export const ADMIN_LABEL_MAX = 40; // 초대 코드 별칭(운영자만 알아보는 이름) 글자 수 상한
+export const ADMIN_MONTHLY_LIMIT_MAX = 1000; // 화면에서 만드는 코드의 월 한도 상한(건)
+export const ADMIN_USD_MAX = 1000; // 주간 상한·월 예산 입력 상한(USD)
+/** [지금 멈추기]가 거는 정지 시각. 이보다 늦은 정지는 '다시 열 때까지'로 보인다(자동 정지는 길어야 다음 주기 시작) */
+export const MANUAL_PAUSE_UNTIL = "9999-12-31T00:00:00.000Z";
+
 // 검증
 export const MAX_QUOTES_PER_REPORT = 30; // 리포트 전체 근거 인용 상한(v2.2: 섹션 최대 10개 × 섹션당 최대 3개라 16 → 30. 분량 단계별 목표는 lib/llm/prompt.ts VOLUMES)
 export const PARTIAL_DROP_RATIO = 0.3; // 문단 30% 이상 삭제되면 partial
@@ -90,6 +97,8 @@ export const TURNSTILE_INVITE_ACTION = "invite";
 // 모델·테스트
 export const DEFAULT_MODEL = "claude-sonnet-5-5";
 export const E2E_INVITE_CODE = "E2ETESTCODE";
+/** 테스트 모드(E2E)에서만 있는 관리자 코드. 운영 DB에는 없다 */
+export const E2E_ADMIN_CODE = "E2EADMINCODE";
 
 /** E2E 테스트 모드. Vercel에서는 절대 켜지지 않는다. */
 export const isE2E = () => process.env.ANALYTALK_E2E === "1" && !process.env.VERCEL;

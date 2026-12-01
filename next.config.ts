@@ -22,6 +22,11 @@ const nextConfig: NextConfig = {
         source: "/demo/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
+      {
+        // 관리자 화면(v3.5): 관리자 코드로만 열리고 검색에 남기지 않는다(페이지 메타 robots와 같이)
+        source: "/admin/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
     ];
   },
 };

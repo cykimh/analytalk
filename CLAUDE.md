@@ -6,7 +6,7 @@
 - UI 컴포넌트 추가: `pnpm dlx shadcn@latest add <컴포넌트>` → `components/ui/` 에 코드로 들어온다 (직접 수정 가능)
 - Supabase 스키마: `analytalk` (`lib/app.ts`의 `APP_SCHEMA`). 브라우저는 DB에 붙지 않고 API만 부른다
   - 서버 DB 접근은 `lib/server/privileged.ts`(service_role secret 키 클라이언트, `server-only`)와 `lib/server/repo.ts`(`AppRepo`)를 거친다. 라우트 본체 `lib/server/handlers/*`는 `lib/server/route.ts`가 `getRepo()`로 넘긴 `deps.repo`만 쓰고, 서버 페이지는 `getRepo()`를 직접 부른다
-  - `getRepo()`: E2E 테스트 모드 → 고정 초대 코드 `memoryRepo`, secret 키 있음 → Supabase, 개발에서 키 없음 → `memoryRepo`(재시작하면 사라짐), 프로덕션에서 키 없음 → 503
+  - `getRepo()`: E2E 테스트 모드 → 고정 초대 코드(일반 `E2E_INVITE_CODE` + 관리자 `E2E_ADMIN_CODE`) `memoryRepo`, secret 키 있음 → Supabase, 개발에서 키 없음 → `memoryRepo`(재시작하면 사라짐), 프로덕션에서 키 없음 → 503
   - `memoryRepo`(E2E·키 없는 개발·테스트용)는 `sideinfra/supabase/migrations/*_analytalk_core.sql`의 함수 규칙을 재현한다. 규칙을 바꾸면 SQL·pgTAP·`repo.ts`·`repo.test.ts`를 함께 고친다
 - **DB 변경은 이 저장소가 아니라 `sideinfra/supabase/migrations` 에 마이그레이션으로 추가한다.**
   모든 테이블은 RLS 를 켠다. analytalk 테이블은 정책이 0개라 service_role(secret 키)만 읽고 쓴다
@@ -29,6 +29,7 @@
 - 실제 대화 파일은 커밋하지 않는다(공개 저장소). 테스트 파일은 줄 모양만 남긴 가짜 대화다
 - 테스트 모드(E2E)는 `ANALYTALK_E2E === "1" && !process.env.VERCEL` 일 때만 켜진다. Vercel에서는 절대 켜지지 않는다
 - 비밀값은 Vercel Sensitive 변수로 둔다. 에이전트는 `.env*`를 읽거나 쓰지 않는다(`.env.example`만 수정)
+- 관리자(v3.5)는 초대 코드의 속성(`invites.admin`)이다. 세션의 코드가 `admin && !revoked`일 때만 `/admin`·`/api/admin/*`(`lib/server/handlers/admin.ts`의 `requireAdmin`). 관리자 코드는 운영 DB에서 직접 켜고, 코드 원문·해시·별칭은 저장소에 적지 않는다. 화면에서 만드는 코드는 관리자가 아니다(코드 원문은 만든 응답에 한 번만)
 
 <!-- BEGIN:nextjs-agent-rules -->
 

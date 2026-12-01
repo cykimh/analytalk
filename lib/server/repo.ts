@@ -2,9 +2,10 @@
 // memoryRepo는 sideinfra/supabase/migrations/20261123063000_analytalk_core.sql + 20261126090000_analytalk_v2.sql의 함수 규칙을 그대로 재현한다.
 // 규칙을 바꾸면 SQL·pgTAP과 이 파일·repo.test.ts를 함께 고친다.
 // v2: 대화당 리포트 한 편. DB는 episodes 표의 n = 1 한 행에 두고(SQL 함수의 p_n은 늘 REPORT_N), 남은 v1 대화의 2~4편 행은 읽지 않는다.
+// v3.5 관리자(20261201120000_analytalk_admin.sql): invites.admin, 관리자 화면의 admin_invites()·admin_overview()도 재현한다.
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { CYCLE_ANCHOR_DAY, E2E_INVITE_CODE, isE2E, MONTHLY_BUDGET_USD, RETENTION_DAYS, WEEKLY_CAP_USD } from "@/lib/config";
+import { CYCLE_ANCHOR_DAY, E2E_ADMIN_CODE, E2E_INVITE_CODE, isE2E, MONTHLY_BUDGET_USD, RETENTION_DAYS, WEEKLY_CAP_USD } from "@/lib/config";
 import { hashCode } from "@/lib/invite/code";
 import { TONE_KEYS, type Tone } from "@/lib/llm/concepts";
 import type { Usage } from "@/lib/llm/cost";
@@ -42,6 +43,34 @@ export interface ConversationRow {
   report: ReportRow;
 }
 
+/** 관리자 화면의 초대 코드 한 줄. 코드 원문·해시는 없다 */
+export interface InviteListRow {
+  id: string;
+  /** 운영자만 알아보는 별칭(실명이 아니다) */
+  label: string;
+  monthlyLimit: number;
+  unlimited: boolean;
+  admin: boolean;
+  createdAt: string | null;
+  revokedAt: string | null;
+  /** 이번 주기 claim 원장 중 한도에 세는 행 수(claim_conversation 4번 invite_limit과 같은 셈법: 지운 대화 포함, excluded 빼고) */
+  used: number;
+}
+
+/** 운영 설정(settings id = 1)과 원가 현황. 설정값은 DB처럼 null일 수 있다 */
+export interface ServiceOverview {
+  pausedUntil: string | null;
+  weeklyCapUsd: number | null;
+  monthlyBudgetUsd: number | null;
+  cycleAnchorDay: number | null;
+  /** 지금 크레딧 주기의 시작일(서울 날짜 YYYY-MM-DD). 기준일이 없으면 null */
+  cycleStart: string | null;
+  /** 이번 주기 원가 합(claim의 하루 건수 판정과 같다: source 무관) */
+  cycleCostUsd: number;
+  /** 최근 7일 원가 합(주간 상한 판정과 같다) */
+  weekCostUsd: number;
+}
+
 export type ClaimOutcome = "created" | "duplicate" | "paused" | "revoked" | "invite_limit" | "global_limit" | "daily_limit";
 /** retry_episode 결과. started면 리포트가 running이 됐다 */
 export type RetryOutcome = "started" | "paused" | "not_startable" | "retry_limit" | "global_limit";
@@ -53,7 +82,8 @@ export type ClaimResult =
 export interface AppRepo {
   ping(): Promise<boolean>;
   findInvite(codeHash: string): Promise<{ id: string; revoked: boolean } | null>;
-  getInvite(id: string): Promise<{ id: string; revoked: boolean; monthlyLimit: number } | null>;
+  /** admin: 관리자 코드(v3.5). 관리자 판정은 admin && !revoked */
+  getInvite(id: string): Promise<{ id: string; revoked: boolean; monthlyLimit: number; admin: boolean } | null>;
   findDuplicate(a: { inviteId: string; payloadSha256: string; concept: string; tone: string; promptVersion: string }): Promise<string | null>;
   /**
    * meta 키는 conversations 열 이름: prompt_version, tone, kind, period_start, period_end, cutoff_at, msg_total, msg_sent, display_names, stats.
@@ -85,7 +115,8 @@ export interface AppRepo {
     usage: Usage | null;
     cost: number;
   }): Promise<void>;
-  setPaused(until: Date): Promise<void>;
+  /** settings.paused_until을 쓴다(set_paused). null이면 정지를 푼다 */
+  setPaused(until: Date | null): Promise<void>;
   /** settings.paused_until. 건 적이 없거나 풀어 두었으면 null. 지난 시각일 수 있다(isPaused로 비교한다) */
   getPausedUntil(): Promise<Date | null>;
   /** 대화·리포트·피드백을 지운다. claim 원장과 사용량 원장은 남는다 */
@@ -96,6 +127,18 @@ export interface AppRepo {
    */
   setShare(id: string, inviteId: string, share: { tokenHash: string | null; expectHash?: string | null }): Promise<boolean>;
   getByShareHash(hash: string): Promise<ConversationRow | null>;
+
+  // ── 관리자 화면(v3.5) ──
+  /** 모든 초대 코드(폐기 포함). 만든 순 최신 먼저(같으면 id 순). 이번 주기 사용 수는 admin_invites()가 센다 */
+  listInvites(): Promise<InviteListRow[]>;
+  /** 새 코드 한 행. DB에는 해시만 넣는다(scripts/invite.ts add와 같은 규칙). 화면에서 만드는 코드는 관리자가 아니다 */
+  createInvite(a: { codeHash: string; label: string; monthlyLimit: number; unlimited: boolean }): Promise<{ id: string }>;
+  /** 아직 폐기 안 된 코드를 폐기하면 true. 없거나 이미 폐기됐으면 false */
+  revokeInvite(id: string): Promise<boolean>;
+  /** 운영 설정과 이번 주기·최근 7일 원가(admin_overview()) */
+  getOverview(): Promise<ServiceOverview>;
+  /** 주간 상한·월 예산을 바꾼다(준 값만) */
+  updateSettings(a: { weeklyCapUsd?: number; monthlyBudgetUsd?: number }): Promise<void>;
 }
 
 /** 지금(now ms) 새 생성을 멈춰 둔 상태인가. claim_conversation의 paused 판정(paused_until > now())과 같은 비교다 */
@@ -123,6 +166,7 @@ const KINDS = new Set(["pair", "group", "work"]);
 
 /** cost_usd_est numeric(10,4)처럼 1만분의 1달러 정수로 들고 있어 합계가 정확하다 */
 const toUnits = (usd: number) => Math.round(usd * 10_000);
+const toUsd = (units: number) => units / 10_000;
 /** ms → 서울 날짜(그날 0시 UTC의 ms로 나타낸다) */
 function seoulDay(ms: number): number {
   const d = new Date(ms + SEOUL_OFFSET_MS);
@@ -135,6 +179,8 @@ function cycleStart(day: number, anchor: number): number {
   const shifted = new Date(day - (anchor - 1) * DAY_MS);
   return Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), 1) + (anchor - 1) * DAY_MS;
 }
+/** 서울 날짜 → YYYY-MM-DD */
+const dayText = (day: number) => new Date(day).toISOString().slice(0, 10);
 function plusMonth(day: number): number {
   const d = new Date(day);
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
@@ -197,23 +243,73 @@ function toRow(c: MemConversation): ConversationRow {
   }) as ConversationRow;
 }
 
+/** memoryRepo에 미리 넣는 초대 코드. label이 없으면 "seed" */
+export interface SeedInvite {
+  code: string;
+  monthlyLimit: number;
+  revoked?: boolean;
+  unlimited?: boolean;
+  admin?: boolean;
+  label?: string;
+}
+
+interface MemInvite {
+  id: string;
+  codeHash: string;
+  label: string;
+  monthlyLimit: number;
+  unlimited: boolean;
+  admin: boolean;
+  createdAt: number;
+  revokedAt: number | null;
+}
+
 /** DB 규칙을 TS로 재현한 저장소. 시각은 Date.now()가 DB의 now()다. pg_cron(fail_stale_episodes·purge_expired)은 돌리지 않는다 */
-export function memoryRepo(seed: { invites?: { code: string; monthlyLimit: number; revoked?: boolean; unlimited?: boolean }[] } = {}): AppRepo {
-  const invites = new Map<string, { id: string; codeHash: string; monthlyLimit: number; revoked: boolean; unlimited: boolean }>();
-  for (const invite of seed.invites ?? []) {
+export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
+  const invites = new Map<string, MemInvite>();
+  const addInvite = (a: Omit<MemInvite, "id" | "createdAt">, now: number) => {
+    // code_hash unique
+    for (const other of invites.values()) if (other.codeHash === a.codeHash) throw new Error("[memoryRepo] code_hash unique");
     const id = randomUUID();
-    invites.set(id, { id, codeHash: hashCode(invite.code), monthlyLimit: invite.monthlyLimit, revoked: invite.revoked ?? false, unlimited: invite.unlimited ?? false });
+    invites.set(id, { id, createdAt: now, ...a });
+    return id;
+  };
+  for (const invite of seed.invites ?? []) {
+    const now = Date.now();
+    addInvite(
+      {
+        codeHash: hashCode(invite.code),
+        label: invite.label ?? "seed",
+        monthlyLimit: invite.monthlyLimit,
+        unlimited: invite.unlimited ?? false,
+        admin: invite.admin ?? false,
+        revokedAt: invite.revoked ? now : null,
+      },
+      now,
+    );
   }
+  /** analytalk.settings(id = 1). 새 DB의 기본값(lib/config와 같다) */
+  const settings = {
+    weeklyCapUsd: WEEKLY_CAP_USD,
+    monthlyBudgetUsd: MONTHLY_BUDGET_USD,
+    cycleAnchorDay: CYCLE_ANCHOR_DAY,
+    pausedUntil: null as number | null,
+  };
   const conversations = new Map<string, MemConversation>();
   /** analytalk.claims. 대화가 지워지면 conversationId만 null이 되고 excluded는 마지막 값으로 굳는다 */
   const claims: { inviteId: string; conversationId: string | null; createdAt: number; excluded: boolean }[] = [];
   /** analytalk.usage_events 중 규칙이 읽는 열. 앱 행뿐이고 모두 리포트(n = 1)의 실행이다 */
   const usage: { conversationId: string | null; at: number; costUnits: number }[] = [];
-  let pausedUntil: number | null = null;
 
   const live = (c: MemConversation, now: number) => c.expiresAt > now;
   const reportOf = (id: string) => conversations.get(id)?.report;
   const sumUnits = (rows: { costUnits: number }[]) => rows.reduce((s, u) => s + u.costUnits, 0);
+  const pausedAt = (now: number) => settings.pausedUntil !== null && settings.pausedUntil > now;
+  /** 지금 크레딧 주기의 시작일(서울 날짜) */
+  const cycleOf = (now: number) => cycleStart(seoulDay(now), settings.cycleAnchorDay);
+  /** 이번 주기 그 코드의 claim 원장 행 중 한도에 세는 수(claim_conversation 4번, admin_invites의 used) */
+  const usedSince = (inviteId: string, cycleFrom: number) =>
+    claims.filter((k) => k.inviteId === inviteId && k.createdAt >= cycleFrom && !k.excluded).length;
   /** start_episode: content는 그대로 둔다(finish_episode가 덮어쓴다) */
   const start = (r: MemReport) => Object.assign(r, { status: "running", errorCode: null, progress: null });
 
@@ -264,13 +360,13 @@ export function memoryRepo(seed: { invites?: { code: string; monthlyLimit: numbe
     },
 
     async findInvite(codeHash) {
-      for (const invite of invites.values()) if (invite.codeHash === codeHash) return { id: invite.id, revoked: invite.revoked };
+      for (const invite of invites.values()) if (invite.codeHash === codeHash) return { id: invite.id, revoked: invite.revokedAt !== null };
       return null;
     },
 
     async getInvite(id) {
       const invite = invites.get(id);
-      return invite ? { id: invite.id, revoked: invite.revoked, monthlyLimit: invite.monthlyLimit } : null;
+      return invite ? { id: invite.id, revoked: invite.revokedAt !== null, monthlyLimit: invite.monthlyLimit, admin: invite.admin } : null;
     },
 
     async findDuplicate(a) {
@@ -288,27 +384,26 @@ export function memoryRepo(seed: { invites?: { code: string; monthlyLimit: numbe
 
       const duplicate = duplicateOf({ inviteId: a.inviteId, sha: a.payloadSha256, concept: a.concept, tone, promptVersion }, now);
       if (duplicate) return { id: duplicate, outcome: "duplicate" };
-      if (pausedUntil !== null && pausedUntil > now) return { id: null, outcome: "paused" };
+      if (pausedAt(now)) return { id: null, outcome: "paused" };
       const invite = invites.get(a.inviteId);
-      if (!invite || invite.revoked) return { id: null, outcome: "revoked" };
+      if (!invite || invite.revokedAt !== null) return { id: null, outcome: "revoked" };
 
       const today = seoulDay(now);
-      const cycle = cycleStart(today, CYCLE_ANCHOR_DAY);
+      const cycle = cycleOf(now);
       const cycleFrom = seoulMidnight(cycle);
       const daysLeft = Math.round((plusMonth(cycle) - today) / DAY_MS);
 
       if (!invite.unlimited) {
-        const used = claims.filter((k) => k.inviteId === a.inviteId && k.createdAt >= cycleFrom && !k.excluded).length;
-        if (used >= invite.monthlyLimit) return { id: null, outcome: "invite_limit" };
+        if (usedSince(a.inviteId, cycleFrom) >= invite.monthlyLimit) return { id: null, outcome: "invite_limit" };
 
         const avg = averageUnits(now, a.estCost);
         const inProgress = inProgressCount(now);
         const weekUnits = sumUnits(usage.filter((u) => u.at > now - 7 * DAY_MS));
-        if (weekUnits + (inProgress + 1) * avg > toUnits(WEEKLY_CAP_USD)) return { id: null, outcome: "global_limit" };
+        if (weekUnits + (inProgress + 1) * avg > toUnits(settings.weeklyCapUsd)) return { id: null, outcome: "global_limit" };
 
         const cycleUnits = sumUnits(usage.filter((u) => u.at >= cycleFrom));
         const todayCount = claims.filter((k) => k.createdAt >= seoulMidnight(today) && !invites.get(k.inviteId)?.unlimited).length;
-        const perDay = Math.floor((toUnits(MONTHLY_BUDGET_USD) - cycleUnits - inProgress * avg) / daysLeft / avg);
+        const perDay = Math.floor((toUnits(settings.monthlyBudgetUsd) - cycleUnits - inProgress * avg) / daysLeft / avg);
         if (todayCount >= perDay) return { id: null, outcome: "daily_limit" };
       }
 
@@ -362,12 +457,12 @@ export function memoryRepo(seed: { invites?: { code: string; monthlyLimit: numbe
     async retryReport(a) {
       if (!(a.estCost > 0) || !(a.maxRuns >= 1)) throw new Error("[memoryRepo] invalid retry args");
       const now = Date.now();
-      if (pausedUntil !== null && pausedUntil > now) return "paused";
+      if (pausedAt(now)) return "paused";
       const c = conversations.get(a.id);
       if (!c || !live(c, now) || !STARTABLE.has(c.report.status)) return "not_startable";
       if (usage.filter((u) => u.conversationId === a.id).length >= a.maxRuns) return "retry_limit";
       const weekUnits = sumUnits(usage.filter((u) => u.at > now - 7 * DAY_MS));
-      if (weekUnits + averageUnits(now, a.estCost) > toUnits(WEEKLY_CAP_USD)) return "global_limit";
+      if (weekUnits + averageUnits(now, a.estCost) > toUnits(settings.weeklyCapUsd)) return "global_limit";
       start(c.report);
       syncExcluded(a.id);
       return "started";
@@ -398,11 +493,11 @@ export function memoryRepo(seed: { invites?: { code: string; monthlyLimit: numbe
     },
 
     async setPaused(until) {
-      pausedUntil = until.getTime();
+      settings.pausedUntil = until === null ? null : until.getTime();
     },
 
     async getPausedUntil() {
-      return pausedUntil === null ? null : new Date(pausedUntil);
+      return settings.pausedUntil === null ? null : new Date(settings.pausedUntil);
     },
 
     async deleteConversation(id, inviteId) {
@@ -431,6 +526,55 @@ export function memoryRepo(seed: { invites?: { code: string; monthlyLimit: numbe
       const now = Date.now();
       for (const c of conversations.values()) if (c.shareTokenHash === hash && live(c, now)) return toRow(c);
       return null;
+    },
+
+    // admin_invites(): order by created_at desc, id
+    async listInvites() {
+      const cycleFrom = seoulMidnight(cycleOf(Date.now()));
+      return [...invites.values()]
+        .sort((x, y) => y.createdAt - x.createdAt || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))
+        .map((i) => ({
+          id: i.id,
+          label: i.label,
+          monthlyLimit: i.monthlyLimit,
+          unlimited: i.unlimited,
+          admin: i.admin,
+          createdAt: new Date(i.createdAt).toISOString(),
+          revokedAt: i.revokedAt === null ? null : new Date(i.revokedAt).toISOString(),
+          used: usedSince(i.id, cycleFrom),
+        }));
+    },
+
+    // 화면에서 만드는 코드는 admin = false(열 기본값)
+    async createInvite(a) {
+      return { id: addInvite({ codeHash: a.codeHash, label: a.label, monthlyLimit: a.monthlyLimit, unlimited: a.unlimited, admin: false, revokedAt: null }, Date.now()) };
+    },
+
+    async revokeInvite(id) {
+      const invite = invites.get(id);
+      if (!invite || invite.revokedAt !== null) return false;
+      invite.revokedAt = Date.now();
+      return true;
+    },
+
+    // admin_overview(): 이번 주기 원가는 claim의 v_cycle_cost, 최근 7일은 v_week_cost와 같은 범위다
+    async getOverview() {
+      const now = Date.now();
+      const cycle = cycleOf(now);
+      return {
+        pausedUntil: settings.pausedUntil === null ? null : new Date(settings.pausedUntil).toISOString(),
+        weeklyCapUsd: settings.weeklyCapUsd,
+        monthlyBudgetUsd: settings.monthlyBudgetUsd,
+        cycleAnchorDay: settings.cycleAnchorDay,
+        cycleStart: dayText(cycle),
+        cycleCostUsd: toUsd(sumUnits(usage.filter((u) => u.at >= seoulMidnight(cycle)))),
+        weekCostUsd: toUsd(sumUnits(usage.filter((u) => u.at > now - 7 * DAY_MS))),
+      };
+    },
+
+    async updateSettings(a) {
+      if (a.weeklyCapUsd !== undefined) settings.weeklyCapUsd = a.weeklyCapUsd;
+      if (a.monthlyBudgetUsd !== undefined) settings.monthlyBudgetUsd = a.monthlyBudgetUsd;
     },
   };
 }
@@ -493,6 +637,29 @@ function fromDb(row: DbConversation): ConversationRow | null {
   };
 }
 
+/** admin_invites() 한 행 */
+interface DbInviteRow {
+  id: string;
+  label: string;
+  monthly_limit: number;
+  unlimited: boolean;
+  admin: boolean;
+  created_at: string | null;
+  revoked_at: string | null;
+  used: number | string;
+}
+
+/** admin_overview() 한 행. numeric은 숫자나 문자열로 온다 */
+interface DbOverview {
+  paused_until: string | null;
+  weekly_cap_usd: number | string | null;
+  monthly_budget_usd: number | string | null;
+  cycle_anchor_day: number | null;
+  cycle_start: string | null;
+  cycle_cost: number | string;
+  week_cost: number | string;
+}
+
 function supabaseRepo(db: PrivilegedDb): AppRepo {
   const nowIso = () => new Date().toISOString();
   const conversations = () => db.from("conversations");
@@ -509,8 +676,8 @@ function supabaseRepo(db: PrivilegedDb): AppRepo {
 
     async getInvite(id) {
       if (!UUID.test(id)) return null;
-      const data = check("getInvite", await db.from("invites").select("id, revoked_at, monthly_limit").eq("id", id).maybeSingle());
-      return data ? { id: data.id, revoked: data.revoked_at !== null, monthlyLimit: data.monthly_limit } : null;
+      const data = check("getInvite", await db.from("invites").select("id, revoked_at, monthly_limit, admin").eq("id", id).maybeSingle());
+      return data ? { id: data.id, revoked: data.revoked_at !== null, monthlyLimit: data.monthly_limit, admin: data.admin === true } : null;
     },
 
     async findDuplicate(a) {
@@ -585,7 +752,7 @@ function supabaseRepo(db: PrivilegedDb): AppRepo {
     },
 
     async setPaused(until) {
-      check("setPaused", await db.rpc("set_paused", { p_until: until.toISOString() }));
+      check("setPaused", await db.rpc("set_paused", { p_until: until === null ? null : until.toISOString() }));
     },
 
     async getPausedUntil() {
@@ -624,20 +791,84 @@ function supabaseRepo(db: PrivilegedDb): AppRepo {
       );
       return data ? fromDb(data as unknown as DbConversation) : null;
     },
+
+    async listInvites() {
+      const rows = check("listInvites", await db.rpc("admin_invites")) as DbInviteRow[] | null;
+      return (rows ?? []).map((r) => ({
+        id: r.id,
+        label: r.label,
+        monthlyLimit: r.monthly_limit,
+        unlimited: r.unlimited,
+        admin: r.admin,
+        createdAt: isoOf(r.created_at),
+        revokedAt: isoOf(r.revoked_at),
+        used: Number(r.used),
+      }));
+    },
+
+    async createInvite(a) {
+      const data = check(
+        "createInvite",
+        await db
+          .from("invites")
+          .insert({ code_hash: a.codeHash, label: a.label, monthly_limit: a.monthlyLimit, unlimited: a.unlimited })
+          .select("id")
+          .single(),
+      ) as { id: string };
+      return { id: data.id };
+    },
+
+    async revokeInvite(id) {
+      if (!UUID.test(id)) return false;
+      const data = check(
+        "revokeInvite",
+        await db.from("invites").update({ revoked_at: nowIso() }).eq("id", id).is("revoked_at", null).select("id"),
+      );
+      return (data ?? []).length > 0;
+    },
+
+    async getOverview() {
+      const rows = check("getOverview", await db.rpc("admin_overview")) as DbOverview[] | null;
+      const r = rows?.[0];
+      if (!r) throw new Error("[repo] getOverview 실패 (no_settings)");
+      return {
+        pausedUntil: isoOf(r.paused_until),
+        weeklyCapUsd: num(r.weekly_cap_usd),
+        monthlyBudgetUsd: num(r.monthly_budget_usd),
+        cycleAnchorDay: num(r.cycle_anchor_day),
+        cycleStart: r.cycle_start,
+        cycleCostUsd: Number(r.cycle_cost),
+        weekCostUsd: Number(r.week_cost),
+      };
+    },
+
+    async updateSettings(a) {
+      const values: Record<string, number> = {};
+      if (a.weeklyCapUsd !== undefined) values.weekly_cap_usd = a.weeklyCapUsd;
+      if (a.monthlyBudgetUsd !== undefined) values.monthly_budget_usd = a.monthlyBudgetUsd;
+      if (Object.keys(values).length === 0) return;
+      check("updateSettings", await db.from("settings").update(values).eq("id", 1));
+    },
   };
 }
 
 // ===== 선택 =====
 
 // 개발 서버가 다시 컴파일돼도 memoryRepo가 유지되게 전역에 둔다. 저장소 모양이 바뀌면 키 버전을 올린다
-// V2: getPausedUntil 추가, V3: retryEpisode 추가, V4: 리포트 한 행(startReport·finishReport…)·tone
-const memory = globalThis as unknown as { analytalkRepoV4?: AppRepo; analytalkDevRepoV4?: AppRepo };
+// V2: getPausedUntil 추가, V3: retryEpisode 추가, V4: 리포트 한 행(startReport·finishReport…)·tone, V5: 관리자(admin·목록·설정)
+const memory = globalThis as unknown as { analytalkRepoV5?: AppRepo; analytalkDevRepoV5?: AppRepo };
+
+/** 테스트 모드의 고정 초대 코드: 일반 코드 하나 + 관리자 코드 하나(둘 다 월 99건) */
+export const E2E_SEED_INVITES: SeedInvite[] = [
+  { code: E2E_INVITE_CODE, monthlyLimit: 99, label: "E2E 일반" },
+  { code: E2E_ADMIN_CODE, monthlyLimit: 99, label: "E2E 관리자", admin: true },
+];
 
 /** E2E → 고정 코드 memoryRepo, secret 키 있음 → Supabase, 개발에서 키 없음 → memoryRepo, 프로덕션에서 키 없음 → NotReadyError(503) */
 export function getRepo(): AppRepo {
-  if (isE2E()) return (memory.analytalkRepoV4 ??= memoryRepo({ invites: [{ code: E2E_INVITE_CODE, monthlyLimit: 99 }] }));
+  if (isE2E()) return (memory.analytalkRepoV5 ??= memoryRepo({ invites: E2E_SEED_INVITES }));
   const db = privilegedDb();
   if (db) return supabaseRepo(db);
   if (process.env.NODE_ENV === "production") throw new NotReadyError("Supabase secret 키가 없다");
-  return (memory.analytalkDevRepoV4 ??= memoryRepo());
+  return (memory.analytalkDevRepoV5 ??= memoryRepo());
 }

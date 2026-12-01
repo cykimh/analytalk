@@ -36,14 +36,23 @@ export async function handleInvite(req: Request, deps: HandlerDeps): Promise<Han
   return { status: 200, body: { ok: true }, headers: { "set-cookie": sessionCookie(value, deps.production) } };
 }
 
+/** 세션 쿠키 서명·만료와 코드 폐기 여부를 확인하고 그 초대 코드를 돌려준다. 쿠키가 없거나 틀렸거나 폐기됐으면 null */
+export async function sessionInvite(
+  req: Request,
+  deps: Pick<HandlerDeps, "repo" | "secrets" | "now">,
+): Promise<{ id: string; admin: boolean } | null> {
+  const session = verifySession(readCookie(req.headers.get("cookie"), SESSION_COOKIE), deps.secrets.session, deps.now());
+  if (!session) return null;
+  const invite = await deps.repo.getInvite(session.inviteId);
+  if (!invite || invite.revoked) return null;
+  return { id: invite.id, admin: invite.admin };
+}
+
 /** 세션 쿠키 서명·만료와 코드 폐기 여부를 확인한다. 실패하면 { status: 401 } */
 export async function requireInvite(
   req: Request,
   deps: Pick<HandlerDeps, "repo" | "secrets" | "now">,
 ): Promise<{ inviteId: string } | { status: 401 }> {
-  const session = verifySession(readCookie(req.headers.get("cookie"), SESSION_COOKIE), deps.secrets.session, deps.now());
-  if (!session) return { status: 401 };
-  const invite = await deps.repo.getInvite(session.inviteId);
-  if (!invite || invite.revoked) return { status: 401 };
-  return { inviteId: invite.id };
+  const invite = await sessionInvite(req, deps);
+  return invite ? { inviteId: invite.id } : { status: 401 };
 }

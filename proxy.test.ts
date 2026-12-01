@@ -55,7 +55,7 @@ describe("proxy CSP", () => {
 });
 
 describe("proxy 초대 게이트", () => {
-  it.each(["/new", "/c/x", "/c/abc/report"])("쿠키가 없으면 %s를 /로 보낸다", (path) => {
+  it.each(["/new", "/c/x", "/c/abc/report", "/admin"])("쿠키가 없으면 %s를 /로 보낸다", (path) => {
     const res = proxy(request(path));
     expect(res.status).toBe(307);
     expect(getRedirectUrl(res)).toBe(`${ORIGIN}/`);
@@ -74,7 +74,7 @@ describe("proxy 초대 게이트", () => {
   });
 
   it("서명이 맞으면 통과시킨다(폐기 여부는 API·페이지가 확인한다)", () => {
-    for (const path of ["/new", "/c/abc/report"]) {
+    for (const path of ["/new", "/c/abc/report", "/admin"]) {
       const res = proxy(request(path, validCookie()));
       expect(getRedirectUrl(res)).toBeNull();
       expect(res.headers.get("x-middleware-next")).toBe("1");
@@ -96,11 +96,14 @@ describe("proxy 초대 게이트", () => {
     expect(getRedirectUrl(proxy(request("/new", validCookie())))).toBe(`${ORIGIN}/`);
   });
 
-  it.each(["/", "/about", "/demo", "/s/token", "/api/conversations", "/news", "/cx", "/newx", "/demo/x"])("쿠키 없이도 %s는 막지 않는다", (path) => {
-    const res = proxy(request(path));
-    expect(getRedirectUrl(res)).toBeNull();
-    expect(nonceOf(res.headers.get("content-security-policy"))).toBeTruthy();
-  });
+  it.each(["/", "/about", "/demo", "/s/token", "/api/conversations", "/api/admin/settings", "/news", "/cx", "/newx", "/demo/x", "/administrator"])(
+    "쿠키 없이도 %s는 막지 않는다(API는 핸들러가 401로 막는다)",
+    (path) => {
+      const res = proxy(request(path));
+      expect(getRedirectUrl(res)).toBeNull();
+      expect(nonceOf(res.headers.get("content-security-policy"))).toBeTruthy();
+    },
+  );
 });
 
 describe("proxy matcher", () => {
@@ -113,7 +116,7 @@ describe("proxy matcher", () => {
   });
 
   it("페이지와 API는 모두 지난다", () => {
-    for (const path of ["/", "/new", "/c/x", "/c/x/report", "/s/token", "/about", "/demo", "/api/conversations", "/api/health"]) {
+    for (const path of ["/", "/new", "/c/x", "/c/x/report", "/s/token", "/about", "/demo", "/admin", "/api/conversations", "/api/health", "/api/admin/invites"]) {
       expect(matches(path), path).toBe(true);
     }
   });
