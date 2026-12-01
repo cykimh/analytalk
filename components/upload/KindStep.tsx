@@ -1,7 +1,7 @@
 "use client";
 
 // 방 종류와 리포트 말투를 고른다. 직장·팀은 AI가 꺼져 있어 말투를 묻지 않는다.
-// 말투는 모두 방 밖의 제3자가 바라본 컨셉이다(PICKABLE_TONES 순서 6개, 기본 잔소리하는 친구. v3.4 팩폭 디스 래퍼).
+// 말투는 모두 방 밖의 제3자가 바라본 컨셉이다(PICKABLE_TONES 순서 6개, 기본 잔소리하는 친구. v3.4 쌍욕하는 상사).
 // v2.3: 담임의 생활기록부(record)는 담임 선생님(warm)으로 합쳐 고르기에서 뺐다
 import { PICKABLE_TONES, type PickableTone, TONES } from "@/lib/llm/concepts";
 import { type Kind, KIND_LABEL } from "./flow";
@@ -15,7 +15,7 @@ const KIND_NOTE: Record<Kind, string> = {
 
 const TONE_NOTE: Record<PickableTone, string> = {
   fact: "행동을 꼬집는 잔소리. “답장 늦는 거 다 보여”",
-  roast: "봐주는 말 없는 팩트 폭행 랩. “읽씹 챔피언 확정, 반박 불가”",
+  roast: "가장 센 말투. 팩트에 쌍욕을 퍼붓는 꼰대 상사. “ㅅㅂ 보고는 빠른데 알맹이가 좆도 없잖아”",
   warm: "학생마다 다정하고 구체적인 종합 의견, 칭찬과 고칠 점을 함께",
   show: "과장된 비유와 별명, 자막 같은 한 줄",
   docu: "“이 무리는 해가 지면 비로소 활발해진다”",
