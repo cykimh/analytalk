@@ -122,7 +122,8 @@ describe("compareLineStyles(v2.7)", () => {
     const r = compareLineStyles(messages, "group", "fact", s);
     expect(r.compact).toBe(measurePayload(messages, "group", "fact", s).msgSent);
     expect(r.plain).toBe(measurePayload(messages, "group", "fact", s, false).msgSent);
-    expect(r.compact).toBeGreaterThan(r.plain * 1.2);
+    // v3.6: 한 줄에 하나씩인 모양도 같은 분 줄의 시각 칸이 빠져 짧아져 차이가 20% 넘게 → 13%쯤으로 줄었다
+    expect(r.compact).toBeGreaterThan(r.plain * 1.1);
     expect(r.gainPct).toBeCloseTo(((r.compact - r.plain) / r.plain) * 100, 1);
   });
 

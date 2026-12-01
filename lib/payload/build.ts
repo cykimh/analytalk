@@ -10,6 +10,9 @@
 //   v3.3: 이 셋으로도 안 들어가 고를 때는 3단계(dense)를 쓴다: 2단계 줄에 더해 긴 글을 앞 TEXT_MAX_CHARS자 + "…"로 자르고,
 //     같은 사람이 같은 분에 같은 글을 연달아 보낸 것(정확히 같은 글)을 한 칸 `글×n`으로 접는다(첫 번째가 그 메시지, 근거로 쓸 수 있다).
 //   payloadIndex는 묶음을 메시지마다 풀어 제 번호·본문을 기억한다(접은 칸은 근거로 쓰지 않는다). msgSent는 줄이 덮는 원본 메시지 수다.
+// v3.6(시각 줄이기, 줄 머리가 transcript 글자의 절반이라): 같은 날 바로 윗줄과 시각이 같으면 시각 칸을 빼고(`m<id>|<기호>|<본문>`),
+//   시(時)만 같으면 분만 쓴다(`m<id>|:mm|<기호>|<본문>`). 날짜 헤더 바로 아래 줄은 늘 HH:mm이다. 읽을 때는 윗줄 시각을 이어 받아
+//   모든 줄의 시각이 그대로 정확하다(근거 카드의 시각이 맞다). 예전 모양(모든 줄 HH:mm)도 그대로 읽는다.
 import {
   MAX_PAYLOAD_BYTES,
   MEMBER_FLOOR,
@@ -70,31 +73,45 @@ export interface Payload {
   maskCounts: Record<string, number>;
 }
 
-const MESSAGE_LINE = /^m(\d+)(?:\+([1-9]\d*))?\|(\d{2}:\d{2})\|([A-Z]{1,3})\|(.*)$/u;
+/** v3.6: 시각 칸은 `HH:mm|`, `:mm|`(윗줄과 같은 시), 없음(윗줄과 같은 분) 중 하나다 */
+const MESSAGE_LINE = /^m(\d+)(?:\+([1-9]\d*))?\|(?:(\d{2}:\d{2}|:\d{2})\|)?([A-Z]{1,3})\|(.*)$/u;
 const DAY_HEADER = /^# (\d{4}-\d{2}-\d{2})$/;
 
 /**
  * message의 header는 이 줄 앞의 가장 가까운 날짜 헤더(YYYY-MM-DD)이고, 없으면 null이다.
- * more는 묶음 줄(`m<id>+<k>`)의 k다: 이 줄은 id부터 id + k까지 k + 1개 메시지를 덮는다. 한 메시지 줄은 0
+ * more는 묶음 줄(`m<id>+<k>`)의 k다: 이 줄은 id부터 id + k까지 k + 1개 메시지를 덮는다. 한 메시지 줄은 0.
+ * time은 늘 HH:mm이다(v3.6: 줄인 시각 칸은 윗줄 시각을 이어 받아 푼다)
  */
 export type BlockLine =
   | { type: "header"; date: string }
   | { type: "message"; ref: string; id: number; more: number; time: string; code: string; body: string; header: string | null }
   | { type: "bad" };
 
-/** anchors·transcript 한 덩어리를 줄 단위로 읽는다. 빈 문자열은 줄 0개 */
+/**
+ * anchors·transcript 한 덩어리를 줄 단위로 읽는다. 빈 문자열은 줄 0개.
+ * v3.6: 시각 칸이 없거나 `:mm`인 줄은 같은 날 윗줄의 시각(시)을 이어 받는다. 이어 받을 시각이 없으면(날짜 헤더 바로 아래 등) bad
+ */
 export function readBlock(block: string): BlockLine[] {
   if (block === "") return [];
   let header: string | null = null;
+  let clock: string | null = null;
   return block.split("\n").map((line): BlockLine => {
     const h = DAY_HEADER.exec(line);
     if (h) {
       header = h[1];
+      clock = null;
       return { type: "header", date: h[1] };
     }
     const m = MESSAGE_LINE.exec(line);
     if (!m) return { type: "bad" };
-    return { type: "message", ref: `m${m[1]}`, id: Number(m[1]), more: m[2] ? Number(m[2]) : 0, time: m[3], code: m[4], body: m[5], header };
+    const shown = m[3];
+    if (shown === undefined) {
+      if (clock === null) return { type: "bad" };
+    } else if (shown.startsWith(":")) {
+      if (clock === null) return { type: "bad" };
+      clock = `${clock.slice(0, 2)}${shown}`;
+    } else clock = shown;
+    return { type: "message", ref: `m${m[1]}`, id: Number(m[1]), more: m[2] ? Number(m[2]) : 0, time: clock, code: m[4], body: m[5], header };
   });
 }
 
@@ -240,9 +257,11 @@ function kst(ts: number): { day: string; time: string; iso: string } {
 type ChatLine = ChatMessage & { sender: string };
 interface Rendered {
   day: string;
-  /** 줄 머리 `m<id>|HH:mm|<기호>|`(묶음이면 `m<id>+<k>|…`). line = head + 본문 */
+  /** 줄 머리 `m<id>|HH:mm|<기호>|`(묶음이면 `m<id>+<k>|…`). line = head + 본문. 시각 칸은 joinBlock이 줄인다(v3.6, clockOf) */
   head: string;
   line: string;
+  /** 줄 머리의 시각 HH:mm(덮는 첫 메시지) */
+  time: string;
   /** 이 줄이 덮는 메시지의 가린 개수 합 */
   masked: MaskCounts;
   /** 이 줄이 덮는 첫 메시지의 chat 자리와 덮는 메시지 수(chat에서 이어진 자리, 번호도 1씩 이어진다) */
@@ -392,14 +411,30 @@ function compactUnits(chat: ChatLine[], pieces: Piece[], stamp: Stamp[], style: 
 const headOf = (u: Unit, chat: ChatLine[], stamp: Stamp[], codes: Map<string, string>) =>
   `m${chat[u.from].id}${u.to - u.from > 1 ? `+${u.to - u.from - 1}` : ""}|${stamp[u.from].time}|${codes.get(chat[u.from].sender)!}|`;
 
-/** 줄 전부를 joinBlock했을 때의 글자 수(줄마다 머리 + 본문 + 줄바꿈, 날짜가 바뀔 때마다 헤더). 줄 글을 만들지 않고 센다 */
+/** 시각 칸 `HH:mm|`의 글자 수(줄이지 않은 모양) */
+const CLOCK_CHARS = "HH:mm|".length;
+
+/**
+ * v3.6 줄 머리의 시각 칸. prev는 같은 날 바로 윗줄의 시각(날짜 헤더 바로 아래 줄이면 null).
+ * 윗줄과 같은 분이면 빈 글자, 같은 시(時)면 `:mm|`, 아니면 `HH:mm|`
+ */
+function clockOf(time: string, prev: string | null): string {
+  if (prev === time) return "";
+  if (prev !== null && prev.slice(0, 2) === time.slice(0, 2)) return `${time.slice(2)}|`;
+  return `${time}|`;
+}
+
+/** 줄 전부를 joinBlock했을 때의 글자 수(줄마다 머리 + 본문 + 줄바꿈, 날짜가 바뀔 때마다 헤더, v3.6 시각 칸은 윗줄에 따라 줄인다). 줄 글을 만들지 않고 센다 */
 function unitsCost(units: Unit[], chat: ChatLine[], stamp: Stamp[], codes: Map<string, string>): number {
   let sum = 0;
   units.forEach((u, k) => {
     const more = u.to - u.from - 1;
-    const head = 1 + String(chat[u.from].id).length + (more > 0 ? 1 + String(more).length : 0) + 7 + codes.get(chat[u.from].sender)!.length + 1;
+    const before = k > 0 ? stamp[units[k - 1].from] : null;
+    const prev = before !== null && before.day === stamp[u.from].day ? before.time : null;
+    const clock = clockOf(stamp[u.from].time, prev).length;
+    const head = 1 + String(chat[u.from].id).length + (more > 0 ? 1 + String(more).length : 0) + 1 + clock + codes.get(chat[u.from].sender)!.length + 1;
     sum += head + u.chars + 1;
-    if (k === 0 || stamp[units[k - 1].from].day !== stamp[u.from].day) sum += HEADER_CHARS;
+    if (prev === null) sum += HEADER_CHARS;
   });
   return sum;
 }
@@ -409,7 +444,13 @@ function renderUnit(u: Unit, chat: ChatLine[], stamp: Stamp[], codes: Map<string
   const head = headOf(u, chat, stamp, codes);
   const count = u.to - u.from;
   const body = count === 1 ? u.parts[0].body : u.parts.map((p) => p.text).join(BUNDLE_SEP);
-  return { day: stamp[u.from].day, head, line: head + body, masked: u.masked, from: u.from, count };
+  return { day: stamp[u.from].day, head, line: head + body, time: stamp[u.from].time, masked: u.masked, from: u.from, count };
+}
+
+/** 줄 글에서 시각 칸을 clockOf로 줄인 것(줄 머리 `m<id>[+<k>]|` 바로 뒤가 `HH:mm|`다) */
+function clockedLine(r: Rendered, prev: string | null): string {
+  const at = r.head.indexOf("|") + 1;
+  return `${r.line.slice(0, at)}${clockOf(r.time, prev)}${r.line.slice(at + CLOCK_CHARS)}`;
 }
 
 // 자른 본문 끝에서 뗄 글자. 가리기 규칙(링크·이메일·숫자 묶음)의 머리와 끝이 이 글자들이라, 이것들을 떼면
@@ -426,13 +467,18 @@ function cutLine(r: Rendered, n: number): Rendered {
   return { ...r, line: `${r.head}${body.replace(CUT_TAIL, "")}…` };
 }
 
-/** 날짜가 바뀔 때마다 헤더를 넣어 줄을 잇는다 */
+/** 날짜가 바뀔 때마다 헤더를 넣어 줄을 잇는다. v3.6: 시각 칸은 같은 날 바로 윗줄(이 덩어리 안에서)에 따라 줄인다(clockOf) */
 function joinBlock(items: Rendered[]): string {
   const out: string[] = [];
   let day: string | null = null;
+  let prev: string | null = null;
   for (const r of items) {
-    if (r.day !== day) out.push(`# ${(day = r.day)}`);
-    out.push(r.line);
+    if (r.day !== day) {
+      out.push(`# ${(day = r.day)}`);
+      prev = null;
+    }
+    out.push(clockedLine(r, prev));
+    prev = r.time;
   }
   return out.join("\n");
 }
@@ -550,9 +596,15 @@ function assemble(chat: ChatLine[], stats: ChatStats, input: BuildInput): Payloa
     .sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1))
     .slice(0, SAMPLE_BUSY_DAYS)
     .map(([d]) => d);
+  // v3.6: 줄 글자 수는 시각 칸을 같은 날 바로 앞 줄에 따라 줄인 것이다. 구간 첫 줄은 앞 줄이 빠질 수 있어 HH:mm을 다 쓰는 몫(fresh)을 더 센다
+  const clockSaved = rendered.map((r, i) => {
+    const prev = i > 0 && rendered[i - 1].day === r.day ? rendered[i - 1].time : null;
+    return CLOCK_CHARS - clockOf(r.time, prev).length;
+  });
   const ranges = sampleRanges(
     {
-      chars: rendered.map(lineChars),
+      chars: rendered.map((r, i) => lineChars(r) - clockSaved[i]),
+      fresh: clockSaved,
       days: rendered.map((r) => r.day),
       // 줄이 덮는 첫 메시지가 앞 메시지(뺀 반응·미디어 포함)와 SILENCE_GAP_MS 이상 떨어졌으면 대화가 시작하는 곳이다
       sessionStart: rendered.map((r) => r.from === 0 || chat[r.from].ts - chat[r.from - 1].ts >= SILENCE_GAP_MS),
@@ -599,8 +651,10 @@ const HEADER_CHARS = "# YYYY-MM-DD".length + 1;
 
 /** 고르는 단위는 줄이다(v2.7: 묶음 줄은 메시지 여러 개). 아래 "메시지"는 그 줄이다 */
 interface SampleInput {
-  /** 메시지(줄)마다 줄 글자 수 + 1(줄바꿈) */
+  /** 메시지(줄)마다 줄 글자 수 + 1(줄바꿈). v3.6: 시각 칸은 같은 날 바로 앞 줄에 따라 줄인 글자 수다 */
   chars: number[];
+  /** v3.6: 줄이 구간 첫 줄일 때 더 드는 글자 수(바로 앞 줄이 빠지면 시각 칸을 HH:mm으로 다 쓴다). 0 이상 */
+  fresh: number[];
   /** 메시지(줄)마다 KST 날짜 YYYY-MM-DD */
   days: string[];
   /** 메시지(줄)마다 대화가 시작하는 곳인가(첫 메시지이거나 앞 메시지와 SILENCE_GAP_MS 이상 떨어짐) */
@@ -655,9 +709,10 @@ function weightedShares(need: number[], weight: number[], total: number): number
  * 3.5 (v3.3) 멤버 최소 몫: 줄이 MEMBER_FLOOR보다 적게 든 멤버는 기간 전체에서 길고 서로 다른 글 줄을 고루 보충한다
  * 4. 합치고 남은 몫(겹침·자투리)으로 최근 구간을 더 거꾸로 늘린다
  * 구간마다 따로 센 비용(날짜 헤더 포함)의 합은 합친 덩어리의 비용 이상이라, 몫의 합이 budget 이하면 합친 덩어리도 budget 이하다
- * (합친 덩어리의 헤더는 이웃한 두 줄의 날짜가 다를 때나 구간 첫머리에만 생기고, 그 자리는 어느 구간에서든 이미 헤더로 셌다)
+ * (합친 덩어리의 헤더는 이웃한 두 줄의 날짜가 다를 때나 구간 첫머리에만 생기고, 그 자리는 어느 구간에서든 이미 헤더로 셌다.
+ * v3.6 시각 칸도 같다: 구간 첫 줄은 fresh까지 세어 HH:mm을 다 쓰는 몫이고, 합쳐서 앞 줄이 붙으면 그보다 짧아질 뿐이다)
  */
-function sampleRanges({ chars, days, sessionStart, busyDays, member, hasText, body }: SampleInput, budget: number): [number, number][] {
+function sampleRanges({ chars, fresh, days, sessionStart, busyDays, member, hasText, body }: SampleInput, budget: number): [number, number][] {
   const n = chars.length;
   // pre[i] = chars[0..i) 합, change[i] = 1..i 중 앞 줄과 날짜가 다른 줄 수
   const pre = new Array<number>(n + 1).fill(0);
@@ -667,7 +722,7 @@ function sampleRanges({ chars, days, sessionStart, busyDays, member, hasText, bo
     if (i > 0) change[i] = change[i - 1] + (days[i] !== days[i - 1] ? 1 : 0);
   }
   /** [a, b)만 joinBlock했을 때의 글자 수 */
-  const cost = (a: number, b: number) => (a >= b ? 0 : pre[b] - pre[a] + HEADER_CHARS * (1 + change[b - 1] - change[a]));
+  const cost = (a: number, b: number) => (a >= b ? 0 : pre[b] - pre[a] + HEADER_CHARS * (1 + change[b - 1] - change[a]) + fresh[a]);
   /** a부터 앞으로 늘려 cap 안에 드는 가장 먼 끝(lim 이하). 비용은 b에 대해 커지기만 해서 이분 탐색한다 */
   const growForward = (a: number, lim: number, cap: number) => {
     let lo = a;
@@ -827,11 +882,14 @@ function sampleRanges({ chars, days, sessionStart, busyDays, member, hasText, bo
     const i = last[0] - 1;
     const prevRange = merged.length > 1 ? merged[merged.length - 2] : null;
     const p = prevRange ? prevRange[1] - 1 : null;
-    const delta = chars[i] + headerAt(i, p) + headerAt(last[0], i) - headerAt(last[0], p);
+    // v3.6: 새 첫 줄 i는 fresh[i]를 더 세고, 앞 줄 i가 붙은 옛 첫 줄은 fresh를 덜어 낸다(같은 날이면 줄인 시각, 아니면 헤더 아래라 fresh가 0)
+    const delta = chars[i] + fresh[i] - fresh[last[0]] + headerAt(i, p) + headerAt(last[0], i) - headerAt(last[0], p);
     if (used + delta > budget) break;
     used += delta;
     last[0] = i;
     if (prevRange && prevRange[1] === i) {
+      // 앞 구간에 붙으면 i도 첫 줄이 아니다(바로 앞 줄 i - 1이 있다)
+      used -= fresh[i];
       last[0] = prevRange[0];
       merged.splice(merged.length - 2, 1);
     }

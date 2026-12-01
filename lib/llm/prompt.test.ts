@@ -75,7 +75,7 @@ const codesOf = (p: Payload, names: string[]) => names.map((n) => memberCodes(p.
 /** 40명 × 60개월 단톡: 예산이 작아 전체 기간에서 골라 보낸다(v2.7: 혼자 보낸 사진·이모티콘을 빼고 600개(v3.3 멤버 최소 몫·최근 가중치 뒤 649 → 600), medium 분량) */
 const bigPayload = (tone: PickableTone = "fact") =>
   buildPayload({ messages: syntheticGroupChat(40, 60), tone, concept: "group", kind: "group", tokenBudget: 20_000, tokensPerChar: 1 });
-/** 같은 40명 단톡을 예산을 키워 6,641개 보낸다(full 분량) */
+/** 같은 40명 단톡을 예산을 키워 더 많이 보낸다(full 분량) */
 const hugePayload = (tone: PickableTone = "fact") =>
   buildPayload({ messages: syntheticGroupChat(40, 60), tone, concept: "group", kind: "group", tokenBudget: 200_000, tokensPerChar: 1 });
 /** 1:1 800일 = 1,600개(full 분량) */
@@ -180,7 +180,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-20");
+    expect(PROMPT_VERSION).toBe("2026-12-report-21");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -758,8 +758,9 @@ describe("buildRequest", () => {
     expect(ins(medium, "intro")).toContain("- nag_open 「첫 잔소리」: 섹션 하나, about은 group(1:1이면 pair), 문단 3~4개. ");
     expect(ins(medium, "outro")).toContain("분량: 이번 응답은 마무리 섹션 1개다.");
     expect(ins(medium, "people")).toContain("이번 응답의 본문(문단 글)은 적어도 2,250자, 많아야 6,000자다. 근거 인용은 섹션마다 1~3개");
-    expect(medium.msgSent).toBe(600);
-    expect(ins(medium, "intro")).toContain("재료: 보낸 대화가 600개로 많지 않다.");
+    // v3.6: 시각 칸을 줄여 같은 예산에 600 → 616개
+    expect(medium.msgSent).toBe(616);
+    expect(ins(medium, "intro")).toContain("재료: 보낸 대화가 616개로 많지 않다.");
   });
 
   it("문단 합계(v2.5, 호출마다): 구성 줄이 시키는 최대 문단 수 × 400자가 그 호출의 본문 상한이고, full은 그 호출의 출력 창(①은 0초 시작, 나머지는 ①의 첫 토큰 뒤 시작) 안이다", () => {

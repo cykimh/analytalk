@@ -135,8 +135,8 @@ describe("buildPayload", () => {
       "m2|23:59|B|a＜b＞c",
       "# 2026-10-02",
       "m3|00:01|A|첫 줄 ⏎ 둘째 줄",
-      "m4|00:02|B|임신 테스트기 샀어",
-      "m5|00:03|A|내 번호 [가림:전화]",
+      "m4|:02|B|임신 테스트기 샀어",
+      "m5|:03|A|내 번호 [가림:전화]",
     ]);
     expect(p.anchors).toBe("");
     expect(p.maskCounts).toEqual({ phone: 1, email: 0, account: 0, rrn: 0, url: 0, password: 0 });
@@ -278,7 +278,9 @@ describe("buildPayload: 대화가 예산보다 길면 전체 기간에서 고르
         const p = build(messages, budget, tokensPerChar);
         const { text } = payloadTokens(p, tokensPerChar);
         expect([tokensPerChar, budget, text <= budget]).toEqual([tokensPerChar, budget, true]);
-        expect([tokensPerChar, budget, text > budget * 0.9]).toEqual([tokensPerChar, budget, true]);
+        // v3.6: 시각 칸을 줄여 대화 전체가 들어가면(다 보냈으면) 예산을 채울 수 없다. 골라야 할 때만 거의 다 쓴다
+        if (p.msgSent < p.msgTotal) expect([tokensPerChar, budget, text > budget * 0.9]).toEqual([tokensPerChar, budget, true]);
+        else expect([tokensPerChar, budget, budget]).toEqual([tokensPerChar, budget, 123_456]);
         expect([tokensPerChar, budget, validatePayload(p).ok]).toEqual([tokensPerChar, budget, true]);
       }
     }
@@ -575,21 +577,21 @@ describe("buildPayload v2.7: 다 들어가면 예전 줄 모양, 모자라면 �
   ];
   const messages = chat(rows);
 
-  it("대화 전체가 한 줄에 하나씩 들어가면 예전 줄 모양 그대로다(묶지도 접지도 않는다)", () => {
+  it("대화 전체가 한 줄에 하나씩 들어가면 묶지도 접지도 않는다(v3.6: 시각 칸만 윗줄에 따라 줄인다)", () => {
     const p = group(messages, 10_000_000);
     expect(lines(p.transcript)).toEqual([
       "# 2026-10-01",
       "m0|09:00|A|오늘 저녁 뭐 먹을까?",
-      "m1|09:00|A|치킨?",
-      "m2|09:00|A|[사진]",
-      "m3|09:00|A|[사진]",
-      "m4|09:00|A|ㅋㅋ",
-      "m5|09:00|B|좋아",
-      "m6|09:03|B|ㅋㅋㅋ",
-      "m7|09:04|A|ㅇㅇ",
-      "m8|09:05|A|a ¦ b",
-      "m9|09:05|A|ㅋㅋ×5",
-      "m10|09:06|B|끝",
+      "m1|A|치킨?",
+      "m2|A|[사진]",
+      "m3|A|[사진]",
+      "m4|A|ㅋㅋ",
+      "m5|B|좋아",
+      "m6|:03|B|ㅋㅋㅋ",
+      "m7|:04|A|ㅇㅇ",
+      "m8|:05|A|a ¦ b",
+      "m9|A|ㅋㅋ×5",
+      "m10|:06|B|끝",
     ]);
     expect(p.msgSent).toBe(11);
   });
@@ -599,12 +601,12 @@ describe("buildPayload v2.7: 다 들어가면 예전 줄 모양, 모자라면 �
     expect(lines(p.transcript)).toEqual([
       "# 2026-10-01",
       `m0+4|09:00|A|오늘 저녁 뭐 먹을까?${BUNDLE_SEP}치킨?${BUNDLE_SEP}[사진×2]${BUNDLE_SEP}ㅋㅋ`,
-      "m5|09:00|B|좋아",
-      "m6|09:03|B|ㅋㅋㅋ",
-      "m7|09:04|A|ㅇㅇ",
+      "m5|B|좋아",
+      "m6|:03|B|ㅋㅋㅋ",
+      "m7|:04|A|ㅇㅇ",
       // 글 안의 구분자 글자는 전각으로, 접은 반응처럼 보이는 ×숫자는 x로 바꾼다(묶음 칸 수가 어긋나지 않게)
-      `m8+1|09:05|A|a ￤ b${BUNDLE_SEP}ㅋㅋx5`,
-      "m10|09:06|B|끝",
+      `m8+1|:05|A|a ￤ b${BUNDLE_SEP}ㅋㅋx5`,
+      "m10|:06|B|끝",
     ]);
     expect(p.msgSent).toBe(11);
     expect(p.msgTotal).toBe(11);
@@ -618,10 +620,10 @@ describe("buildPayload v2.7: 다 들어가면 예전 줄 모양, 모자라면 �
       "# 2026-10-01",
       `m0+4|09:00|A|오늘 저녁 뭐 먹을까?${BUNDLE_SEP}치킨?${BUNDLE_SEP}[사진×2]${BUNDLE_SEP}ㅋㅋ`,
       // B의 3분 뒤 반응은 B의 바로 앞 줄에 접는다
-      `m5+1|09:00|B|좋아${BUNDLE_SEP}ㅋㅋㅋ`,
+      `m5+1|B|좋아${BUNDLE_SEP}ㅋㅋㅋ`,
       // A의 m7(앞 줄이 B)은 접을 곳이 없어 뺐다
-      `m8+1|09:05|A|a ￤ b${BUNDLE_SEP}ㅋㅋx5`,
-      "m10|09:06|B|끝",
+      `m8+1|:05|A|a ￤ b${BUNDLE_SEP}ㅋㅋx5`,
+      "m10|:06|B|끝",
     ]);
     expect(p.msgSent).toBe(10);
     expect(validatePayload(p).ok).toBe(true);
@@ -660,13 +662,13 @@ describe("buildPayload v2.7: 다 들어가면 예전 줄 모양, 모자라면 �
     const one = group(m, plainCost(m) - 1);
     expect(lines(one.transcript).slice(1)).toEqual([
       `m0+4|09:00|A|웃기다${BUNDLE_SEP}ㅋㅋ×2${BUNDLE_SEP}ㅋㅋㅋㅋ${BUNDLE_SEP}ㅠㅠ`,
-      "m5|09:01|B|뭐가",
-      "m6|09:30|B|[이모티콘]",
+      "m5|:01|B|뭐가",
+      "m6|:30|B|[이모티콘]",
     ]);
     const two = group(m, payloadTokens(one, 1).text - 1);
     expect(lines(two.transcript).slice(1)).toEqual([
       `m0+4|09:00|A|웃기다${BUNDLE_SEP}ㅋㅋ×3${BUNDLE_SEP}ㅠㅠ`,
-      `m5+1|09:01|B|뭐가${BUNDLE_SEP}[이모티콘]`,
+      `m5+1|:01|B|뭐가${BUNDLE_SEP}[이모티콘]`,
     ]);
     expect([one.msgSent, two.msgSent]).toEqual([7, 7]);
   });
@@ -679,7 +681,7 @@ describe("buildPayload v2.7: 다 들어가면 예전 줄 모양, 모자라면 �
       ["P1", t(9, 10), "ㅋㅋ"],
     ]);
     const p = group(m, plainCost(m) - 1);
-    expect(lines(p.transcript).slice(1)).toEqual(["m0|09:00|A|안녕", "m2|09:05|B|뭐해", "m3|09:10|A|ㅋㅋ"]);
+    expect(lines(p.transcript).slice(1)).toEqual(["m0|09:00|A|안녕", "m2|:05|B|뭐해", "m3|:10|A|ㅋㅋ"]);
     expect(p.msgSent).toBe(3);
   });
 
@@ -693,7 +695,7 @@ describe("buildPayload v2.7: 다 들어가면 예전 줄 모양, 모자라면 �
       ["P1", t(0, 2, 2), "끝"],
     ]);
     const p = group(m, plainCost(m) - 1);
-    expect(lines(p.transcript)).toEqual(["# 2026-10-01", "m0|23:59|A|자기 전에", "# 2026-10-02", "m2|00:01|B|아직 안 잤어?", "m4|00:01|B|나도", "m5|00:02|A|끝"]);
+    expect(lines(p.transcript)).toEqual(["# 2026-10-01", "m0|23:59|A|자기 전에", "# 2026-10-02", "m2|00:01|B|아직 안 잤어?", "m4|B|나도", "m5|:02|A|끝"]);
     expect(validatePayload(p).ok).toBe(true);
   });
 
@@ -753,11 +755,57 @@ describe("buildPayload v2.7: 몰아 보내는 큰 단톡방(전체 기간에서 
     for (const b of bodies.slice(0, -1)) expect(b.split(BUNDLE_SEP).some(isText)).toBe(true);
   });
 
-  it("회귀: 같은 예산에서 한 줄에 하나씩일 때보다 원본 메시지를 20% 넘게 더 보낸다", () => {
+  it("v3.6 시각 칸: 날짜 헤더 바로 아래는 HH:mm, 그 밖은 윗줄과 같은 분이면 빼고 같은 시면 :mm이며, 고른 구간 첫 줄도 정확히 읽힌다", () => {
+    const p = group(40_000);
+    const raw = lines(p.transcript);
+    const shown = (l: string) => /^m\d+(?:\+\d+)?\|(\d{2}:\d{2}|:\d{2})?\|?[A-Z]{1,3}\|/u.exec(l)?.[1] ?? "";
+    let prev: string | null = null;
+    const kinds = new Set<string>();
+    const parsed = readBlock(p.transcript);
+    raw.forEach((l, k) => {
+      const line = parsed[k];
+      if (line.type === "header") return void (prev = null);
+      expect(line.type).toBe("message");
+      if (line.type !== "message") return;
+      const c = shown(l);
+      kinds.add(c === "" ? "none" : c.startsWith(":") ? "minute" : "full");
+      if (prev === null) expect([l, c]).toEqual([l, line.time]);
+      else if (prev === line.time) expect([l, c]).toEqual([l, ""]);
+      else if (prev.slice(0, 2) === line.time.slice(0, 2)) expect([l, c]).toEqual([l, line.time.slice(2)]);
+      else expect([l, c]).toEqual([l, line.time]);
+      prev = line.time;
+    });
+    expect(kinds).toEqual(new Set(["none", "minute", "full"]));
+    // 대화를 고를 때 구간 첫 줄(바로 앞 원본 줄이 빠진 곳)이 생긴다: msg_id가 건너뛴 줄이 있다
+    const ids = parsed.flatMap((l) => (l.type === "message" ? [[l.id, l.id + l.more]] : []));
+    expect(ids.some(([id], k) => k > 0 && id !== ids[k - 1][1] + 1)).toBe(true);
+  });
+
+  it("v3.6 readBlock: 줄인 시각은 같은 날 윗줄을 이어 받고, 이어 받을 시각이 없으면 bad다. 예전 모양(모두 HH:mm)도 그대로 읽는다", () => {
+    const times = (block: string) => readBlock(block).map((l) => (l.type === "message" ? l.time : l.type));
+    expect(times("# 2026-10-01\nm0|09:00|A|가\nm1|B|나\nm2|:05|A|다\nm3|10:01|B|라\nm4|:02|A|마\n# 2026-10-02\nm5|10:02|A|바")).toEqual([
+      "header",
+      "09:00",
+      "09:00",
+      "09:05",
+      "10:01",
+      "10:02",
+      "header",
+      "10:02",
+    ]);
+    expect(times("# 2026-10-01\nm0|09:00|A|가\nm1|09:00|B|나\nm2|09:05|A|다")).toEqual(["header", "09:00", "09:00", "09:05"]);
+    expect(times("# 2026-10-01\nm0|A|가")).toEqual(["header", "bad"]);
+    expect(times("# 2026-10-01\nm0|:05|A|가")).toEqual(["header", "bad"]);
+    expect(times("# 2026-10-01\nm0|09:00|A|가\n# 2026-10-02\nm1|B|나")).toEqual(["header", "09:00", "header", "bad"]);
+    expect(times("# 2026-10-01\nm0|9:00|A|가")).toEqual(["header", "bad"]);
+  });
+
+  // v3.6: 한 줄에 하나씩인 모양도 같은 분 줄의 시각 칸이 빠져 짧아졌다(이 대화에서 묶은 쪽 +18%·+13%, v3.5까지는 20% 넘게)
+  it("회귀: 같은 예산에서 한 줄에 하나씩일 때보다 원본 메시지를 10% 넘게 더 보낸다", () => {
     for (const budget of [20_000, 60_000]) {
       const before = group(budget, false).msgSent;
       const after = group(budget).msgSent;
-      expect([budget, after >= before * 1.2]).toEqual([budget, true]);
+      expect([budget, after >= before * 1.1]).toEqual([budget, true]);
     }
   });
 

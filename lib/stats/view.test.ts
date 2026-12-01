@@ -94,7 +94,7 @@ describe("statsForPrompt: 40명 × 60개월", () => {
     expect(Object.keys(longer.monthly)[0]).toBe("2022-01");
   });
 
-  it("JSON은 75,000자 이하(v3.3: 24 → 60개월이라 36,000 → 75,000. 입력 예산 70만 토큰의 약 11%이고 buildPayloadForBudget이 transcript 몫에서 뺀다)", () => {
+  it("JSON은 75,000자 이하(v3.3: 24 → 60개월이라 36,000 → 75,000. 입력 예산 90만 토큰의 약 8%이고 buildPayloadForBudget이 transcript 몫에서 뺀다)", () => {
     expect(JSON.stringify(view).length).toBeLessThanOrEqual(75_000);
   });
 });

@@ -10,6 +10,7 @@ import {
   WEEKLY_CAP_USD,
   isE2E,
 } from "@/lib/config";
+import { DEFAULT_REPORT_MAX_TOKENS } from "@/lib/llm/settings";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -28,6 +29,13 @@ describe("config", () => {
     INPUT_TOKEN_BUDGET_BY_MODEL.forEach(([id], i) => {
       for (const [prev] of INPUT_TOKEN_BUDGET_BY_MODEL.slice(0, i)) expect(id === prev || id.startsWith(`${prev}-`)).toBe(false);
     });
+  });
+
+  it("v3.6 입력 예산: 서버 countTokens 허용치(× 1.05)와 응답 몫을 더해도 모델 컨텍스트 1M을 넘지 않는다", () => {
+    // 1.05는 lib/server/handlers/conversations.ts의 BUDGET_TOLERANCE, 1M은 Sonnet 5.5·Opus 5.5의 컨텍스트
+    for (const [model, budget] of INPUT_TOKEN_BUDGET_BY_MODEL) {
+      expect([model, budget * 1.05 + DEFAULT_REPORT_MAX_TOKENS <= 1_000_000]).toEqual([model, true]);
+    }
   });
 
   it("Vercel에서는 E2E 모드가 꺼진다", () => {
