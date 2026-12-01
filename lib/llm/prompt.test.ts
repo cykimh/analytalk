@@ -99,14 +99,19 @@ describe("CONCEPTS·TONES", () => {
     expect(TONES.record.label).toBe("담임 선생님");
   });
 
-  it("report-19 감독: '새끼'·'존나'는 섹션에 한 번씩, 제목엔 '새끼' 없이, 끝에 정을 남기는 반전 금지", () => {
+  it("report-20 감독: 세는 규칙 없이 돌려 쓸 욕 목록, 문장마다 쌍욕, 끝에 정을 남기는 반전 금지, 제목에 이름. 생각은 low", () => {
     const p = payload("group", "roast");
     const style = ins(p, "intro").split("\n")[1];
-    expect(style).toContain("'새끼'(개새끼·새끼들·이 새끼 모두 같은 욕으로 센다, 부르는 말에 붙여도 센다)와 '존나'는 한 섹션(제목 포함)에 한 번씩만");
-    expect(style).not.toContain("'<이름> 이 새끼'");
+    expect(style).toContain("문장마다 쌍욕이 하나는 들어가고");
+    expect(style).toContain("존나와 새끼 둘만 계속 쓰지 않는다");
+    expect(style).not.toContain("한 번씩만");
     expect(style).toContain("섹션의 마지막 문장과 케미 온도 한 줄까지 벌칙이나 쌍욕으로 맺는다");
-    expect(ins(p, "people")).toContain("('새끼' 없이 별명이나 플레이로 깐다)");
+    expect(ins(p, "people")).toContain("제목은 그 선수 이름이 들어간 쌍욕 섞인 혹평 한 줄.");
     expect(ins(p, "outro")).toContain("'아까워서 방출은 안 한다' 같은 말로 풀지 않고, 마지막 문장도 벌칙이나 쌍욕으로 끝낸다.");
+    // 감독만 effort low(env가 high여도), 다른 말투는 env 그대로
+    const s = { model: "claude-sonnet-5-5", maxTokens: 32_000, effort: "high" as const, inputBudget: 700_000 };
+    for (const c of buildRequests(p, s)) expect(c.req.output_config?.effort).toBe("low");
+    for (const c of buildRequests(payload("group", "fact"), s)) expect(c.req.output_config?.effort).toBe("high");
   });
 
   it("v2.4: 모든 말투가 인트로 종합 → 개인별(people·others) → 마무리 뼈대다. 키는 말투끼리 겹치지 않는다", () => {
@@ -175,7 +180,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-19");
+    expect(PROMPT_VERSION).toBe("2026-12-report-20");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -346,13 +351,15 @@ describe("buildRequest", () => {
     expect(instructionOf(countRequest(p)).length).toBe(longest);
   });
 
-  it("말투 6종 요청은 system·messages[0]이 같고 마지막 지시만 다르다. 지시는 말투 라벨로 시작한다", () => {
+  it("말투 6종 요청은 system·messages[0]이 같고 마지막 지시만 다르다(effort는 감독만 low, v3.4.5). 지시는 말투 라벨로 시작한다", () => {
     const reqs = PICKABLE_TONES.map((t) => buildRequest(payload("couple", t)));
+    // 캐시는 한 리포트의 호출끼리만 읽는다(호출들은 말투가 같다). 말투끼리는 effort만 다를 수 있다
+    expect(reqs.map((r) => r.output_config?.effort)).toEqual(PICKABLE_TONES.map((t) => (t === "roast" ? "low" : "medium")));
     const shared = (r: BetaMessageStreamParams) => ({
       system: r.system,
       model: r.model,
       thinking: r.thinking,
-      output_config: r.output_config,
+      output_config: { ...r.output_config, effort: undefined },
       first: r.messages[0],
       max_tokens: r.max_tokens,
       betas: r.betas,

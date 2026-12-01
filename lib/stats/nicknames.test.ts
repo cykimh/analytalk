@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findNicknames, NICKNAME_RULES, nicknamesByTarget, nicknameRows } from "./nicknames";
+import { findNicknames, NICKNAME_RULES, nicknamesByTarget } from "./nicknames";
 
 const M = (o: Record<string, number>) => new Map(Object.entries(o));
 /** voc: 그 보낸 사람이 야·아를 붙여 부른 꼴. 기본은 words의 모든 꼴(= 모두 "차니야"처럼 불러 본 것). [] 면 증거 없음 */
@@ -87,11 +87,6 @@ describe("호칭 지도(v3.3)", () => {
     expect(nicknamesByTarget({})).toEqual({});
   });
 
-  it("nicknameRows: 사람 순서대로, 호칭 없는 사람은 뺀다", () => {
-    const n = { 철수: { 민지: [["민찌", 5]] as [string, number][] } };
-    expect(nicknameRows(n, ["민지", "철수"], 3)).toEqual([{ name: "철수", targets: [{ target: "민지", terms: [["민찌", 5]], total: 5 }] }]);
-    expect(nicknameRows(undefined, ["민지"], 3)).toEqual([]);
-  });
 
   // ── v3.3 리뷰 I1·I2 ──
 

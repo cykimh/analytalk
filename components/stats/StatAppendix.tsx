@@ -1,22 +1,12 @@
-// 숫자 부록(v2.9, v3.3 보강, v3.4 그래프): 리포트 끝(마무리 뒤)에 대화 지분·읽씹 리포트·대화 버릇·호칭 지도·단짝 지도·월별 키워드·자주 쓰는 단어 TOP 10을 종이 카드로 쌓는다(#report-capture 안, 버튼 없음).
+// 숫자 부록(v2.9, v3.3 보강, v3.4 그래프): 리포트 끝(마무리 뒤)에 대화 지분·읽씹 리포트·대화 버릇·단짝 지도를 종이 카드로 쌓는다(#report-capture 안, 버튼 없음).
+// v3.4.5: 호칭 지도·월별 키워드·자주 쓰는 단어 TOP 10 카드는 뺐다(2026-12-01 사용자. 통계 값은 그대로 둔다)
 // 값은 lib/stats/details가 통계로 만든다. 예전 통계(필드 없음)는 빈 목록이라 그 카드를 빼고, 모두 없으면 부록을 그리지 않는다.
 // v3.3: 모든 멤버(최대 20명)를 휴대폰에서도 보인다. 대화 버릇 표는 줄 = 사람, 칸 = 버릇(짧은 기호 머리, 칸 이름은 title·aria-label)이라 사람이 늘면 세로로만 늘어난다.
-// 호칭·단짝·월별 키워드는 한 줄씩 쌓는 목록이다(가로 스크롤 없음). 월별 키워드가 12달을 넘으면 연도마다 한 줄("2024 · 1월 대전 · 6월 방어")로 묶는다
+// 단짝 지도는 한 줄씩 쌓는 목록이다(가로 스크롤 없음)
 // v3.4 그래프: 맨 앞에 대화 지분 막대, 읽씹 리포트·단짝 지도는 글 줄 아래 사람 색 막대(MeterBar), 대화 버릇 표는 칸마다 크레파스 단계 색(진할수록 많이)
-import { Sticker } from "@/components/scrap/Sticker";
 import { formatCount } from "@/components/stats/format";
 import type { ChatStats } from "@/lib/stats/compute";
-import {
-  habitTable,
-  KEYWORD_GROUP_FROM,
-  keywordRows,
-  keywordYears,
-  nicknameCardRows,
-  partnerCardRows,
-  shareRows,
-  unansweredRows,
-  wordRows,
-} from "@/lib/stats/details";
+import { habitTable, partnerCardRows, shareRows, unansweredRows } from "@/lib/stats/details";
 import { ChartCard, CRAYON_SEQUENTIAL, MeterBar, personColor } from "./charts";
 
 /** 부록에 그릴 카드가 하나라도 있는지(ReportView가 PC 두 칸의 줄 수를 셀 때 쓴다) */
@@ -24,20 +14,14 @@ export const hasStatAppendix = (stats: ChatStats) =>
   shareRows(stats).length +
     unansweredRows(stats).length +
     habitTable(stats).rows.length +
-    nicknameCardRows(stats).length +
-    partnerCardRows(stats).length +
-    keywordRows(stats).length +
-    wordRows(stats).length >
+    partnerCardRows(stats).length >
   0;
 
 export function StatAppendix({ stats }: { stats: ChatStats }) {
   const shares = shareRows(stats);
   const unanswered = unansweredRows(stats);
   const habits = habitTable(stats);
-  const nicknames = nicknameCardRows(stats);
   const partners = partnerCardRows(stats);
-  const keywords = keywordRows(stats);
-  const words = wordRows(stats);
   if (!hasStatAppendix(stats)) return null;
   const color = personColor(stats);
   return (
@@ -131,27 +115,6 @@ export function StatAppendix({ stats }: { stats: ChatStats }) {
             </table>
           </ChartCard>
         )}
-        {nicknames.length > 0 && (
-          <ChartCard look="scrap" title="호칭 지도" note="누가 누구를 어떻게 부르는지예요. 많이 쓴 별명과 횟수예요.">
-            <ul role="list" className="grid gap-3">
-              {nicknames.map((r) => (
-                <li key={r.name} className="grid gap-0.5 text-base">
-                  <span className="font-bold wrap-anywhere">{r.name} →</span>
-                  {r.targets.map((t) => (
-                    <span key={t.target} className="pl-3 wrap-anywhere">
-                      <b className="font-bold">{t.target}</b>{" "}
-                      {t.terms.map(([term, n], i) => (
-                        <span key={term} className="tabular-nums">
-                          {i > 0 && " · "}&lsquo;{term}&rsquo; {formatCount(n)}
-                        </span>
-                      ))}
-                    </span>
-                  ))}
-                </li>
-              ))}
-            </ul>
-          </ChartCard>
-        )}
         {partners.length > 0 && (
           <ChartCard look="scrap" title="단짝 지도" note="이 사람이 말하면 바로 답해 주는 사람이에요. 10분 안에 답한 횟수이고, 막대는 가장 많은 횟수를 끝까지 채운 길이예요.">
             <ul role="list" className="grid gap-2.5">
@@ -165,60 +128,6 @@ export function StatAppendix({ stats }: { stats: ChatStats }) {
                 </li>
               ))}
             </ul>
-          </ChartCard>
-        )}
-        {keywords.length > 0 && (
-          <ChartCard look="scrap" title="월별 키워드" note="그 달에 유난히 많이 나온 말이에요. 달마다 하나예요.">
-            {keywords.length > KEYWORD_GROUP_FROM ? (
-              <ol role="list" className="grid gap-2">
-                {keywordYears(stats).map((y) => (
-                  <li key={y.year} className="min-w-0 text-base leading-relaxed wrap-anywhere">
-                    <span className="font-bold tabular-nums">{y.year}</span>
-                    {y.months.map((m) => (
-                      <span key={m.month}>
-                        <span aria-hidden className="text-ink-soft">
-                          {" · "}
-                        </span>
-                        {/* "N월 단어"를 한 덩어리로: 줄은 ' · ' 사이에서만 바뀐다(아주 긴 단어만 덩어리 안에서 꺾인다) */}
-                        <span className="inline-block max-w-full">
-                          <span className="tabular-nums text-ink-soft">{m.month}월</span> <span className="font-bold">{m.word}</span>
-                        </span>
-                      </span>
-                    ))}
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <ol role="list" className="grid gap-1.5">
-                {keywords.map((k) => (
-                  <li key={k.label} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-base">
-                    <span className="shrink-0 tabular-nums text-ink-soft">{k.label}</span>
-                    <span className="font-bold wrap-anywhere">{k.word}</span>
-                    <span className="text-[0.875rem] text-ink-soft tabular-nums">{formatCount(k.count)}번</span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </ChartCard>
-        )}
-        {words.length > 0 && (
-          <ChartCard look="scrap" title="자주 쓰는 단어 TOP 10" note="두 번 이상 쓴 두 글자 이상 단어예요. 흔한 말·조사·웃음·별명은 뺐어요.">
-            <div className="grid gap-4">
-              {words.map((w) => (
-                <div key={w.name} className="grid gap-1.5">
-                  <p className="text-base font-bold wrap-anywhere">{w.name}</p>
-                  <ol className="flex min-w-0 flex-wrap gap-1.5">
-                    {w.words.map(([word, n]) => (
-                      <li key={word} className="min-w-0">
-                        <Sticker className="tabular-nums">
-                          {word} <span className="text-ink-soft">{formatCount(n)}</span>
-                        </Sticker>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              ))}
-            </div>
           </ChartCard>
         )}
       </div>

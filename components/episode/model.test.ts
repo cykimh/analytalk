@@ -13,6 +13,7 @@ import {
   reportPhase,
   retryKept,
   sectionAnchor,
+  titleName,
 } from "./model";
 import { buildPayload, readBlock } from "@/lib/payload/build";
 import { syntheticBurstyChat } from "@/test/syntheticChat";
@@ -212,6 +213,20 @@ describe("groupStages (v2.4: 종합 → 멤버별 → 마무리)", () => {
       ["people", [0]],
       ["outro", [1]],
     ]);
+  });
+});
+
+describe("titleName(v3.4.5): 사람 섹션 제목에 이름이 없으면 앞에 붙일 이름", () => {
+  const byPerson = { 민수: 10, 으리: 5 };
+  it("제목에 이름이 없으면 그 이름, 있으면 null", () => {
+    expect(titleName("입만 풀타임인 소집 반장", "민수", byPerson)).toBe("민수");
+    expect(titleName("민수 이 새끼, 말만 많은 선수", "민수", byPerson)).toBeNull();
+    expect(titleName("간보기 선수 민수의 시즌", "민수", byPerson)).toBeNull();
+  });
+  it("사람이 아닌 섹션(group·others)과 자리표시자 안의 이름은 이름으로 치지 않는다", () => {
+    expect(titleName("전원 집합", "group", byPerson)).toBeNull();
+    expect(titleName("toString", "toString", byPerson)).toBeNull();
+    expect(titleName("{{stat:initiations.으리}}번 먼저 말 건 사람", "으리", byPerson)).toBe("으리");
   });
 });
 

@@ -28,7 +28,7 @@ import { LAUGH_TYPE_HINT, LAUGH_TYPE_LABEL, laughType } from "@/lib/stats/laughT
 import { titleCards } from "@/lib/stats/titles";
 import { cn } from "@/lib/utils";
 import { Evidence } from "./Evidence";
-import { groupStages, personSections, placeEvidence, sectionAnchor, STAGE_LABEL } from "./model";
+import { groupStages, personSections, placeEvidence, sectionAnchor, STAGE_LABEL, titleName } from "./model";
 import { PersonaCard } from "./PersonaCard";
 import { RelationshipCard } from "./RelationshipCard";
 import { StatText } from "./StatText";
@@ -149,7 +149,9 @@ export function ReportView({
               </p>
             )}
             <div className="grid min-w-0 grid-cols-1 gap-8">
-              {sections.map(({ section, index: si }) => (
+              {sections.map(({ section, index: si }) => {
+                const name = titleName(section.title, section.about, stats.byPerson);
+                return (
                 <Paper
                   as="section"
                   key={`${si}-${section.title}`}
@@ -166,6 +168,8 @@ export function ReportView({
                     {/* flex-1: 글자 폭에 딱 맞춘 폭이면 이미지 저장 때 글꼴이 조금만 달라도 줄이 바뀌어 겹친다 */}
                     <span className="min-w-0 flex-1">
                       <Highlight color={highlightAt(si + 1)}>
+                        {/* v3.4.5: AI가 제목에 이름을 안 넣었으면 앞에 붙인다(누구 이야기인지 제목만 봐도 알게) */}
+                        {name !== null && <>{name} · </>}
                         <StatText text={section.title} stats={stats} />
                       </Highlight>
                     </span>
@@ -190,7 +194,8 @@ export function ReportView({
                   ))}
                   {section.persona && chipAt.has(si) && <PersonaCard name={section.about} persona={section.persona} stats={stats} />}
                 </Paper>
-              ))}
+                );
+              })}
             </div>
           </div>
         </Fragment>

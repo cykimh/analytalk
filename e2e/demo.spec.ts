@@ -53,12 +53,10 @@ test("/demo: noindex(메타·헤더), 데모 안내, 하이라이트 6장(케미
   const relation = page.getByRole("heading", { level: 2, name: /이 방의 관계$/ });
   await expect(relation).toBeVisible();
   const appendix = page.getByRole("region", { name: "부록 · 숫자로 본 이 방" });
-  await expect(appendix.getByRole("heading", { level: 3 })).toHaveText(["대화 지분", "읽씹 리포트", "대화 버릇", "호칭 지도", "단짝 지도", "월별 키워드", "자주 쓰는 단어 TOP 10"]);
+  await expect(appendix.getByRole("heading", { level: 3 })).toHaveText(["대화 지분", "읽씹 리포트", "대화 버릇", "단짝 지도"]);
   await expect(appendix.getByRole("table")).toBeVisible();
-  // 대화 버릇 표는 줄 = 사람(다섯 모두), 호칭 지도에 가짜 별명, 월별 키워드는 여섯 달
+  // 대화 버릇 표는 줄 = 사람(다섯 모두). v3.4.5: 호칭 지도·월별 키워드·자주 쓰는 단어 카드는 없다
   await expect(appendix.getByRole("table").getByRole("rowheader")).toHaveCount(5);
-  await expect(page.getByRole("region", { name: "부록 · 숫자로 본 이 방" })).toContainText("민찌");
-  await expect(appendix.getByRole("heading", { level: 3, name: "월별 키워드" }).locator("xpath=ancestor::*[self::section or self::article or self::div][1]").getByRole("listitem")).toHaveCount(6);
   const groups = page.getByRole("group");
   await expect(groups).toHaveCount(3);
   // 관계 카드는 마무리 부분 바로 앞

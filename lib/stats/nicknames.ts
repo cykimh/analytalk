@@ -283,30 +283,6 @@ export function findNicknames(
 
 // ── 화면·다른 작업이 쓰는 읽기 전용 접근 ──
 
-export interface NicknameRow {
-  name: string;
-  /** 대상 → 호칭들. 불린 합이 큰 대상부터 */
-  targets: { target: string; terms: [string, number][]; total: number }[];
-}
-
-/** 호칭 지도(보낸 사람은 메시지 많은 순 people, 대상은 보낸 사람마다 상위 maxTargets). 호칭이 없는 사람은 뺀다 */
-export function nicknameRows(
-  nicknames: Record<string, Record<string, [string, number][]>> | undefined,
-  people: readonly string[],
-  maxTargets: number,
-): NicknameRow[] {
-  const n = nicknames ?? {};
-  return people
-    .filter((name) => Object.keys(n[name] ?? {}).length > 0)
-    .map((name) => ({
-      name,
-      targets: Object.entries(n[name])
-        .map(([target, terms]) => ({ target, terms, total: terms.reduce((s, [, c]) => s + c, 0) }))
-        .sort((a, b) => b.total - a.total || (a.target < b.target ? -1 : 1))
-        .slice(0, maxTargets),
-    }));
-}
-
 /**
  * 대상 → 그 사람을 부르는 호칭 상위 perTarget개(모든 보낸 사람의 횟수를 합쳐 많은 순). 작업 3이 프롬프트의 통계 요약에 넣는다.
  * 호칭이 없으면 빈 객체

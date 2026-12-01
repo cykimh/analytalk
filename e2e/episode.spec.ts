@@ -25,7 +25,7 @@ const messages: ChatMessage[] = [1, 2, 3].flatMap((d, i) => [
 ]);
 const stats = computeStats(messages);
 
-/** v3.3: 12명 가짜 단톡(말 많은 순 이름이 길고 짧다). 호칭·단짝·월별 키워드까지 모두 생긴다 */
+/** v3.3: 12명 가짜 단톡(말 많은 순 이름이 길고 짧다). 단짝 지도까지 모두 생긴다 */
 const BIG_NAMES = ["김하늘별", "이", "수아", "다섯글자이름이다", "철수", "영희", "지훈", "민지", "아주아주긴영어이름Longname", "도현", "서연", "하준"];
 const bigMessages: ChatMessage[] = (() => {
   const out: ChatMessage[] = [];
@@ -39,15 +39,7 @@ const bigMessages: ChatMessage[] = (() => {
   }
   return out;
 })();
-// 월별 키워드는 30달(연도별 한 줄 묶음이 보이게, 긴 단어 섞어서). 가짜 대화는 5달뿐이라 덮어쓴다
-const LONG_WORDS = ["퇴근하고싶다", "결혼공격", "포르투갈이", "또또체스", "longnameword", "받아갔어요", "디디치킨", "모유수유"];
-const bigStats = {
-  ...computeStats(bigMessages),
-  monthKeywords: Array.from({ length: 30 }, (_, i) => {
-    const m = 5 + i; // 2024-06부터
-    return { month: `${2024 + Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, "0")}`, word: LONG_WORDS[i % LONG_WORDS.length], count: 5 + i };
-  }),
-};
+const bigStats = computeStats(bigMessages);
 
 /**
  * 저장된 리포트. statText면 문단 밖 글(헤드라인·dek·섹션 제목·메모)에도 {{stat:…}}을 넣는다.
@@ -837,7 +829,8 @@ test.describe("AI 리포트", () => {
       await fakeApi(context, "done", { long: true });
       await page.goto(`/c/${ID}/report`);
       await expect(page.getByRole("heading", { name: "또 저녁 8시에 모인 두 사람에게 하는 잔소리" })).toBeVisible();
-      await expect(page.getByRole("heading", { level: 2, name: /^긴 잔소리 \d+$/ })).toHaveCount(10);
+      // v3.4.5: 사람 섹션(8·9)은 제목에 이름이 없어 화면이 "철수 · "처럼 앞에 붙인다
+      await expect(page.getByRole("heading", { level: 2, name: /^(?:\S+ · )?긴 잔소리 \d+$/ })).toHaveCount(10);
       await expect(page.getByRole("figure")).toHaveCount(30);
       // 섹션 하나 안의 읽는 순서: 문단 1 → 인용 1 → 문단 2 → 문단 3 → 인용 2 → 문단 4 → 문단 5 → 인용 3
       const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "긴 잔소리 4", exact: true }) });
@@ -850,7 +843,7 @@ test.describe("AI 리포트", () => {
       await expect(groups).toHaveCount(3);
       for (const [i, name] of ["종합", "멤버별", "마무리"].entries()) await expect(groups.nth(i)).toHaveAccessibleName(name);
       await expect(page.getByRole("group", { name: "종합" }).getByRole("heading", { level: 2 })).toHaveCount(7);
-      await expect(page.getByRole("group", { name: "멤버별" }).getByRole("heading", { level: 2 })).toHaveText([/긴 잔소리 8$/, /긴 잔소리 9$/]);
+      await expect(page.getByRole("group", { name: "멤버별" }).getByRole("heading", { level: 2 })).toHaveText([/철수 · 긴 잔소리 8$/, /민지 · 긴 잔소리 9$/]);
       await expect(page.getByRole("group", { name: "마무리" }).getByRole("heading", { level: 2 })).toHaveText([/긴 잔소리 10$/]);
       // 검증 기록(checks: 호출 결과·뺀 섹션 수)은 화면에 보이지 않는다
       for (const hidden of ["off_stage", "unquoted", "people_rest", "intro"]) await expect(page.locator("main")).not.toContainText(hidden);
@@ -872,7 +865,7 @@ test.describe("AI 리포트", () => {
       await expect(table.getByRole("rowheader")).toHaveCount(12);
       await expect(table.getByRole("columnheader", { name: "느낌표" })).toBeVisible();
       await expect(appendix.getByRole("heading", { level: 3 }).filter({ hasText: "대화 버릇" })).toBeVisible();
-      await expect(appendix.getByRole("heading", { level: 3 })).toContainText(["읽씹 리포트", "대화 버릇", "호칭 지도", "단짝 지도", "월별 키워드", "자주 쓰는 단어 TOP 10"]);
+      await expect(appendix.getByRole("heading", { level: 3 })).toHaveText(["대화 지분", "읽씹 리포트", "대화 버릇", "단짝 지도"]);
       await expectNoHorizontalScroll(page);
       // 표 안 글자(이름 포함)가 칸 밖으로 넘치지 않는다
       const overflow = await table.evaluate((t) => [...t.querySelectorAll("th,td")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent));
@@ -880,13 +873,6 @@ test.describe("AI 리포트", () => {
       // 리뷰 M4: 100%는 세 자리로 칸을 넘지 않게 "99+"로 보인다(가짜 대화에는 늘 "!"를 쓰는 사람이 있다)
       await expect(table.locator("td", { hasText: /^100$/ })).toHaveCount(0);
       await expect(table.locator("td", { hasText: "99+" }).first()).toBeVisible();
-      // 월별 키워드(연도별 묶음): "N월 단어"가 두 줄로 갈라지지 않는다
-      const months = appendix.locator("li span.inline-block");
-      expect(await months.count()).toBeGreaterThan(12);
-      const split = await months.evaluateAll((els) =>
-        els.filter((e) => e.getBoundingClientRect().height > parseFloat(getComputedStyle(e).lineHeight) * 1.5).map((e) => e.textContent),
-      );
-      expect(split).toEqual([]);
     });
 
     test("미리보기 공유 화면에 가로 스크롤이 없다", async ({ page }) => {

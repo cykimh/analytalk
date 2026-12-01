@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type ChatStats, computeStats } from "./compute";
-import { DETAIL_RULES, HABIT_LEVELS, HABIT_STEPS, habitTable, percentCell, shareRows, KEYWORD_GROUP_FROM, keywordRows, keywordYears, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "./details";
+import { DETAIL_RULES, HABIT_LEVELS, HABIT_STEPS, habitTable, percentCell, shareRows, partnerCardRows, unansweredRows } from "./details";
 
 const stats = (over: Partial<ChatStats>): ChatStats => ({ ...computeStats([]), ...over });
 const HOUR = 3_600_000;
@@ -8,7 +8,7 @@ const habits = (o: Partial<Record<string, number>>) => ({ exclaim: 0, question: 
 
 describe("숫자 부록(v2.9): 읽씹 리포트·대화 버릇·자주 쓰는 단어", () => {
   it("기준값을 상수로 고정한다", () => {
-    expect(DETAIL_RULES).toEqual({ maxPeople: 20, minHabitTexts: 5, minTurns: 5, nicknameTargets: 3 });
+    expect(DETAIL_RULES).toEqual({ maxPeople: 20, minHabitTexts: 5, minTurns: 5 });
   });
 
   it("읽씹 리포트: 메시지 많은 순 6명까지, 차례가 5번 이상인 사람만. 비율·가장 오래 기다림·연속 최대", () => {
@@ -88,41 +88,15 @@ describe("숫자 부록(v2.9): 읽씹 리포트·대화 버릇·자주 쓰는 �
     expect(t.people).toHaveLength(20);
     expect(t.people[0]).toBe("멤버01");
     expect(t.rows[19].values).toEqual(["19"]);
-    expect(wordRows(stats({ byPerson: s.byPerson, topWords: Object.fromEntries(names.map((n) => [n, [["치킨", 2]] as [string, number][]])) }))).toHaveLength(20);
   });
 
-  it("호칭 지도·단짝 지도·월별 키워드 카드의 줄", () => {
+  it("단짝 지도 카드의 줄", () => {
     const s = stats({
       byPerson: { 민수: 300, 찬희: 200, 으리: 100 },
-      nicknames: { 찬희: { 민수: [["밈수", 9]] }, 민수: { 찬희: [["차니", 500], ["짜니", 16]], 으리: [["으리형", 388]] } },
       replyPairs: { 민수: { 찬희: 50, 으리: 3 }, 찬희: { 민수: 40 }, 으리: { 민수: 2 } },
-      monthKeywords: [{ month: "2024-06", word: "대전", count: 14 }, { month: "2025-01", word: "눈", count: 9 }],
     });
-    expect(nicknameCardRows(s)).toEqual([
-      { name: "민수", targets: [{ target: "찬희", terms: [["차니", 500], ["짜니", 16]], total: 516 }, { target: "으리", terms: [["으리형", 388]], total: 388 }] },
-      { name: "찬희", targets: [{ target: "민수", terms: [["밈수", 9]], total: 9 }] },
-    ]);
     expect(partnerCardRows(s)).toEqual([{ name: "민수", partner: "찬희", n: 50, bar: 1 }, { name: "찬희", partner: "민수", n: 40, bar: 0.8 }]);
-    expect(keywordRows(s)).toEqual([{ label: "24년 6월", word: "대전", count: 14 }, { label: "25년 1월", word: "눈", count: 9 }]);
-    for (const f of [nicknameCardRows, partnerCardRows, keywordRows, keywordYears]) expect(f(computeStats([]))).toEqual([]);
-    // v3.3: 12달을 넘으면 화면이 연도별 한 줄로 묶는다
-    expect(KEYWORD_GROUP_FROM).toBe(12);
-    expect(keywordYears(s)).toEqual([
-      { year: "2024", months: [{ month: 6, word: "대전", count: 14 }] },
-      { year: "2025", months: [{ month: 1, word: "눈", count: 9 }] },
-    ]);
-  });
-
-  it("자주 쓰는 단어: 메시지 많은 순 6명까지, 단어가 있는 사람만", () => {
-    const s = stats({
-      byPerson: { 민지: 300, 철수: 200, 영희: 100 },
-      topWords: { 민지: [["치킨", 30], ["피자", 2]], 철수: [], 영희: [["netflix", 4]] },
-    });
-    expect(wordRows(s)).toEqual([
-      { name: "민지", words: [["치킨", 30], ["피자", 2]] },
-      { name: "영희", words: [["netflix", 4]] },
-    ]);
-    expect(wordRows(computeStats([]))).toEqual([]);
+    expect(partnerCardRows(computeStats([]))).toEqual([]);
   });
 
   it("v3.4 대화 지분: 메시지 많은 순 20명까지, 지분 %·개수, 막대는 1위를 1로. 말한 사람이 둘 미만이면 없다", () => {

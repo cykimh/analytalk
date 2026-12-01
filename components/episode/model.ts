@@ -227,6 +227,15 @@ export function personSections(sections: readonly { about: string }[], byPerson:
   return out;
 }
 
+/**
+ * 사람 섹션 제목 앞에 붙일 이름(v3.4.5, 2026-12-01 사용자 "멤버별 타이틀에 이름은 넣어줘야지").
+ * AI가 제목에 이름을 안 넣으면(예: 별명만) 누구 이야기인지 모르니 화면이 붙인다. 제목(자리표시자를 뺀 글)에 이름이 이미 있으면 null
+ */
+export function titleName(title: string, about: string, byPerson: Record<string, number>): string | null {
+  if (!Object.hasOwn(byPerson, about)) return null;
+  return title.replace(/\{\{stat:[^}]*\}\}/g, "").includes(about) ? null : about;
+}
+
 /** 리포트 섹션 카드의 id(v3.4). 표지 이름 칩이 이 id로 그 사람 분석 카드에 바로 간다 */
 export const sectionAnchor = (index: number) => `report-section-${index}`;
 

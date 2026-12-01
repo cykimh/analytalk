@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateReport } from "@/lib/llm/validate";
 import { buildPayload, payloadIndex } from "@/lib/payload/build";
-import { habitTable, keywordRows, nicknameCardRows, partnerCardRows, unansweredRows, wordRows } from "@/lib/stats/details";
+import { habitTable, partnerCardRows, unansweredRows } from "@/lib/stats/details";
 import { highlightCards } from "@/lib/stats/highlights";
 import { titleCards } from "@/lib/stats/titles";
 import { laughType } from "@/lib/stats/laughType";
@@ -59,12 +59,13 @@ describe("데모 리포트(v2.8 /demo)", () => {
     expect(habitTable(demoStats).people).toHaveLength(5);
     // 가짜 호칭: 영희·철수가 민지를 '민찌'로 부른다
     expect(demoStats.nicknames?.영희?.민지).toEqual([["민찌", expect.any(Number)]]);
-    expect(nicknameCardRows(demoStats).length).toBeGreaterThanOrEqual(5);
     expect(partnerCardRows(demoStats)).toHaveLength(5);
-    expect(keywordRows(demoStats).map((k) => k.word)).toEqual(["개강", "벚꽃", "캠핑", "장마", "휴가", "수박"]);
-    for (const w of wordRows(demoStats)) for (const [word] of w.words) expect(["민찌", "민지님", "철쑤", "철수형", "지훈쌤", "수아언니", "영희님"]).not.toContain(word);
-    expect(wordRows(demoStats).map((w) => w.words.length)).toEqual([10, 10, 10, 10, 10]);
-    for (const w of wordRows(demoStats)) for (const [word] of w.words) expect(word).toMatch(/^(?:[가-힣]+|[a-z]+)$/);
+    // 부록 카드는 v3.4.5에서 뺐지만 통계 값(월별 키워드·자주 쓰는 단어)은 그대로 계산한다
+    expect((demoStats.monthKeywords ?? []).map((k) => k.word)).toEqual(["개강", "벚꽃", "캠핑", "장마", "휴가", "수박"]);
+    const words = Object.values(demoStats.topWords ?? {});
+    expect(words.map((w) => w.length)).toEqual([10, 10, 10, 10, 10]);
+    for (const w of words) for (const [word] of w) expect(["민찌", "민지님", "철쑤", "철수형", "지훈쌤", "수아언니", "영희님"]).not.toContain(word);
+    for (const w of words) for (const [word] of w) expect(word).toMatch(/^(?:[가-힣]+|[a-z]+)$/);
   });
 
   it("하이라이트 카드 6장(케미 온도부터)과 사람마다 다른 ㅋ 유형이 보인다", () => {
