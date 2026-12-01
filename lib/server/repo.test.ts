@@ -3,7 +3,7 @@
 // 시각은 Date 만 가짜로 돌려 주기 경계·24시간·30일 창을 확인한다.
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { E2E_INVITE_CODE } from "@/lib/config";
+import { E2E_ADMIN_CODE, E2E_INVITE_CODE, MONTHLY_BUDGET_USD, WEEKLY_CAP_USD } from "@/lib/config";
 import { hashCode } from "@/lib/invite/code";
 import type { Usage } from "@/lib/llm/cost";
 import { type AppRepo, type ClaimResult, getRepo, isPaused, memoryRepo, NotReadyError } from "./repo";
@@ -104,7 +104,7 @@ describe("memoryRepo 초대 코드", () => {
   it("코드 해시로 찾고, id로 한도와 폐기 여부를 읽는다", async () => {
     const { repo, two } = await fixture();
     expect(await repo.findInvite(hashCode(" twotwo2222 "))).toEqual({ id: two, revoked: false });
-    expect(await repo.getInvite(two)).toEqual({ id: two, revoked: false, monthlyLimit: 2 });
+    expect(await repo.getInvite(two)).toEqual({ id: two, revoked: false, monthlyLimit: 2, admin: false });
     expect(await repo.findInvite(hashCode("GONE222222"))).toMatchObject({ revoked: true });
     expect(await repo.findInvite(hashCode("NONE222222"))).toBeNull();
     expect(await repo.getInvite(randomUUID())).toBeNull();
@@ -702,32 +702,171 @@ describe("memoryRepo 삭제·공유", () => {
   });
 });
 
-describe("getRepo", () => {
-  const g = globalThis as { analytalkRepoV4?: AppRepo; analytalkDevRepoV4?: AppRepo };
-  afterEach(() => {
-    delete g.analytalkRepoV4;
-    delete g.analytalkDevRepoV4;
+describe("memoryRepo 관리자 (v3.5, admin_invites·admin_overview)", () => {
+  it("getInvite는 관리자 여부를 돌려준다. 폐기된 관리자 코드도 admin은 true(판정은 admin && !revoked)", async () => {
+    const repo = memoryRepo({
+      invites: [
+        { code: "BOSS222222", monthlyLimit: 9, admin: true },
+        { code: "OLDB222222", monthlyLimit: 9, admin: true, revoked: true },
+      ],
+    });
+    const boss = (await repo.findInvite(hashCode("BOSS222222")))!.id;
+    const old = (await repo.findInvite(hashCode("OLDB222222")))!.id;
+    expect(await repo.getInvite(boss)).toEqual({ id: boss, revoked: false, monthlyLimit: 9, admin: true });
+    expect(await repo.getInvite(old)).toMatchObject({ revoked: true, admin: true });
   });
 
-  it("E2E 모드는 키가 있어도 고정 초대 코드(월 99건)가 든 memoryRepo를 전역에 하나 둔다", async () => {
+  it("createInvite: 해시로만 찾을 수 있고 관리자가 아니다. 목록은 최신 먼저, 코드 원문·해시가 없다", async () => {
+    const { repo, many } = await fixture();
+    at("2026-11-30T11:00:00");
+    const { id } = await repo.createInvite({ codeHash: hashCode("NEWC222222"), label: "새 친구", monthlyLimit: 5, unlimited: false });
+    expect(await repo.findInvite(hashCode(" newc222222 "))).toEqual({ id, revoked: false });
+    expect(await repo.getInvite(id)).toEqual({ id, revoked: false, monthlyLimit: 5, admin: false });
+    const list = await repo.listInvites();
+    expect(list).toHaveLength(6);
+    expect(list[0]).toEqual({
+      id,
+      label: "새 친구",
+      monthlyLimit: 5,
+      unlimited: false,
+      admin: false,
+      createdAt: new Date(kst("2026-11-30T11:00:00")).toISOString(),
+      revokedAt: null,
+      used: 0,
+    });
+    expect(list.find((r) => r.id === many)).toMatchObject({ label: "seed", monthlyLimit: 99 });
+    expect(JSON.stringify(list)).not.toMatch(/NEWC222222|codeHash|code_hash/);
+    await expect(repo.createInvite({ codeHash: hashCode("NEWC222222"), label: "중복", monthlyLimit: 1, unlimited: false })).rejects.toThrow(
+      "code_hash unique",
+    );
+  });
+
+  it("createInvite unlimited: 한도 없는 코드로 만든다", async () => {
+    const repo = memoryRepo();
+    const { id } = await repo.createInvite({ codeHash: hashCode("FREE333333"), label: "시험", monthlyLimit: 1, unlimited: true });
+    expect((await repo.listInvites())[0]).toMatchObject({ id, unlimited: true, monthlyLimit: 1 });
+    await created(claim(repo, id));
+    await created(claim(repo, id));
+  });
+
+  it("revokeInvite: 한 번만 true, 없는 id는 false. 폐기한 코드는 claim이 revoked, 목록에 폐기 시각", async () => {
+    const { repo, two, gone } = await fixture();
+    expect(await repo.revokeInvite(two)).toBe(true);
+    expect(await repo.revokeInvite(two)).toBe(false);
+    expect(await repo.revokeInvite(gone)).toBe(false);
+    expect(await repo.revokeInvite(randomUUID())).toBe(false);
+    expect(await repo.getInvite(two)).toMatchObject({ revoked: true });
+    expect(await claim(repo, two)).toEqual({ id: null, outcome: "revoked" });
+    expect((await repo.listInvites()).find((r) => r.id === two)!.revokedAt).toBe(new Date(kst("2026-11-30T10:00:00")).toISOString());
+  });
+
+  it("목록의 used는 claim의 invite_limit 셈법: 이번 주기 원장 행, 지운 대화 포함, refused·limit 제외, 지난 주기 제외", async () => {
+    const { repo, many, two } = await fixture();
+    await repo.updateSettings({ monthlyBudgetUsd: 10_000 }); // 주기 첫날에 여러 건을 만들 수 있게 하루 건수를 넉넉히
+    at("2026-10-31T23:59:59"); // 지난 주기
+    await created(claim(repo, many));
+    at("2026-11-01T00:00:00");
+    const kept = await created(claim(repo, many));
+    const deleted = await created(claim(repo, many));
+    const refused = await created(claim(repo, many));
+    const limited = await created(claim(repo, many));
+    await repo.deleteConversation(deleted, many);
+    await finish(repo, refused, "refused");
+    await finish(repo, limited, "failed", { errorCode: "limit" });
+    await finish(repo, kept, "done");
+    at("2026-11-30T10:00:00");
+    await created(claim(repo, two));
+    const used = Object.fromEntries((await repo.listInvites()).map((r) => [r.id, r.used]));
+    expect(used[many]).toBe(2);
+    expect(used[two]).toBe(1);
+    // 주기가 바뀌면 0부터
+    at("2026-12-01T00:00:00");
+    expect((await repo.listInvites()).find((r) => r.id === many)!.used).toBe(0);
+  });
+
+  it("getOverview: 기본 설정과 이번 주기 시작일, 이번 주기·최근 7일 원가(claim과 같은 범위)", async () => {
+    const { repo, many } = await fixture();
+    expect(await repo.getOverview()).toEqual({
+      pausedUntil: null,
+      weeklyCapUsd: WEEKLY_CAP_USD,
+      monthlyBudgetUsd: MONTHLY_BUDGET_USD,
+      cycleAnchorDay: 1,
+      cycleStart: "2026-11-01",
+      cycleCostUsd: 0,
+      weekCostUsd: 0,
+    });
+    at("2026-10-31T23:00:00"); // 지난 주기: 둘 다에서 빠진다(7일보다 오래됐다)
+    await finish(repo, await created(claim(repo, many)), "done", { cost: 1.5 });
+    at("2026-11-01T00:00:00"); // 이번 주기 첫 순간, 7일보다 오래됐다
+    await finish(repo, await created(claim(repo, many)), "done", { cost: 2.25 });
+    at("2026-11-29T10:00:00"); // 이번 주기 + 최근 7일
+    await finish(repo, await created(claim(repo, many)), "done", { cost: 0.1234 });
+    at("2026-11-30T10:00:00");
+    expect(await repo.getOverview()).toMatchObject({ cycleCostUsd: 2.3734, weekCostUsd: 0.1234 });
+    at("2026-12-01T00:00:00");
+    expect(await repo.getOverview()).toMatchObject({ cycleStart: "2026-12-01", cycleCostUsd: 0, weekCostUsd: 0.1234 });
+  });
+
+  it("setPaused(null)은 정지를 푼다. getOverview에 정지 시각이 보인다", async () => {
+    const { repo, many } = await fixture();
+    const until = new Date("9999-12-31T00:00:00.000Z");
+    await repo.setPaused(until);
+    expect((await repo.getOverview()).pausedUntil).toBe("9999-12-31T00:00:00.000Z");
+    expect(await claim(repo, many)).toEqual({ id: null, outcome: "paused" });
+    await repo.setPaused(null);
+    expect(await repo.getPausedUntil()).toBeNull();
+    expect((await repo.getOverview()).pausedUntil).toBeNull();
+    await created(claim(repo, many));
+  });
+
+  it("updateSettings: 바꾼 주간 상한·월 예산을 claim·retry 판정이 쓴다. 안 준 값은 그대로", async () => {
+    const { repo, many } = await fixture();
+    await repo.updateSettings({ weeklyCapUsd: 1.5 });
+    expect(await repo.getOverview()).toMatchObject({ weeklyCapUsd: 1.5, monthlyBudgetUsd: MONTHLY_BUDGET_USD });
+    // 평균 원가(추정 1달러) × (진행 중 0 + 1) = 1 ≤ 1.5 → created, 다음은 1 + 2 × 1 > 1.5
+    const first = await created(claim(repo, many, { estCost: 1 }));
+    expect(await claim(repo, many, { estCost: 1 })).toEqual({ id: null, outcome: "global_limit" });
+    await finish(repo, first, "failed", { cost: 1, errorCode: "overloaded" });
+    expect(await repo.retryReport({ id: first, estCost: 1, maxRuns: 3 })).toBe("global_limit");
+    await repo.updateSettings({ weeklyCapUsd: 100, monthlyBudgetUsd: 1 });
+    expect(await repo.getOverview()).toMatchObject({ weeklyCapUsd: 100, monthlyBudgetUsd: 1 });
+    // 남은 예산 1 − 이번 주기 원가 1 = 0 → 하루 0건
+    expect(await claim(repo, many, { estCost: 1 })).toEqual({ id: null, outcome: "daily_limit" });
+    await repo.updateSettings({});
+    expect(await repo.getOverview()).toMatchObject({ weeklyCapUsd: 100, monthlyBudgetUsd: 1 });
+  });
+});
+
+describe("getRepo", () => {
+  const g = globalThis as { analytalkRepoV5?: AppRepo; analytalkDevRepoV5?: AppRepo };
+  afterEach(() => {
+    delete g.analytalkRepoV5;
+    delete g.analytalkDevRepoV5;
+  });
+
+  it("E2E 모드는 키가 있어도 고정 초대 코드(월 99건, 일반 + 관리자)가 든 memoryRepo를 전역에 하나 둔다", async () => {
     vi.stubEnv("ANALYTALK_E2E", "1");
     vi.stubEnv("VERCEL", "");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
     vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_test");
     const repo = getRepo();
     expect(getRepo()).toBe(repo);
-    expect(g.analytalkRepoV4).toBe(repo);
+    expect(g.analytalkRepoV5).toBe(repo);
     const invite = await repo.findInvite(hashCode(E2E_INVITE_CODE));
-    expect(await repo.getInvite(invite!.id)).toMatchObject({ revoked: false, monthlyLimit: 99 });
+    expect(await repo.getInvite(invite!.id)).toMatchObject({ revoked: false, monthlyLimit: 99, admin: false });
+    const admin = await repo.findInvite(hashCode(E2E_ADMIN_CODE));
+    expect(await repo.getInvite(admin!.id)).toMatchObject({ revoked: false, monthlyLimit: 99, admin: true });
   });
 
-  it("개발에서 키가 없으면 코드가 없는 memoryRepo", async () => {
+  it("개발에서 키가 없으면 코드가 없는 memoryRepo(E2E 관리자 코드도 없다)", async () => {
     vi.stubEnv("ANALYTALK_E2E", "");
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("SUPABASE_SECRET_KEY", "");
     const repo = getRepo();
     expect(getRepo()).toBe(repo);
     expect(await repo.findInvite(hashCode(E2E_INVITE_CODE))).toBeNull();
+    expect(await repo.findInvite(hashCode(E2E_ADMIN_CODE))).toBeNull();
+    expect(await repo.listInvites()).toEqual([]);
   });
 
   it("프로덕션에서 키가 없으면 503 오류를 던진다", () => {
@@ -898,6 +1037,106 @@ describe("supabaseRepo (PostgREST 요청·응답 흉내, Review Focus 4)", () =>
         },
       ],
     ]);
+  });
+
+  it("getInvite는 admin 열도 읽는다. 열이 true일 때만 관리자", async () => {
+    const { repo, calls } = supabase(
+      Response.json([{ id: INVITE, revoked_at: null, monthly_limit: 3, admin: true }]),
+      Response.json([{ id: INVITE, revoked_at: "2026-12-01T00:00:00+00:00", monthly_limit: 3, admin: false }]),
+    );
+    expect(await repo.getInvite(INVITE)).toEqual({ id: INVITE, revoked: false, monthlyLimit: 3, admin: true });
+    expect(await repo.getInvite(INVITE)).toEqual({ id: INVITE, revoked: true, monthlyLimit: 3, admin: false });
+    expect(calls()[0].url.searchParams.get("select")).toBe("id,revoked_at,monthly_limit,admin");
+  });
+
+  it("관리자: 목록·현황은 RPC(admin_invites·admin_overview), 만들기는 해시만 insert, 폐기는 아직 안 된 행만 PATCH", async () => {
+    const { repo, calls } = supabase(
+      Response.json([
+        {
+          id: INVITE,
+          label: "친구",
+          monthly_limit: 3,
+          unlimited: false,
+          admin: true,
+          created_at: "2026-11-01T01:00:00+00:00",
+          revoked_at: null,
+          used: 2,
+        },
+      ]),
+      Response.json([
+        {
+          paused_until: null,
+          weekly_cap_usd: 22.5,
+          monthly_budget_usd: "90",
+          cycle_anchor_day: 1,
+          cycle_start: "2026-12-01",
+          cycle_cost: "1.2345",
+          week_cost: 0,
+        },
+      ]),
+      Response.json({ id: ID }, { status: 201 }),
+      Response.json([{ id: INVITE }]),
+      Response.json([]),
+      new Response(null, { status: 204 }),
+      Response.json(null),
+    );
+    expect(await repo.listInvites()).toEqual([
+      {
+        id: INVITE,
+        label: "친구",
+        monthlyLimit: 3,
+        unlimited: false,
+        admin: true,
+        createdAt: "2026-11-01T01:00:00.000Z",
+        revokedAt: null,
+        used: 2,
+      },
+    ]);
+    expect(await repo.getOverview()).toEqual({
+      pausedUntil: null,
+      weeklyCapUsd: 22.5,
+      monthlyBudgetUsd: 90,
+      cycleAnchorDay: 1,
+      cycleStart: "2026-12-01",
+      cycleCostUsd: 1.2345,
+      weekCostUsd: 0,
+    });
+    expect(await repo.createInvite({ codeHash: "hash-new", label: "새 친구", monthlyLimit: 3, unlimited: true })).toEqual({ id: ID });
+    expect(await repo.revokeInvite(INVITE)).toBe(true);
+    expect(await repo.revokeInvite(INVITE)).toBe(false);
+    expect(await repo.revokeInvite("not-a-uuid")).toBe(false);
+    await repo.updateSettings({ weeklyCapUsd: 30, monthlyBudgetUsd: 120 });
+    await repo.updateSettings({});
+    await repo.setPaused(null);
+    const [list, overview, insert, revoke, revokeAgain, settings, unpause, ...rest] = calls();
+    expect([list.url.pathname, overview.url.pathname]).toEqual(["/rest/v1/rpc/admin_invites", "/rest/v1/rpc/admin_overview"]);
+    expect([insert.method, insert.url.pathname, insert.body]).toEqual([
+      "POST",
+      "/rest/v1/invites",
+      { code_hash: "hash-new", label: "새 친구", monthly_limit: 3, unlimited: true },
+    ]);
+    expect(insert.body).not.toHaveProperty("admin");
+    expect([revoke.method, revoke.url.searchParams.get("id"), revoke.url.searchParams.get("revoked_at")]).toEqual([
+      "PATCH",
+      `eq.${INVITE}`,
+      "is.null",
+    ]);
+    expect(Object.keys(revoke.body)).toEqual(["revoked_at"]);
+    expect(revokeAgain.method).toBe("PATCH");
+    expect([settings.method, settings.url.pathname, settings.url.searchParams.get("id"), settings.body]).toEqual([
+      "PATCH",
+      "/rest/v1/settings",
+      "eq.1",
+      { weekly_cap_usd: 30, monthly_budget_usd: 120 },
+    ]);
+    // 빈 updateSettings는 요청하지 않는다. setPaused(null)은 p_until null
+    expect([unpause.url.pathname, unpause.body]).toEqual(["/rest/v1/rpc/set_paused", { p_until: null }]);
+    expect(rest).toEqual([]);
+  });
+
+  it("관리자 RPC 오류는 코드만 담아 던진다", async () => {
+    const { repo } = supabase(Response.json({ code: "42883", message: "function does not exist", details: "x" }, { status: 404 }));
+    await expect(repo.listInvites()).rejects.toThrow("[repo] listInvites 실패 (42883)");
   });
 
   it("공유 발급은 scope 'all'·hidden []도 써 두고(v1 코드로 되돌려도 링크가 산다), 폐기는 해시만 비운다", async () => {

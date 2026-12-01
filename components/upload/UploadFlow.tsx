@@ -21,6 +21,7 @@ import { DEFAULT_TONE, type PickableTone } from "@/lib/llm/concepts";
 import type { Payload } from "@/lib/payload/build";
 import { cutBefore, type SinceMonths } from "@/lib/payload/period";
 import type { ParseResult } from "@/lib/parse/parse";
+import { AdminLink } from "@/components/admin/AdminLink";
 import { LimitDialog } from "@/components/LimitDialog";
 import {
   conceptFor,
@@ -58,7 +59,8 @@ const NOT_KAKAO = "카카오톡 대화 내보내기 파일이 아닌 것 같아�
 const NO_MESSAGES = "읽을 메시지가 없어요. 대화 내용이 든 파일인지 확인해 주세요.";
 const errorText = (error: unknown) => (error instanceof Error && error.message ? error.message : "브라우저에서 대화를 읽지 못했어요");
 
-export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget: number }) {
+/** admin: 관리자 코드 세션이면 맨 아래에 [관리자 화면] 링크(v3.5) */
+export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boolean; inputBudget: number; admin?: boolean }) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("upload");
   const [busy, setBusy] = useState(false);
@@ -252,6 +254,7 @@ export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget
     <main className="mx-auto grid w-full max-w-2xl gap-4 px-4 py-8">
       {body}
       {errorBox}
+      {admin && <AdminLink className="justify-self-start" />}
       <LimitDialog message={limit} onClose={() => setLimit(null)} />
     </main>
   );
