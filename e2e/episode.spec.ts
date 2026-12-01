@@ -295,7 +295,7 @@ const reportCard = (page: Page) => page.getByRole("region", { name: "AI 리포�
 async function toNames(page: Page, chat = androidChat(), exclude: string[] = []) {
   await page.goto("/new");
   await page.getByLabel("대화 파일").setInputFiles(textUpload("KakaoTalkChats.txt", chat));
-  await next(page).click();
+  // 읽은 내용과 이름 정리는 한 화면(2026-12-01)
   await expect(page.getByRole("heading", { name: "이름 정리" })).toBeVisible();
   for (const name of exclude) await excludeMember(page, name);
 }
@@ -354,7 +354,8 @@ test.describe("AI 리포트", () => {
       await fakeApi(context, "running");
       const posts = await fakeCreate(page);
       await toReview(page, androidChat(), [], label);
-      await expect(page.getByText("말투", { exact: true }).locator("..")).toContainText(label);
+      // 요약표의 "방" 줄이 방 종류 · 말투(2026-12-01)
+      await expect(page.getByText("방", { exact: true }).locator("..")).toContainText(label);
       await create(page).click();
       await expect(page).toHaveURL(`/c/${ID}`);
       expect(posts[0].tone).toBe(tone);

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { PICKABLE_TONES } from "@/lib/llm/concepts";
 import type { Payload } from "@/lib/payload/build";
 import {
   conceptFor,
+  KIND_LABEL,
+  PICKABLE_KINDS,
+  TONE_EMOJI,
   defaultKind,
   excludedNames,
   includedRoots,
@@ -140,7 +144,7 @@ describe("sendSummary", () => {
   } as unknown as Payload;
   const excluded = [{ name: "영희", count: 3 }];
 
-  it("보낼 범위·가린 수·뺀 멤버·범례·미리보기(범례 다음 20줄)", () => {
+  it("보낼 범위·가린 수·뺀 멤버·범례", () => {
     const s = sendSummary(payload, excluded);
     expect(s).toEqual({
       period: "2024-03-01 ~ 2024-03-15",
@@ -152,7 +156,17 @@ describe("sendSummary", () => {
         { code: "A", name: "민지" },
         { code: "B", name: "철수" },
       ],
-      preview: ["A=민지", "B=철수", ...transcript.split("\n").slice(0, 20)],
     });
+  });
+});
+
+describe("방 종류·말투 고르기", () => {
+  it("직장·팀은 고르는 목록에 없고, 둘이 나눈 대화는 개인톡", () => {
+    expect(PICKABLE_KINDS).toEqual(["pair", "group"]);
+    expect(KIND_LABEL.pair).toBe("개인톡");
+  });
+
+  it("고를 수 있는 말투마다 이모지가 있다", () => {
+    for (const t of PICKABLE_TONES) expect(TONE_EMOJI[t]).toMatch(/\p{Extended_Pictographic}/u);
   });
 });

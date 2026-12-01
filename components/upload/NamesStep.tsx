@@ -1,14 +1,17 @@
 "use client";
 
-// 이름 정리: 사람마다 리포트와 공유 링크에 보일 표시 이름을 정하고(기본은 성을 뺀 카톡 이름), 분석에서 뺄 사람을 고른다.
+// 읽은 내용·이름 정리(한 화면, 2026-12-01): 맨 위에 읽은 내용 요약(ParseSummary), 그 아래 이름 정리 — 사람마다 리포트와 공유 링크에 보일 표시 이름을 정하고(기본은 성을 뺀 카톡 이름), 분석에서 뺄 사람을 고른다.
 // 봇·알 수 없음은 목록에 없다(nameTargets).
 // 한 사람의 여러 이름은 [같은 사람]으로 합친다. 쓸 수 없는 이름이면 [다음]을 막고 이유를 보여 준다.
+import type { ParseResult } from "@/lib/parse/parse";
 import { checkDisplayName } from "@/lib/payload/names";
 import { cn } from "@/lib/utils";
 import { includedRoots, mergeInto, NAME_PROBLEM_TEXT, type NameProblem, type NameState, toggleExcluded, unmerge } from "./flow";
+import { ParseSummary } from "./ParseSummary";
 import { NextButton, StepFrame } from "./StepFrame";
 
 export function NamesStep({
+  parse,
   targets,
   state,
   problem,
@@ -17,6 +20,7 @@ export function NamesStep({
   onBack,
   onNext,
 }: {
+  parse: ParseResult;
   targets: string[];
   state: NameState;
   problem: NameProblem | null;
@@ -107,12 +111,15 @@ export function NamesStep({
 
   return (
     <StepFrame
-      title="이름 정리"
-      description="리포트와 공유 링크에 보일 이름이에요. 기본은 성을 뺀 카톡 이름이고, 대화 본문은 바꾸지 않고 그대로 보내요."
+      title="읽은 내용 · 이름 정리"
       onBack={onBack}
       busy={busy}
       action={<NextButton onClick={onNext} disabled={problem !== null || busy} describedBy={problem ? "name-problem" : undefined} />}
     >
+      <ParseSummary parse={parse} />
+      <p className="text-base leading-relaxed text-muted-foreground">
+        아래 이름이 리포트와 공유 링크에 보여요. 기본은 성을 뺀 카톡 이름이고, 대화 본문은 바꾸지 않고 그대로 보내요.
+      </p>
       <ul className="grid gap-2">{targets.map(row)}</ul>
       <p className="text-base tabular-nums">분석에 넣는 사람 {roots.length}명</p>
       {problem && (

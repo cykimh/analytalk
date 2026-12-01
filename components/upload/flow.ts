@@ -1,11 +1,25 @@
 // 업로드 흐름의 순수 로직(화면 상태 → 이름 맵·확인 문구). DOM 없이 테스트한다.
-import { legendText, memberCodes, type Payload } from "@/lib/payload/build";
+import type { PickableTone } from "@/lib/llm/concepts";
+import { memberCodes, type Payload } from "@/lib/payload/build";
 import { checkNameMap, defaultNames, isBotOrUnknown, type NameError, type NameMap } from "@/lib/payload/names";
 import type { ParseResult } from "@/lib/parse/parse";
 
 export type Kind = Payload["kind"];
 
-export const KIND_LABEL: Record<Kind, string> = { pair: "1:1", group: "친구·가족 단톡", work: "직장·팀" };
+export const KIND_LABEL: Record<Kind, string> = { pair: "개인톡", group: "친구·가족 단톡", work: "직장·팀" };
+
+/** 고를 수 있는 방 종류. 직장·팀(work)은 리포트가 아직 열리지 않아(M3) 고르는 화면에 보이지 않는다 */
+export const PICKABLE_KINDS: readonly Kind[] = ["pair", "group"];
+
+/** 말투 옆에 붙는 이모지(화면 장식 — 리포트·페이로드에는 없다) */
+export const TONE_EMOJI: Record<PickableTone, string> = {
+  fact: "🙄",
+  roast: "🤬",
+  warm: "🍎",
+  show: "🎤",
+  docu: "🦁",
+  detective: "🕵️",
+};
 
 /** 방 종류 기본값: 발신자가 2명 이하면 1:1, 그 밖은 단톡 */
 export const defaultKind = (participants: number): Kind => (participants <= 2 ? "pair" : "group");
@@ -112,8 +126,6 @@ export interface SendSummary {
   /** 뺀 멤버(카톡 이름과 메시지 수). 화면에만 있고 페이로드에는 없다 */
   excluded: { name: string; count: number }[];
   legend: { code: string; name: string }[];
-  /** 범례 줄들 다음에 transcript 앞 20줄 */
-  preview: string[];
 }
 
 /** 보낼 내용 확인 화면의 숫자 */
@@ -126,6 +138,5 @@ export function sendSummary(p: Payload, excluded: { name: string; count: number 
     masked: Object.values(p.maskCounts).reduce((a, b) => a + b, 0),
     excluded,
     legend: p.members.map((name, i) => ({ code: codes[i], name })),
-    preview: [...legendText(p.members).split("\n"), ...p.transcript.split("\n").slice(0, 20)],
   };
 }

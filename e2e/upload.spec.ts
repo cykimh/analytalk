@@ -18,14 +18,31 @@ async function upload(page: Page, file: Parameters<ReturnType<Page["getByLabel"]
   await page.getByLabel("대화 파일").setInputFiles(file);
 }
 
-/** 확인 → 이름 정리(기본 이름) → 방 종류·말투 → 보낼 내용 확인까지 */
+/** 읽은 내용·이름 정리(한 화면, 기본 이름) → 방 종류·말투 → 보낼 내용 확인까지 */
 async function toReview(page: Page) {
-  await next(page).click();
   await expect(page.getByRole("heading", { name: "이름 정리" })).toBeVisible();
   await next(page).click();
   await expect(page.getByRole("heading", { name: "방 종류와 말투" })).toBeVisible();
   await next(page).click();
   await expect(page.getByRole("heading", { name: "보낼 내용 확인" })).toBeVisible({ timeout: 15_000 });
+}
+
+/**
+ * [연재 만들기]가 보내는 페이로드를 가로채 돌려준다(서버에는 닿지 않는다 — 503 으로 돌려 화면은 그 자리). 2026-12-01 에 화면의
+ * "미리보기 20줄"을 뺐으므로, 보내는 내용(가림·이름·뺀 메시지)은 실제 요청 본문으로 본다
+ */
+async function sentPayload(page: Page): Promise<{ transcript: string; members: string[]; json: string }> {
+  let body: Record<string, unknown> | null = null;
+  await page.route("**/api/conversations", (route) => {
+    body = route.request().postDataJSON();
+    return route.fulfill({ status: 503, json: { error: { code: "test", message: "테스트" } } });
+  });
+  const told = page.getByRole("checkbox", { name: "방 사람들에게 말했어요" });
+  if (await told.isVisible()) await told.check();
+  await page.getByRole("button", { name: "연재 만들기" }).click();
+  await expect.poll(() => body).not.toBeNull();
+  const b = body as unknown as Record<string, unknown>;
+  return { transcript: String(b.transcript), members: b.members as string[], json: JSON.stringify(b) };
 }
 
 test.describe("업로드 흐름", () => {
@@ -34,9 +51,12 @@ test.describe("업로드 흐름", () => {
     await login(page);
   });
 
-  test("android-ko를 올리면 메시지 수가 보이고, 고유 문장은 나간 요청 어디에도 없다", async ({ page }) => {
+  test("android-ko를 올리면 읽은 내용과 이름 정리가 한 화면에 보이고, 고유 문장은 나간 요청 어디에도 없다", async ({ page }) => {
     const sent = recordOutgoing(page);
     await upload(page, textUpload("KakaoTalkChats.txt", androidChat()));
+    // 2026-12-01 — 읽은 내용 요약과 이름 입력이 같은 화면
+    await expect(page.getByRole("heading", { name: "읽은 내용 · 이름 정리" })).toBeVisible();
+    await expect(page.getByLabel("민지의 표시 이름", { exact: true })).toBeVisible();
     await expect(page.getByText("메시지 11개")).toBeVisible();
     await expect(page.getByText("인식률 100%")).toBeVisible();
     await expect(page.getByText(/인식하지 못한 줄이 있어요/)).toHaveCount(0);
@@ -48,9 +68,8 @@ test.describe("업로드 흐름", () => {
     await expect(page.getByText(/위험할 수 있는 메시지/)).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: "방 사람들에게 말했어요" })).toBeVisible();
     await expect(page.getByRole("button", { name: "연재 만들기" })).toBeDisabled();
-    // 고유 문장은 미리보기(브라우저 안)에는 있다
-    await page.getByText("미리보기 20줄").click();
-    await expect(page.getByText(UNIQUE_SENTENCE)).toBeVisible();
+    // 미리보기는 없다(2026-12-01)
+    await expect(page.getByText("미리보기 20줄")).toHaveCount(0);
 
     expect(sent.length).toBeGreaterThan(0);
     expect(sent.filter((s) => s.includes(UNIQUE_SENTENCE))).toEqual([]);
@@ -113,7 +132,6 @@ test.describe("업로드 흐름", () => {
 
   test("이름 정리에서 같은 이름·빈 이름·금지 문자면 [다음]을 막고 이유를 보여 준다", async ({ page }) => {
     await upload(page, textUpload("KakaoTalkChats.txt", androidChat()));
-    await next(page).click();
     await expect(page.getByRole("heading", { name: "이름 정리" })).toBeVisible();
     const minji = page.getByLabel("민지의 표시 이름", { exact: true });
     const cheolsu = page.getByLabel("철수의 표시 이름", { exact: true });
@@ -145,13 +163,12 @@ test.describe("업로드 흐름", () => {
   test("본문은 그대로 보내고 링크는 사이트 이름만 남긴다", async ({ page }) => {
     await upload(page, textUpload("KakaoTalkChats.txt", androidChat({ bodies: ["https://www.youtube.com/watch?v=abc 봐", "민지수 왔어"] })));
     await toReview(page);
-    await page.getByText("미리보기 20줄").click();
-    const preview = page.locator("pre");
-    await expect(preview).toContainText("[링크:youtube.com]");
-    await expect(preview).not.toContainText("watch?v=abc");
+    const p = await sentPayload(page);
+    expect(p.transcript).toContain("[링크:youtube.com]");
+    expect(p.json).not.toContain("watch?v=abc");
     // 본문 속 이름은 바꾸지 않는다
-    await expect(preview).toContainText("민지수 왔어");
-    await expect(preview).toContainText("A=민지");
+    expect(p.transcript).toContain("민지수 왔어");
+    expect(p.members).toContain("민지");
   });
 
   test("업로더 본인을 고르지 않고, 봇·알 수 없음은 이름 목록과 보낼 내용 어디에도 없다. 기본 이름은 성을 뺀 이름", async ({ page }) => {
@@ -162,7 +179,6 @@ test.describe("업로드 흐름", () => {
       "2024년 3월 15일 오전 9:12, 김수아 : 성 빼기 확인",
     ];
     await upload(page, textUpload("KakaoTalkChats.txt", `${androidChat().trimEnd()}\n${extra.join("\n")}\n`));
-    await next(page).click();
     await expect(page.getByRole("heading", { name: "이름 정리" })).toBeVisible();
     await expect(page.getByText("(나)")).toHaveCount(0);
     await expect(page.getByLabel("김수아의 표시 이름", { exact: true })).toHaveValue("수아");
@@ -171,12 +187,11 @@ test.describe("업로드 흐름", () => {
     await next(page).click();
     await next(page).click();
     await expect(page.getByRole("heading", { name: "보낼 내용 확인" })).toBeVisible({ timeout: 15_000 });
-    await page.getByText("미리보기 20줄").click();
-    const preview = page.locator("pre");
-    await expect(preview).toContainText("=수아");
-    await expect(preview).toContainText("성 빼기 확인");
-    await expect(preview).not.toContainText("3c9e");
-    await expect(preview).not.toContainText("오픈채팅봇");
+    const p = await sentPayload(page);
+    expect(p.members).toContain("수아");
+    expect(p.transcript).toContain("성 빼기 확인");
+    expect(p.json).not.toContain("3c9e");
+    expect(p.json).not.toContain("오픈채팅봇");
     expect(sent.filter((s) => s.includes("3c9e"))).toEqual([]);
   });
 
@@ -185,17 +200,28 @@ test.describe("업로드 흐름", () => {
     await toReview(page);
     await expect(page.getByText("위험할 수 있는 메시지 1개는 빼고 보내요")).toBeVisible();
     await expect(page.getByText(/109\(자살예방상담전화\)/)).toHaveCount(0);
-    await page.getByText("미리보기 20줄").click();
-    await expect(page.locator("pre")).not.toContainText("자해");
-    await expect(page.locator("pre")).toContainText("괜찮아 이제");
     await page.getByRole("checkbox", { name: "방 사람들에게 말했어요" }).check();
     await expect(page.getByRole("button", { name: "연재 만들기" })).toBeEnabled();
+    const p = await sentPayload(page);
+    expect(p.json).not.toContain("자해");
+    expect(p.transcript).toContain("괜찮아 이제");
   });
 
-  test("방 종류·말투 단계: 제3자 말투 6개가 이 순서로 있고 기본은 잔소리하는 친구, 직장·팀이면 말투를 숨긴다", async ({ page }) => {
+  test("방 종류·말투 단계: 개인톡·단톡 둘(직장·팀 없음), 제3자 말투 6개가 이 순서로 이모지와 함께, 기본은 잔소리하는 친구, 설명 대신 샘플 링크", async ({ page }) => {
     await upload(page, textUpload("KakaoTalkChats.txt", androidChat()));
     await next(page).click();
-    await next(page).click();
+    const kinds = page.getByRole("group", { name: "방 종류" }).getByRole("radio");
+    expect(await kinds.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(["pair", "group"]);
+    await expect(page.getByRole("radio", { name: "개인톡" })).toBeVisible();
+    await expect(page.getByRole("radio", { name: /직장·팀/ })).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: /1:1/ })).toHaveCount(0);
+    // 선택지 아래 설명은 없다(예전 문구 일부)
+    await expect(page.getByText(/연애·썸 컨셉/)).toHaveCount(0);
+    await expect(page.getByText(/행동을 꼬집는 잔소리/)).toHaveCount(0);
+    const sample = page.getByRole("link", { name: /샘플 리포트 보기/ });
+    await expect(sample).toHaveAttribute("href", "/demo");
+    await expect(sample).toHaveAttribute("target", "_blank");
+    await expect(page.getByRole("group", { name: "말투" })).toContainText("🤬쌍욕하는 상사");
     const tones = page.getByRole("group", { name: "말투" }).getByRole("radio");
     // v2.3: 다정한 상담 선생님·담임의 생활기록부를 담임 선생님(warm) 하나로 합쳤다
     // v3.4: 잔소리 바로 다음에 더 센 쌍욕하는 상사(roast)
@@ -209,8 +235,6 @@ test.describe("업로드 흐름", () => {
     // 합친 담임 선생님을 고를 수 있다
     await page.getByRole("radio", { name: /담임 선생님/ }).check();
     await expect(page.getByRole("radio", { name: /담임 선생님/ })).toBeChecked();
-    await page.getByRole("radio", { name: /직장·팀/ }).check();
-    await expect(page.getByRole("radio", { name: /잔소리하는 친구/ })).toHaveCount(0);
   });
 
   test.describe("카카오톡 인앱 브라우저", () => {
@@ -244,8 +268,6 @@ test.describe("업로드 흐름", () => {
       await expectNoHorizontalScroll(page);
       await page.getByLabel("대화 파일").setInputFiles(textUpload("KakaoTalkChats.txt", androidChat({ bodies: ["민지수 왔어"] })));
       await expect(page.getByText("메시지 12개")).toBeVisible();
-      await expectNoHorizontalScroll(page);
-      await next(page).click();
       await expect(page.getByRole("heading", { name: "이름 정리" })).toBeVisible();
       await expectNoHorizontalScroll(page);
       await next(page).click();
@@ -253,8 +275,6 @@ test.describe("업로드 흐름", () => {
       await expectNoHorizontalScroll(page);
       await next(page).click();
       await expect(page.getByRole("heading", { name: "보낼 내용 확인" })).toBeVisible({ timeout: 15_000 });
-      await expectNoHorizontalScroll(page);
-      await page.getByText("미리보기 20줄").click();
       await expectNoHorizontalScroll(page);
     });
   });

@@ -1,6 +1,6 @@
 "use client";
 
-// /new 흐름: 파일 → (Worker) 파싱 → 확인 → 이름 정리(+분석에서 빼기, 봇·알 수 없음은 목록에 없다) → 방 종류·말투
+// /new 흐름: 파일 → (Worker) 파싱 → 읽은 내용·이름 정리(한 화면)(+분석에서 빼기, 봇·알 수 없음은 목록에 없다) → 방 종류·말투
 // → (Worker) 이름 적용·위험 신호 메시지 빼기·페이로드 → 보낼 내용 확인 → [연재 만들기](페이로드만 보낸다) → /c/[id](대화 홈).
 // 업로더 본인을 고르지 않는다: 리포트는 방 밖의 제3자가 본 이야기다.
 // 원본 파일·파싱 결과·뺀 멤버·봇·위험 신호 메시지는 이 컴포넌트와 Worker(브라우저 메모리)에만 있다.
@@ -22,7 +22,6 @@ import type { Payload } from "@/lib/payload/build";
 import { cutBefore, type SinceMonths } from "@/lib/payload/period";
 import type { ParseResult } from "@/lib/parse/parse";
 import { LimitDialog } from "@/components/LimitDialog";
-import { ConfirmStep } from "./ConfirmStep";
 import {
   conceptFor,
   defaultKind,
@@ -43,7 +42,7 @@ import { ReviewStep } from "./ReviewStep";
 import { StepFrame } from "./StepFrame";
 import { UploadStep } from "./UploadStep";
 
-type Step = "upload" | "confirm" | "names" | "kind" | "review";
+type Step = "upload" | "names" | "kind" | "review";
 /** 첫 페이로드를 만든 입력. 413이면 retryBuildInput(input, maxTokens)로 한 번 다시 만든다. safetyDropped: 위험 신호로 뺀 메시지 수 */
 type Built = {
   payload: Payload;
@@ -114,7 +113,7 @@ export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget
       setTone(DEFAULT_TONE);
       setNames(initialNames(nameTargets(r)));
       setBuilt(null);
-      setStep("confirm");
+      setStep("names");
     });
 
   /** 이름 단계 [다음]: Worker 없이 바로 검사해서 방 종류 단계로. 방 종류 기본값은 처음 들어올 때 남은 사람 수로 정한다 */
@@ -206,11 +205,18 @@ export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget
   let body: ReactNode;
   if (step === "upload" || !parse) {
     body = <UploadStep inApp={inApp} busy={busy} error={error} onFiles={onFiles} />;
-  } else if (step === "confirm") {
-    body = <ConfirmStep parse={parse} onBack={back("upload")} onNext={back("names")} />;
   } else if (step === "names") {
     body = (
-      <NamesStep targets={targets} state={names} problem={problem} busy={busy} onChange={setNames} onBack={back("confirm")} onNext={toKind} />
+      <NamesStep
+        parse={parse}
+        targets={targets}
+        state={names}
+        problem={problem}
+        busy={busy}
+        onChange={setNames}
+        onBack={back("upload")}
+        onNext={toKind}
+      />
     );
   } else if (step === "kind") {
     body = (
