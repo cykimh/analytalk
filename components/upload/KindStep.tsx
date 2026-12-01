@@ -3,7 +3,7 @@
 // 방 종류와 리포트 말투를 고른다. 2026-12-01 사용자: 선택지 아래 설명은 빼고(이름만), 결과가 궁금하면 샘플 리포트(/demo, 새 탭 — 이 화면의
 // 파일·이름은 브라우저 메모리에만 있어 같은 탭에서 떠나면 사라진다)를 본다. 말투 옆에는 이모지(TONE_EMOJI).
 // 방 종류는 개인톡·친구·가족 단톡 둘(PICKABLE_KINDS). 직장·팀은 리포트가 아직 열리지 않아(M3) 보이지 않는다.
-// 말투는 모두 방 밖의 제3자가 바라본 컨셉이다(PICKABLE_TONES 순서 6개, 기본 잔소리하는 친구. v3.4 쌍욕하는 상사).
+// 말투는 모두 방 밖의 제3자가 바라본 컨셉이다(PICKABLE_TONES 순서 6개, 기본 잔소리하는 친구. v3.4 쌍욕하는 감독).
 import { PICKABLE_TONES, type PickableTone, TONES } from "@/lib/llm/concepts";
 import { type Kind, KIND_LABEL, PICKABLE_KINDS, TONE_EMOJI } from "./flow";
 import { NextButton, StepFrame } from "./StepFrame";

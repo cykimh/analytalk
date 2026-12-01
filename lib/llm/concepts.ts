@@ -5,7 +5,7 @@
 // 예전 행(DB check·최근 목록·저장된 리포트)을 읽으려고 키·라벨·구성만 남는다.
 // v2.4: 모든 말투가 인트로 종합 → 개인별 → 마무리 뼈대를 쓴다(Stage). 말투는 각 자리의 제목·목소리·형식을 정한다.
 // v3.4: 잔소리보다 센 팩트 폭행 말투 roast를 더했다(2026-12-01 사용자: "래퍼나 비평가나 안티 느낌으로 팩트폭행").
-//   디스 래퍼 → 욕쟁이 할머니를 거쳐(둘 다 "별로") 같은 날 "쌍욕하는 상사"로 정했다. 키(roast·roast_*)는 래퍼 때 저장된 리포트 때문에 그대로 둔다
+//   디스 래퍼 → 욕쟁이 할머니 → 쌍욕하는 상사를 거쳐 같은 날 "쌍욕하는 감독"(스포츠 팀 감독)으로 정했다. 키(roast·roast_*)는 래퍼 때 저장된 리포트 때문에 그대로 둔다
 
 export type Concept = "group" | "couple";
 
@@ -21,7 +21,7 @@ export const CONCEPTS: Record<Concept, { title: string }> = {
 export const TONE_KEYS = ["fact", "warm", "show", "docu", "detective", "record", "roast"] as const;
 export type Tone = (typeof TONE_KEYS)[number];
 /**
- * 새 리포트에 고를 수 있는 말투(v2.3, v3.4 roast를 더해 6개). 순서가 고르기 화면 순서다(잔소리 바로 다음에 더 센 쌍욕하는 상사). 페이로드 검사(zod)가 이 목록만 받아서
+ * 새 리포트에 고를 수 있는 말투(v2.3, v3.4 roast를 더해 6개). 순서가 고르기 화면 순서다(잔소리 바로 다음에 더 센 쌍욕하는 감독). 페이로드 검사(zod)가 이 목록만 받아서
  * 새 요청에 record가 오면 400으로 거절한다
  */
 export const PICKABLE_TONES = ["fact", "roast", "warm", "show", "docu", "detective"] as const;
@@ -47,13 +47,13 @@ const PARTS = {
     { key: "nag_others", title: "그 밖의 멤버 한 줄 잔소리", stage: "others" },
     { key: "nag_last", title: "마지막 한마디", stage: "outro" },
   ],
-  // v3.4 쌍욕하는 상사: 잔소리보다 세게, 봐주는 말 없이 팩트(인용·숫자)로 쌍욕하며 깬다. 키는 래퍼 때 이름 그대로(저장된 리포트 호환)
+  // v3.4 쌍욕하는 감독: 잔소리보다 세게, 봐주는 말 없이 팩트(인용·숫자)로 쌍욕하며 깬다. 키는 래퍼 때 이름 그대로(저장된 리포트 호환)
   roast: [
-    { key: "roast_intro", title: "아침 회의 소집", stage: "intro" },
-    { key: "roast_room", title: "팀 전체 집합", stage: "intro" },
-    { key: "roast_verses", title: "한 놈씩 면담", stage: "people" },
-    { key: "roast_others", title: "나머지 인원 근무 평정", stage: "others" },
-    { key: "roast_outro", title: "최종 인사 발령", stage: "outro" },
+    { key: "roast_intro", title: "라커룸 소집", stage: "intro" },
+    { key: "roast_room", title: "전원 집합", stage: "intro" },
+    { key: "roast_verses", title: "선수별 혹평", stage: "people" },
+    { key: "roast_others", title: "벤치 멤버 한 소리씩", stage: "others" },
+    { key: "roast_outro", title: "최종 명단 발표", stage: "outro" },
   ],
   // 담임 선생님: 예전 warm 행과 평가 기록이 이어지게 키(care_*)는 그대로 둔다
   warm: [
@@ -105,7 +105,7 @@ export type Part = { key: PartKey; title: string; stage: Stage };
 
 export const TONES: Record<Tone, { label: string; parts: readonly Part[] }> = {
   fact: { label: "잔소리하는 친구", parts: PARTS.fact },
-  roast: { label: "쌍욕하는 상사", parts: PARTS.roast },
+  roast: { label: "쌍욕하는 감독", parts: PARTS.roast },
   warm: { label: "담임 선생님", parts: PARTS.warm },
   show: { label: "예능 MC 중계", parts: PARTS.show },
   docu: { label: "자연 다큐 내레이터", parts: PARTS.docu },

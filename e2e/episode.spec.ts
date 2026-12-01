@@ -346,7 +346,7 @@ test.describe("AI 리포트", () => {
   });
 
   for (const [label, tone] of [
-    ["쌍욕하는 상사", "roast"],
+    ["쌍욕하는 감독", "roast"],
     ["예능 MC 중계", "show"],
     ["탐정 사건 보고서", "detective"],
   ] as const) {

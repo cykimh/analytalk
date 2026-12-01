@@ -221,14 +221,14 @@ test.describe("업로드 흐름", () => {
     const sample = page.getByRole("link", { name: /샘플 리포트 보기/ });
     await expect(sample).toHaveAttribute("href", "/demo");
     await expect(sample).toHaveAttribute("target", "_blank");
-    await expect(page.getByRole("group", { name: "말투" })).toContainText("🤬쌍욕하는 상사");
+    await expect(page.getByRole("group", { name: "말투" })).toContainText("🤬쌍욕하는 감독");
     const tones = page.getByRole("group", { name: "말투" }).getByRole("radio");
     // v2.3: 다정한 상담 선생님·담임의 생활기록부를 담임 선생님(warm) 하나로 합쳤다
-    // v3.4: 잔소리 바로 다음에 더 센 쌍욕하는 상사(roast)
+    // v3.4: 잔소리 바로 다음에 더 센 쌍욕하는 감독(roast)
     await expect(tones).toHaveCount(6);
     expect(await tones.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(["fact", "roast", "warm", "show", "docu", "detective"]);
     await expect(page.getByRole("radio", { name: /잔소리하는 친구/ })).toBeChecked();
-    for (const label of ["쌍욕하는 상사", "담임 선생님", "예능 MC 중계", "자연 다큐 내레이터", "탐정 사건 보고서"]) {
+    for (const label of ["쌍욕하는 감독", "담임 선생님", "예능 MC 중계", "자연 다큐 내레이터", "탐정 사건 보고서"]) {
       await expect(page.getByRole("radio", { name: new RegExp(label) })).toBeVisible();
     }
     for (const gone of ["상담 선생님", "생활기록부"]) await expect(page.getByRole("radio", { name: new RegExp(gone) })).toHaveCount(0);

@@ -88,11 +88,11 @@ const eightPayload = (tone: PickableTone = "show") =>
   buildPayload({ messages: syntheticGroupChat(8, 60), tone, concept: "group", kind: "group", tokenBudget: 200_000, tokensPerChar: 1 });
 
 describe("CONCEPTS·TONES", () => {
-  it("컨셉 제목 2개, 고를 수 있는 제3자 말투 6개(v2.3: 상담 선생님·생활기록부를 담임 선생님으로 합침, v3.4 쌍욕하는 상사, 기본 fact)", () => {
+  it("컨셉 제목 2개, 고를 수 있는 제3자 말투 6개(v2.3: 상담 선생님·생활기록부를 담임 선생님으로 합침, v3.4 쌍욕하는 감독, 기본 fact)", () => {
     expect(CONCEPTS.group.title).toBe("친구·가족 단톡방");
     expect(CONCEPTS.couple.title).toBe("연애·썸");
     expect(PICKABLE_TONES).toEqual(["fact", "roast", "warm", "show", "docu", "detective"]);
-    expect(PICKABLE_TONES.map((t) => TONES[t].label)).toEqual(["잔소리하는 친구", "쌍욕하는 상사", "담임 선생님", "예능 MC 중계", "자연 다큐 내레이터", "탐정 사건 보고서"]);
+    expect(PICKABLE_TONES.map((t) => TONES[t].label)).toEqual(["잔소리하는 친구", "쌍욕하는 감독", "담임 선생님", "예능 MC 중계", "자연 다큐 내레이터", "탐정 사건 보고서"]);
     expect(DEFAULT_TONE).toBe("fact");
     // 저장된 행이 가질 수 있는 키 7개(DB check·최근 목록, v3.4 roast). 예전 record 리포트도 '담임 선생님'으로 보인다
     expect(TONE_KEYS).toEqual(["fact", "warm", "show", "docu", "detective", "record", "roast"]);
@@ -102,7 +102,7 @@ describe("CONCEPTS·TONES", () => {
   it("v2.4: 모든 말투가 인트로 종합 → 개인별(people·others) → 마무리 뼈대다. 키는 말투끼리 겹치지 않는다", () => {
     const titles = (t: Tone) => TONES[t].parts.map((p) => p.title);
     expect(titles("fact")).toEqual(["첫 잔소리", "이 방 전체에 하는 잔소리", "사람별 잔소리 카드", "그 밖의 멤버 한 줄 잔소리", "마지막 한마디"]);
-    expect(titles("roast")).toEqual(["아침 회의 소집", "팀 전체 집합", "한 놈씩 면담", "나머지 인원 근무 평정", "최종 인사 발령"]);
+    expect(titles("roast")).toEqual(["라커룸 소집", "전원 집합", "선수별 혹평", "벤치 멤버 한 소리씩", "최종 명단 발표"]);
     expect(titles("warm")).toEqual(["학급 개요", "이 반의 좋은 습관", "학생별 종합 의견", "그 밖의 학생들", "서로에게 건네는 조언", "담임의 편지"]);
     expect(titles("show")).toEqual(["오프닝", "하이라이트 VCR", "출연자 소개", "그 밖의 출연자", "이 방 시상식", "클로징"]);
     expect(titles("docu")).toEqual(["서식지", "계절의 변화", "개체별 관찰", "그 밖의 개체들", "결정적 장면", "내레이션 마무리"]);
@@ -165,7 +165,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-17");
+    expect(PROMPT_VERSION).toBe("2026-12-report-18");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
