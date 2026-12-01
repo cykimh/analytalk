@@ -99,6 +99,16 @@ describe("CONCEPTS·TONES", () => {
     expect(TONES.record.label).toBe("담임 선생님");
   });
 
+  it("report-19 감독: '새끼'·'존나'는 섹션에 한 번씩, 제목엔 '새끼' 없이, 끝에 정을 남기는 반전 금지", () => {
+    const p = payload("group", "roast");
+    const style = ins(p, "intro").split("\n")[1];
+    expect(style).toContain("'새끼'(개새끼·새끼들·이 새끼 모두 같은 욕으로 센다, 부르는 말에 붙여도 센다)와 '존나'는 한 섹션(제목 포함)에 한 번씩만");
+    expect(style).not.toContain("'<이름> 이 새끼'");
+    expect(style).toContain("섹션의 마지막 문장과 케미 온도 한 줄까지 벌칙이나 쌍욕으로 맺는다");
+    expect(ins(p, "people")).toContain("('새끼' 없이 별명이나 플레이로 깐다)");
+    expect(ins(p, "outro")).toContain("'아까워서 방출은 안 한다' 같은 말로 풀지 않고, 마지막 문장도 벌칙이나 쌍욕으로 끝낸다.");
+  });
+
   it("v2.4: 모든 말투가 인트로 종합 → 개인별(people·others) → 마무리 뼈대다. 키는 말투끼리 겹치지 않는다", () => {
     const titles = (t: Tone) => TONES[t].parts.map((p) => p.title);
     expect(titles("fact")).toEqual(["첫 잔소리", "이 방 전체에 하는 잔소리", "사람별 잔소리 카드", "그 밖의 멤버 한 줄 잔소리", "마지막 한마디"]);
@@ -165,7 +175,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-18");
+    expect(PROMPT_VERSION).toBe("2026-12-report-19");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
