@@ -427,6 +427,21 @@ test.describe("AI 리포트", () => {
     expect(posts[3].stats).toEqual(posts[0].stats);
   });
 
+  test("v3.4.1 한도(429 daily_limit)에 걸리면 운영자에게 문의하라는 팝업이 뜨고, [확인]으로 닫으면 오류 줄은 남는다", async ({ page, context }) => {
+    await fakeApi(context, "running");
+    await page.route("**/api/conversations", (route) => route.fulfill({ status: 429, json: { reason: "daily_limit" } }));
+    await toReview(page);
+    await create(page).click();
+    const dialog = page.getByRole("dialog", { name: "지금은 리포트를 더 만들 수 없어요" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("오늘 분량이 다 찼어요");
+    await expect(dialog).toContainText("초대 코드를 준 운영자에게 문의해 주세요");
+    await dialog.getByRole("button", { name: "확인" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("alert").filter({ hasText: "오늘 분량이 다 찼어요" })).toBeVisible();
+    await expect(page).toHaveURL(/\/new$/);
+  });
+
   test("대화 홈 카드: 읽는 중 → 메모가 오면 쓰는 중 + 가장 최근 메모 한 줄 → 다 쓰면 [리포트 읽기]로 리포트 화면에 간다", async ({ page, context }) => {
     const api = await fakeApi(context, "running", { notes: false });
     await page.goto(`/c/${ID}`);

@@ -19,9 +19,17 @@ export const SUBMIT_TEXT = {
   generic: "보내지 못했어요. 잠시 뒤 다시 시도해 주세요.",
 } as const;
 
-export type SubmitResult = { ok: true } | { ok: false; message: string };
+/** limit: 한도에 걸려 운영자에게 문의하라는 팝업을 띄울 실패(v3.4.1, LimitDialog) */
+export type SubmitFailure = { ok: false; message: string; limit?: true };
+export type SubmitResult = { ok: true } | SubmitFailure;
 
-const failed = (message: string) => ({ ok: false as const, message });
+const failed = (message: string, limit = false): SubmitFailure => (limit ? { ok: false, message, limit: true } : { ok: false, message });
+
+/**
+ * 운영자에게 문의할 한도(v3.4.1, 2026-12-01 사용자: "한도가 가득차서 안 되면 팝업으로 나한테 문의하도록"):
+ * 전역 정지(423)와 429 한도들. 리포트 다시 쓰기 상한(retry_limit)은 그 리포트만의 끝이라 뺀다
+ */
+const isLimit = (status: number, body: Record<string, unknown>) => status === 423 || (status === 429 && body.reason !== "retry_limit");
 
 async function readBody(res: Response): Promise<Record<string, unknown>> {
   const body: unknown = await res.json().catch(() => null);
@@ -62,7 +70,7 @@ export interface CreateDeps {
  * 202(새 연재)·200(같은 요청이 이미 있음) → 서버가 받은 페이로드를 저장하고 id.
  * 413이면 한 번만 다시 만들어 보낸다(R7). 두 번째 413이나 다시 만들기 실패는 더 줄이지 않고 오류 문구다
  */
-export async function createSeries(payload: Payload, deps: CreateDeps): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+export async function createSeries(payload: Payload, deps: CreateDeps): Promise<{ ok: true; id: string } | SubmitFailure> {
   let current = payload;
   for (let attempt = 0; ; attempt++) {
     let res: Response;
@@ -89,7 +97,7 @@ export async function createSeries(payload: Payload, deps: CreateDeps): Promise<
       }
       continue;
     }
-    return failed(commonText(res.status, body, SUBMIT_TEXT.cannotSend));
+    return failed(commonText(res.status, body, SUBMIT_TEXT.cannotSend), isLimit(res.status, body));
   }
 }
 
@@ -111,5 +119,5 @@ export async function retryReport(id: string, deps: RetryDeps): Promise<SubmitRe
   if (res.status === 202) return { ok: true };
   const body = await readBody(res);
   if (res.status === 409) return failed(body.error === "payload_mismatch" ? SUBMIT_TEXT.reupload : SUBMIT_TEXT.notStartable);
-  return failed(commonText(res.status, body, SUBMIT_TEXT.reupload));
+  return failed(commonText(res.status, body, SUBMIT_TEXT.reupload), isLimit(res.status, body));
 }

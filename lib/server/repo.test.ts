@@ -74,10 +74,18 @@ async function fixture() {
       { code: "TWOTWO2222", monthlyLimit: 2 },
       { code: "MANY222222", monthlyLimit: 99 },
       { code: "GONE222222", monthlyLimit: 2, revoked: true },
+      { code: "FREE222222", monthlyLimit: 1, unlimited: true },
     ],
   });
   const id = async (code: string) => (await repo.findInvite(hashCode(code)))!.id;
-  return { repo, one: await id("ONEONE2222"), two: await id("TWOTWO2222"), many: await id("MANY222222"), gone: await id("GONE222222") };
+  return {
+    repo,
+    one: await id("ONEONE2222"),
+    two: await id("TWOTWO2222"),
+    many: await id("MANY222222"),
+    gone: await id("GONE222222"),
+    free: await id("FREE222222"),
+  };
 }
 
 beforeEach(() => {
@@ -297,6 +305,24 @@ describe("memoryRepo claim 원장 (Task 2 claims)", () => {
     await repo.deleteConversation(a, many);
     await repo.deleteConversation(b, many);
     expect(await claim(repo, many)).toEqual({ id: null, outcome: "daily_limit" });
+  });
+
+  it("v3.4.1 한도 없는 코드: 코드 월 한도·주간 상한·하루 건수를 건너뛰고, 그 claim은 다른 코드의 오늘 건수에 세지 않는다. 정지는 따른다", async () => {
+    const { repo, many, free } = await fixture();
+    // 주기 초에 88달러를 써 둔다 → 마지막 날 남은 예산 2달러, 하루 2건(평균 1달러)
+    at("2026-11-01T10:00:00");
+    const early = await created(claim(repo, many));
+    await finish(repo, early, "done", { cost: 88 });
+    at("2026-11-30T10:00:00");
+    // 월 1건 코드로 세 번: 모두 만든다(진행 중 예약 2건이 남은 예산 2달러를 다 잡아도)
+    const frees = [await created(claim(repo, free)), await created(claim(repo, free)), await created(claim(repo, free))];
+    for (const id of frees) await finish(repo, id, "failed", { errorCode: "overloaded" });
+    // 다른 코드: 오늘 claim 3건은 한도 없는 코드 것이라 세지 않는다 → 아직 2건까지
+    for (let i = 0; i < 2; i++) await finish(repo, await created(claim(repo, many)), "failed", { errorCode: "overloaded" });
+    expect((await claim(repo, many)).outcome).toBe("daily_limit");
+    // 정지 중이면 한도 없는 코드도 paused
+    await repo.setPaused(new Date(Date.now() + 3_600_000));
+    expect((await claim(repo, free)).outcome).toBe("paused");
   });
 
   it("하루 건수의 남은 예산에서 진행 중 대화의 예약을 뺀다", async () => {

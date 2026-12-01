@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { LimitDialog } from "@/components/LimitDialog";
 import { Highlight } from "@/components/scrap/Highlight";
 import { Paper } from "@/components/scrap/Paper";
 import { alternate, tapeAt } from "@/components/scrap/tilt";
@@ -60,6 +61,8 @@ function ReportCard({
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** 한도에 걸린 문구(운영자 문의 팝업, v3.4.1) */
+  const [limit, setLimit] = useState<string | null>(null);
   const status = live?.report.status ?? c.report.status;
   const errorCode = live ? live.report.errorCode : c.report.errorCode;
   const note = latestNote(notes, c.stats);
@@ -69,7 +72,10 @@ function ReportCard({
     setBusy(true);
     setMessage(null);
     const r = await onRetry();
-    if (!r.ok) setMessage(r.message);
+    if (!r.ok) {
+      setMessage(r.message);
+      if (r.limit) setLimit(r.message);
+    }
     setBusy(false);
   }
 
@@ -112,6 +118,7 @@ function ReportCard({
           {message}
         </p>
       )}
+      <LimitDialog message={limit} onClose={() => setLimit(null)} />
     </Paper>
   );
 }

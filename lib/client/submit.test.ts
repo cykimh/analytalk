@@ -66,20 +66,21 @@ describe("createSeries ([연재 만들기])", () => {
     expect(d.rebuild).not.toHaveBeenCalled();
   });
 
+  // v3.4.1: 한도(423·429)는 limit: true(운영자 문의 팝업)
   it.each([
-    [json(423, { error: "paused" }), "이번 달 AI 마감"],
-    [json(429, { reason: "invite_limit" }), "이 코드의 이번 달 횟수를 다 썼어요"],
-    [json(429, { reason: "daily_limit" }), "오늘 분량이 다 찼어요. 내일 다시 와 주세요"],
-    [json(429, { reason: "global_limit" }), SUBMIT_TEXT.weekFull],
-    [json(401, { error: "unauthorized" }), SUBMIT_TEXT.session],
+    [json(423, { error: "paused" }), "이번 달 AI 마감", true],
+    [json(429, { reason: "invite_limit" }), "이 코드의 이번 달 횟수를 다 썼어요", true],
+    [json(429, { reason: "daily_limit" }), "오늘 분량이 다 찼어요. 내일 다시 와 주세요", true],
+    [json(429, { reason: "global_limit" }), SUBMIT_TEXT.weekFull, true],
+    [json(401, { error: "unauthorized" }), SUBMIT_TEXT.session, false],
     // 페이로드는 같은 파일·같은 설정이면 똑같이 만들어져 다시 올려도 같은 400이다
-    [json(400, { error: "bad_payload", reason: "size" }), SUBMIT_TEXT.cannotSend],
-    [json(503, { error: "not_ready" }), SUBMIT_TEXT.notReady],
-    [json(502, { error: "count_tokens_failed" }), SUBMIT_TEXT.generic],
-    [new TypeError("Failed to fetch"), SUBMIT_TEXT.generic],
-  ])("응답별 문구 %#", async (res, message) => {
+    [json(400, { error: "bad_payload", reason: "size" }), SUBMIT_TEXT.cannotSend, false],
+    [json(503, { error: "not_ready" }), SUBMIT_TEXT.notReady, false],
+    [json(502, { error: "count_tokens_failed" }), SUBMIT_TEXT.generic, false],
+    [new TypeError("Failed to fetch"), SUBMIT_TEXT.generic, false],
+  ])("응답별 문구 %#", async (res, message, limit) => {
     const d = deps(res);
-    expect(await createSeries(first, d)).toEqual({ ok: false, message });
+    expect(await createSeries(first, d)).toEqual(limit ? { ok: false, message, limit: true } : { ok: false, message });
     expect(d.save).not.toHaveBeenCalled();
     expect(d.rebuild).not.toHaveBeenCalled();
   });
@@ -130,17 +131,18 @@ describe("retryReport ([다시 쓰기])", () => {
     expect(await retryReport(ID, broken)).toEqual({ ok: false, message: SUBMIT_TEXT.reupload });
   });
 
+  // 다시 쓰기 상한(retry_limit)은 그 리포트만의 끝이라 팝업이 아니다
   it.each([
-    [json(409, { error: "payload_mismatch" }), SUBMIT_TEXT.reupload],
-    [json(400, { error: "bad_payload", reason: "lines" }), SUBMIT_TEXT.reupload],
-    [json(429, { reason: "retry_limit" }), SUBMIT_TEXT.retryLimit],
-    [json(429, { reason: "global_limit" }), SUBMIT_TEXT.weekFull],
-    [json(409, { error: "not_startable" }), SUBMIT_TEXT.notStartable],
-    [json(423, { error: "paused" }), "이번 달 AI 마감"],
-    [json(401, { error: "unauthorized" }), SUBMIT_TEXT.session],
-    [json(503, { error: "not_ready" }), SUBMIT_TEXT.notReady],
-    [new TypeError("Failed to fetch"), SUBMIT_TEXT.generic],
-  ])("응답별 문구 %#", async (res, message) => {
-    expect(await retryReport(ID, retryDeps(first, res))).toEqual({ ok: false, message });
+    [json(409, { error: "payload_mismatch" }), SUBMIT_TEXT.reupload, false],
+    [json(400, { error: "bad_payload", reason: "lines" }), SUBMIT_TEXT.reupload, false],
+    [json(429, { reason: "retry_limit" }), SUBMIT_TEXT.retryLimit, false],
+    [json(429, { reason: "global_limit" }), SUBMIT_TEXT.weekFull, true],
+    [json(409, { error: "not_startable" }), SUBMIT_TEXT.notStartable, false],
+    [json(423, { error: "paused" }), "이번 달 AI 마감", true],
+    [json(401, { error: "unauthorized" }), SUBMIT_TEXT.session, false],
+    [json(503, { error: "not_ready" }), SUBMIT_TEXT.notReady, false],
+    [new TypeError("Failed to fetch"), SUBMIT_TEXT.generic, false],
+  ])("응답별 문구 %#", async (res, message, limit) => {
+    expect(await retryReport(ID, retryDeps(first, res))).toEqual(limit ? { ok: false, message, limit: true } : { ok: false, message });
   });
 });

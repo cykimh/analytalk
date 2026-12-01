@@ -198,11 +198,11 @@ function toRow(c: MemConversation): ConversationRow {
 }
 
 /** DB 규칙을 TS로 재현한 저장소. 시각은 Date.now()가 DB의 now()다. pg_cron(fail_stale_episodes·purge_expired)은 돌리지 않는다 */
-export function memoryRepo(seed: { invites?: { code: string; monthlyLimit: number; revoked?: boolean }[] } = {}): AppRepo {
-  const invites = new Map<string, { id: string; codeHash: string; monthlyLimit: number; revoked: boolean }>();
+export function memoryRepo(seed: { invites?: { code: string; monthlyLimit: number; revoked?: boolean; unlimited?: boolean }[] } = {}): AppRepo {
+  const invites = new Map<string, { id: string; codeHash: string; monthlyLimit: number; revoked: boolean; unlimited: boolean }>();
   for (const invite of seed.invites ?? []) {
     const id = randomUUID();
-    invites.set(id, { id, codeHash: hashCode(invite.code), monthlyLimit: invite.monthlyLimit, revoked: invite.revoked ?? false });
+    invites.set(id, { id, codeHash: hashCode(invite.code), monthlyLimit: invite.monthlyLimit, revoked: invite.revoked ?? false, unlimited: invite.unlimited ?? false });
   }
   const conversations = new Map<string, MemConversation>();
   /** analytalk.claims. 대화가 지워지면 conversationId만 null이 되고 excluded는 마지막 값으로 굳는다 */
@@ -278,6 +278,7 @@ export function memoryRepo(seed: { invites?: { code: string; monthlyLimit: numbe
     },
 
     // claim_conversation: 1 duplicate → 2 paused → 3 revoked → 4 invite_limit → 5 global_limit → 6 daily_limit → 7 created.
+    // v3.4.1(20261201100000_analytalk_unlimited): unlimited 코드는 4·5·6을 건너뛰고, 그 코드의 claim은 다른 코드의 오늘 건수에 세지 않는다
     // await가 없어 한 번에 끝난다(SQL의 advisory lock과 같은 효과)
     async claim(a) {
       if (!(a.estCost > 0)) throw new Error("[memoryRepo] invalid est cost");
@@ -296,18 +297,20 @@ export function memoryRepo(seed: { invites?: { code: string; monthlyLimit: numbe
       const cycleFrom = seoulMidnight(cycle);
       const daysLeft = Math.round((plusMonth(cycle) - today) / DAY_MS);
 
-      const used = claims.filter((k) => k.inviteId === a.inviteId && k.createdAt >= cycleFrom && !k.excluded).length;
-      if (used >= invite.monthlyLimit) return { id: null, outcome: "invite_limit" };
+      if (!invite.unlimited) {
+        const used = claims.filter((k) => k.inviteId === a.inviteId && k.createdAt >= cycleFrom && !k.excluded).length;
+        if (used >= invite.monthlyLimit) return { id: null, outcome: "invite_limit" };
 
-      const avg = averageUnits(now, a.estCost);
-      const inProgress = inProgressCount(now);
-      const weekUnits = sumUnits(usage.filter((u) => u.at > now - 7 * DAY_MS));
-      if (weekUnits + (inProgress + 1) * avg > toUnits(WEEKLY_CAP_USD)) return { id: null, outcome: "global_limit" };
+        const avg = averageUnits(now, a.estCost);
+        const inProgress = inProgressCount(now);
+        const weekUnits = sumUnits(usage.filter((u) => u.at > now - 7 * DAY_MS));
+        if (weekUnits + (inProgress + 1) * avg > toUnits(WEEKLY_CAP_USD)) return { id: null, outcome: "global_limit" };
 
-      const cycleUnits = sumUnits(usage.filter((u) => u.at >= cycleFrom));
-      const todayCount = claims.filter((k) => k.createdAt >= seoulMidnight(today)).length;
-      const perDay = Math.floor((toUnits(MONTHLY_BUDGET_USD) - cycleUnits - inProgress * avg) / daysLeft / avg);
-      if (todayCount >= perDay) return { id: null, outcome: "daily_limit" };
+        const cycleUnits = sumUnits(usage.filter((u) => u.at >= cycleFrom));
+        const todayCount = claims.filter((k) => k.createdAt >= seoulMidnight(today) && !invites.get(k.inviteId)?.unlimited).length;
+        const perDay = Math.floor((toUnits(MONTHLY_BUDGET_USD) - cycleUnits - inProgress * avg) / daysLeft / avg);
+        if (todayCount >= perDay) return { id: null, outcome: "daily_limit" };
+      }
 
       // 열 제약(check·not null)을 넣기 전에 확인한다. 걸리면 SQL처럼 아무것도 만들지 않는다
       const kind = text(a.meta.kind);

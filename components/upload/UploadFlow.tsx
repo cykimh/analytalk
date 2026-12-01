@@ -21,6 +21,7 @@ import { DEFAULT_TONE, type PickableTone } from "@/lib/llm/concepts";
 import type { Payload } from "@/lib/payload/build";
 import { cutBefore, type SinceMonths } from "@/lib/payload/period";
 import type { ParseResult } from "@/lib/parse/parse";
+import { LimitDialog } from "@/components/LimitDialog";
 import { ConfirmStep } from "./ConfirmStep";
 import {
   conceptFor,
@@ -63,6 +64,8 @@ export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget
   const [step, setStep] = useState<Step>("upload");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 한도에 걸린 문구(운영자 문의 팝업, v3.4.1) */
+  const [limit, setLimit] = useState<string | null>(null);
   const [parse, setParse] = useState<ParseResult | null>(null);
   const [kind, setKind] = useState<Kind>("group");
   const [tone, setTone] = useState<PickableTone>(DEFAULT_TONE);
@@ -182,6 +185,7 @@ export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget
         return;
       }
       setError(r.message);
+      if (r.limit) setLimit(r.message);
     } catch (e) {
       setError(errorText(e));
     }
@@ -242,6 +246,7 @@ export function UploadFlow({ inApp, inputBudget }: { inApp: boolean; inputBudget
     <main className="mx-auto grid w-full max-w-2xl gap-4 px-4 py-8">
       {body}
       {errorBox}
+      <LimitDialog message={limit} onClose={() => setLimit(null)} />
     </main>
   );
 }
