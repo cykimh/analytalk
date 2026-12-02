@@ -2,7 +2,6 @@
 // 서버에는 대화 목록 API가 없고 초대 코드는 여러 사람이 같이 쓸 수 있어서, 만든 브라우저만 기억한다.
 // id·컨셉·말투·만든 시각만 둔다(표시 이름·대화 내용은 넣지 않는다). 저장이 막혀도 화면은 동작한다.
 import { RETENTION_DAYS } from "@/lib/config";
-import { type Tone, TONE_KEYS } from "@/lib/llm/concepts";
 
 const KEY = "analytalk:recent";
 const MAX_ENTRIES = 20;
@@ -12,10 +11,17 @@ export interface RecentSeries {
   id: string;
   concept: "group" | "couple";
   /** 말투. v1 항목에는 없다 */
-  tone?: Tone;
+  /**
+   * 말투 키. v1 항목에는 없다. v3.6: 모르는 키도 버리지 않는다(새 말투를 넣고 앱만 되돌려도 그 연재가 목록에서 사라지고
+   * 다음 저장 때 지워지지 않게). 제목은 toneLabel이 모르는 키를 "AI 리포트"로 보인다
+   */
+  tone?: string;
   /** 만든 시각(ms) */
   createdAt: number;
 }
+
+/** 저장된 말투 키 모양(영문 소문자·밑줄 32자까지). 아는 키인지는 보지 않는다 */
+const isToneKey = (t: unknown): t is string => typeof t === "string" && /^[a-z_]{1,32}$/.test(t);
 
 const isEntry = (v: unknown): v is RecentSeries =>
   typeof v === "object" &&
@@ -23,7 +29,7 @@ const isEntry = (v: unknown): v is RecentSeries =>
   typeof (v as RecentSeries).id === "string" &&
   ((v as RecentSeries).concept === "group" || (v as RecentSeries).concept === "couple") &&
   typeof (v as RecentSeries).createdAt === "number" &&
-  ((v as RecentSeries).tone === undefined || (TONE_KEYS as readonly unknown[]).includes((v as RecentSeries).tone));
+  ((v as RecentSeries).tone === undefined || isToneKey((v as RecentSeries).tone));
 
 function read(): RecentSeries[] {
   try {

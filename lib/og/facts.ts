@@ -2,7 +2,8 @@
 // 연재 제목·말투 이름·코드가 센 숫자·케미 온도(0~100 정수)뿐이다. 헤드라인·dek·섹션 글은 이름이 들어 있을 수 있어 쓰지 않는다
 import { periodOf } from "@/components/stats/format";
 import { SERIES_TITLE } from "@/components/episode/model";
-import { type Tone, TONES } from "@/lib/llm/concepts";
+import type { Tone } from "@/lib/llm/concepts";
+import { toneLabel } from "@/lib/llm/toneLabel";
 import type { StoredReport } from "@/lib/llm/schema";
 import type { ChatStats } from "@/lib/stats/compute";
 
@@ -30,7 +31,7 @@ const ko = (n: number) => n.toLocaleString("ko-KR");
 
 export function ogFacts(src: OgSource): OgFacts {
   const series = SERIES_TITLE[src.concept];
-  const tone = TONES[src.tone].label;
+  const tone = toneLabel(src.tone);
   const days = periodOf(src.stats.dailyCounts)?.days ?? null;
   const score = src.report?.chemistry?.score;
   const chemistry = typeof score === "number" && Number.isInteger(score) && score >= 0 && score <= 100 ? score : null;

@@ -53,13 +53,25 @@ describe("내 연재 목록 (이 브라우저의 localStorage)", () => {
     expect(listSeries()).toEqual([]);
   });
 
-  it("말투(tone)를 저장하고, tone이 없는 v1 항목은 받고, 모르는 tone은 버린다", () => {
+  it("말투(tone)를 저장하고, tone이 없는 v1 항목은 받는다", () => {
     rememberSeries({ id: A, concept: "couple", tone: "warm", createdAt: Date.now() });
     expect(listSeries()).toEqual([{ id: A, concept: "couple", tone: "warm", createdAt: Date.now() }]);
     map.set("analytalk:recent", JSON.stringify([{ id: B, concept: "group", createdAt: Date.now() }]));
     expect(listSeries().map((s) => s.id)).toEqual([B]);
-    map.set("analytalk:recent", JSON.stringify([{ id: A, concept: "group", tone: "x", createdAt: Date.now() }]));
-    expect(listSeries()).toEqual([]);
+  });
+
+  it("v3.6 모르는 말투 키(새 말투를 넣고 앱만 되돌린 경우)도 버리지 않고, 다른 연재를 저장해도 남는다. 키 모양이 아니면 버린다", () => {
+    map.set("analytalk:recent", JSON.stringify([{ id: A, concept: "group", tone: "someday_new", createdAt: Date.now() - 1000 }]));
+    expect(listSeries()).toEqual([{ id: A, concept: "group", tone: "someday_new", createdAt: Date.now() - 1000 }]);
+    rememberSeries({ id: B, concept: "couple", tone: "fact", createdAt: Date.now() });
+    expect(listSeries().map((s) => [s.id, s.tone])).toEqual([
+      [B, "fact"],
+      [A, "someday_new"],
+    ]);
+    for (const tone of [7, "", "x".repeat(33), "<script>", "Fact"]) {
+      map.set("analytalk:recent", JSON.stringify([{ id: A, concept: "group", tone, createdAt: Date.now() }]));
+      expect(listSeries(), String(tone)).toEqual([]);
+    }
   });
 
   it("v2.1에 더한 말투(docu·detective·record)도 저장하고 읽는다", () => {

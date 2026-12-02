@@ -13,9 +13,9 @@ import { Button } from "@/components/ui/button";
 import { sweepPayloads } from "@/lib/client/idb";
 import { listSeries, type RecentSeries as Entry } from "@/lib/client/recent";
 import { DELETE_FAILED, DELETE_GONE, removeSeries } from "@/lib/client/removeSeries";
-import { TONES } from "@/lib/llm/concepts";
+import { toneLabel } from "@/lib/llm/toneLabel";
 
-const titleOf = (e: Entry) => `${SERIES_TITLE[e.concept]}${e.tone ? ` · ${TONES[e.tone].label}` : ""}`;
+const titleOf = (e: Entry) => `${SERIES_TITLE[e.concept]}${e.tone ? ` · ${toneLabel(e.tone)}` : ""}`;
 
 export function RecentSeries() {
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -64,7 +64,7 @@ export function RecentSeries() {
                     className="flex min-h-11 min-w-0 flex-1 items-baseline justify-between gap-2 rounded-l-lg p-3 text-base hover:bg-muted"
                   >
                     <span className="min-w-0 font-medium wrap-anywhere">{title}</span>
-                    <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{kstDate(e.createdAt)} 만듦</span>
+                    <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{kstDate(e.createdAt)} 생성</span>
                   </Link>
                   <button
                     type="button"

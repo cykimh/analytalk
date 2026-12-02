@@ -20,7 +20,7 @@ import {
   shareOrCopy,
 } from "@/lib/client/share";
 import { SUBMIT_TEXT } from "@/lib/client/submit";
-import { TONES } from "@/lib/llm/concepts";
+import { toneLabel } from "@/lib/llm/toneLabel";
 import { type ConversationView, kstDay, SERIES_TITLE } from "./model";
 
 const SHARE_TEXT = {
@@ -59,7 +59,7 @@ function useShareLink(id: string, c: ConversationView, onChanged: () => Promise<
   /** 다시 그리기 전의 두 번째 탭도 막는다(동시 요청은 409가 된다) */
   const inFlight = useRef(false);
 
-  const title = `${SERIES_TITLE[c.concept]} · ${TONES[c.tone].label}`;
+  const title = `${SERIES_TITLE[c.concept]} · ${toneLabel(c.tone)}`;
   const link = c.shared ? url : null;
   // 리포트가 아직 없고 공유 중도 아니면 보여 줄 것이 없다. 공유 중이면 폐기할 수 있어야 한다
   const visible = c.report.content !== null || c.shared;

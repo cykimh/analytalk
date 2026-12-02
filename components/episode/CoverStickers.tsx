@@ -3,7 +3,8 @@
 // 링크가 있는 줄은 칩 사이 세로 간격 대신 줄 높이가 간격이 된다. 움직임은 넣지 않는다(바로 이동, DESIGN.md)
 import { Sticker } from "@/components/scrap/Sticker";
 import { periodOf } from "@/components/stats/format";
-import { type Tone, TONES } from "@/lib/llm/concepts";
+import type { Tone } from "@/lib/llm/concepts";
+import { toneLabel } from "@/lib/llm/toneLabel";
 
 const MAX_NAME_STICKERS = 20;
 
@@ -28,7 +29,7 @@ export function CoverStickers({
     <ul role="list" className={linked ? "flex min-w-0 flex-wrap items-center gap-x-1.5" : "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2"}>
       <li className="min-w-0">
         <Sticker index={i++}>
-          {TONES[tone].label}
+          {toneLabel(tone)}
         </Sticker>
       </li>
       {period && (

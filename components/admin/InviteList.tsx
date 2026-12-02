@@ -65,7 +65,7 @@ export function InviteList({ invites, onChange }: { invites: AdminInvite[]; onCh
                       {revoked && <Sticker>폐기됨</Sticker>}
                     </div>
                     <p className="text-sm text-muted-foreground tabular-nums">
-                      {usageText(i)} · {isoDate(i.createdAt)} 만듦{revoked ? ` · ${isoDate(i.revokedAt)} 폐기` : ""}
+                      {usageText(i)} · {isoDate(i.createdAt)} 생성{revoked ? ` · ${isoDate(i.revokedAt)} 폐기` : ""}
                     </p>
                   </div>
                   {action && asking?.id !== i.id && (
