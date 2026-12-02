@@ -94,7 +94,8 @@ export type Report = z.infer<typeof reportSchema>;
  * 근거: evidence_unmatched(원문과 맞지 않고 다시 이을 곳도 없음)·evidence_orphan(남은 문단이 안 씀)·evidence_over_budget(인용 몫 초과).
  * inline_quote·fake_evidence·ungrounded는 v2.4 행에만 있다(v2.5부터 그런 문단을 지우지 않는다: 따옴표만 떼거나 근거 id만 뺀다).
  * v2.8: chemistry_invalid(케미 온도 점수가 0~100 정수가 아니거나 모양이 틀려 케미 온도를 버림).
- * v2.9: persona_quote_unmatched(페르소나 명대사가 그 사람의 실제 메시지와 맞지 않아 뺌). 이것들은 문단 삭제율(partial 판정)에 넣지 않는다
+ * v2.9: persona_quote_unmatched(페르소나 명대사가 그 사람의 실제 메시지와 맞지 않아 뺌). v3.7.1: persona_quote_short(정규화해 두 글자가 안 되는 명대사를 뺌).
+ * 이것들은 문단 삭제율(partial 판정)에 넣지 않는다
  */
 export const DROP_REASONS = [
   "empty",
@@ -110,6 +111,7 @@ export const DROP_REASONS = [
   "evidence_over_budget",
   "chemistry_invalid",
   "persona_quote_unmatched",
+  "persona_quote_short",
 ] as const;
 export type DropReason = (typeof DROP_REASONS)[number];
 /**

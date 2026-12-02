@@ -109,16 +109,18 @@ describe("CONCEPTS·TONES", () => {
     }
   });
 
-  it("v3.7 욕의 세기는 말투 줄의 '욕:' 한 줄이 정한다: 위로·순한맛은 욕 없음, 보통맛·다큐·탐정은 가벼운 욕, 매운맛은 친구 욕(쌍욕 없음), 쌍욕은 가장 세다", () => {
+  it("v3.7 욕의 세기는 말투 줄의 '욕:' 한 줄이 정한다: 위로·순한맛은 욕 없음, 보통맛·다큐·탐정은 가벼운 욕, 매운맛은 욕을 늘리지 않음(쌍욕 없음), 쌍욕은 가장 세다", () => {
     const swear = (t: PickableTone) => instructionOf(buildRequest(payload("couple", t))).split("\n")[1].split(" 욕: ")[1].split(" 예시처럼 통계 숫자는")[0];
     for (const t of ["warm", "show"] as const) {
       expect(swear(t), t).toMatch(/^이 말투는 욕·비속어(?:·낮춤말을|를) (?:한 마디도 )?쓰지 않는다/);
     }
     for (const t of ["fact", "docu", "detective"] as const) expect(swear(t), t).toBe("친구끼리 웃자고 하는 정도의 가벼운 욕까지 된다.");
-    expect(swear("spicy")).toContain("친구끼리 쓰는 욕(존나·미친·지랄·노답·호구·찐따·개뿔 같은 것)을 문단마다 툭툭 섞는다");
+    // report-24(2026-12-03 사용자: 쌍욕 없이 격한 말·돌려까기로): 매운맛은 욕으로 맵게 하지 않는다
+    expect(swear("spicy")).toContain("매운맛은 욕이 아니라 격한 말과 돌려까기로 맵다. 욕은 친구끼리 웃자고 하는 가벼운 정도까지만 되고 맵기를 내려고 섞지 않는다.");
+    expect(swear("spicy")).not.toContain("툭툭");
     expect(swear("spicy")).toContain("씨발·좆·개새끼 같은 쌍욕은 감독 몫이라 쓰지 않는다");
     expect(swear("roast")).toContain("모든 말투 중 가장 세다");
-    // 금지 표현 범주 줄은 욕을 세게 쓰는 매운맛·쌍욕에만
+    // 금지 표현 범주 줄은 매운맛·쌍욕에만(매운맛은 report-24부터 욕을 세게 쓰지 않아도 격한 말이 장애 비유 등으로 번지지 않게 둔다)
     for (const t of PICKABLE_TONES) {
       expect(swear(t).includes("욕이 아니라 금지 표현이라 쓰지 않는다"), t).toBe(t === "spicy" || t === "roast");
     }
@@ -126,6 +128,49 @@ describe("CONCEPTS·TONES", () => {
     for (const t of ["warm", "show"] as const) {
       const line = instructionOf(buildRequest(payload("couple", t))).split("\n")[1];
       expect(line, t).not.toMatch(/욕도 (웃자고 하는 정도면 )?된다|욕까지 된다/);
+    }
+  });
+
+  it("report-24 매운맛은 쌍욕 없이 격한 말·돌려까기로 맵다: 인물 설명이 그 둘을 정하고, 예시에도 욕이 없고, 판정 견본에 순위 틀(1인자)이 없다", () => {
+    const line = instructionOf(buildRequest(payload("group", "spicy"))).split("\n")[1];
+    const persona = line.split(" 판정: ")[0];
+    for (const w of ["맵기는 욕이 아니라 말의 날에서 나온다", "격한 말로 대놓고 비난하고", "칭찬하는 척 시작해 끝에서 뒤집는 돌려까기", "없는 횟수를 지어내지 않는다"]) expect(persona).toContain(w);
+    expect(persona).toContain("케미 온도 한 줄, dek도 정·걱정·못 놓는 사이로 풀지 않고");
+    const examples = line.split("예: ")[1].split(" 어느 말투든")[0];
+    expect(examples).not.toMatch(/존나|미친|지랄|노답|호구|찐따|개뿔|씨발|좆|새끼/);
+    expect(examples).toContain("한심하다");
+    const judge = line.split(" 판정: ")[1].split(" 예: ")[0];
+    expect(judge).not.toMatch(/1인자|1순위|이 방 .*주범은/);
+    expect(judge).toContain("장점처럼 보이는 행동");
+    // 구성 줄: 문단 끝 쐐기는 격한 말·돌려까기, 별명·단정은 섹션에 한 번
+    const people = ins(payload("group", "spicy"), "people");
+    expect(people).toContain("별명이나 단정은 섹션에 한 번만 넣고");
+    expect(people).toContain("격한 말이나 돌려까기로 쐐기(숫자는 장면을 받칠 때만)");
+    expect(people).not.toContain("숫자나 팩트로 쐐기");
+    // 방 전체 습관(spicy_room)·그 밖의 멤버(spicy_others) 줄도 판정 도장 대신 맺는 모양을 바꾼다(감독 줄에는 '숫자나 팩트로 박는 쐐기'가 남아 매운맛에만 건다)
+    const all = allIns(hugePayload("spicy")).join("\n");
+    expect(all).toContain("습관마다 맺는 모양을 바꾼다(격한 한마디, 돌려까기, 멤버가 한 말 되받기)");
+    expect(all).toContain("격한 말이나 돌려까기로 박는 쐐기");
+    expect(all).not.toContain("판정 한마디로 쐐기");
+    expect(all).not.toContain("숫자나 팩트로 박는 쐐기");
+  });
+
+  it("report-24 예시 판정 문구를 구성 줄에 두지 않는다(매운맛·감독 헤드라인이 그 문구를 베꼈다). 마무리는 관계 카드도 정으로 맺지 않는다", () => {
+    for (const t of ["spicy", "roast"] as const) {
+      const all = allIns(longPair(t)).join("\n");
+      for (const copied of ["말은 존나 많은데", "(예: 말은 많고", "(예: 이 방 최고의 말만 많은 방)", "(예: 이 팀 최악의 구멍)", "실행은 없는 방", "득점은 좆도 없는 팀"]) {
+        expect(all, `${t} ${copied}`).not.toContain(copied);
+      }
+      expect(ins(longPair(t), "outro"), t).toContain("관계 카드(to_each_other·conflict)도 정·걱정");
+    }
+  });
+
+  it("report-24 모든 말투 줄: 틀려도 좋은 것은 판정뿐(누가 한 말인지·겪은 일은 대화대로), 예시는 모양만. 사람 호출은 명대사를 기간 전체에서 고른다", () => {
+    for (const t of PICKABLE_TONES) {
+      const line = instructionOf(buildRequest(payload("couple", t))).split("\n")[1];
+      expect(line, t).toContain("틀려도 좋은 것은 판정뿐이다: 결혼·출산·이직처럼 멤버가 겪은 일과 누가 한 말인지는 대화에서 그 사람의 것으로 보인 것만 쓴다.");
+      expect(line.endsWith("예시와 구성 줄의 (예: …)는 모양만 보여 준다: 그 문장·비유·판정 문구를 헤드라인·제목·문단에 그대로 옮기지 않고 이 방 대화의 장면과 말로 새로 짓는다."), t).toBe(true);
+      expect(ins(payload("group", t), "people"), t).toContain("명대사는 기간 전체에서 그 사람이 되풀이한 말이나 방이 크게 반응한 말을 고르고, 대화 첫머리의 인사나 한두 글자 대답(야·응 같은 것)은 고르지 않는다.");
     }
   });
 
@@ -224,7 +269,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-23");
+    expect(PROMPT_VERSION).toBe("2026-12-report-24");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {

@@ -348,6 +348,33 @@ describe("validateReport", () => {
     expect(r.content?.dek).toBe("철수의 \"오늘 뭐해?\"로 여는 저녁");
   });
 
+  it("v3.7.1 사람 섹션에서 앞 인용을 받아치는(…하면·…하자) 뒤 인용은 둘레에 이름이 없으면 주인의 말도 된다. 나열·하더니·인용 하나는 예전대로 문장의 이름만", () => {
+    const texts = [
+      // 앞 인용은 철수의 말, 받아치는 뒤 인용은 이 섹션 주인(민지)의 말: 둘 다 남는다(예전엔 뒤 인용도 철수의 말과 대 봐서 뗐다)
+      "철수가 \"오늘 뭐해?\" 하면 늘 \"좋아!\"로 받는다.",
+      // 나열·하더니로 이은 인용은 문장의 이름(철수)만 본다: 주인의 말을 철수의 말로 옮겼으니 뗀다
+      "철수는 \"오늘 뭐해?\", \"좋아!\"를 하루에도 몇 번씩 보낸다.",
+      "철수는 \"오늘 뭐해?\"라고 하더니 \"좋아!\"라고 했다.",
+      // 두 사람이 나오는 문장은 예전대로 둘 중 누구의 말이든 된다(뒤 인용 앞에 민지가 있어도 철수의 말이면 남는다)
+      "철수는 \"오늘 뭐해?\"라고 묻고, 민지가 답이 없자 \"영화 볼래?\"라고 했다.",
+      // 인용이 하나인 문장은 예전(Fix 3)과 같다
+      "철수는 \"좋아!\"라고 했다.",
+    ];
+    const person = run(report([sec("민지", texts.map((t, i) => para(`p${i + 1}`, t, ["e1"])), [ev("e1", "m1", "쉬는 중")], "민지")]));
+    expect(person.content?.sections[0].paragraphs.map((p) => p.text)).toEqual([
+      texts[0],
+      "철수는 \"오늘 뭐해?\", 좋아!를 하루에도 몇 번씩 보낸다.",
+      "철수는 \"오늘 뭐해?\"라고 하더니 좋아!라고 했다.",
+      texts[3],
+      "철수는 좋아!라고 했다.",
+    ]);
+    expect(person.content?.checks?.unquoted).toBe(3);
+    // 방 전체(pair) 섹션에는 주인이 없다: 받아치는 뒤 인용도 문장의 이름(철수)과 대 본다
+    const pair = run(report([sec("저녁", [para("p1", texts[0], ["e1"]), para("p2", texts[3], ["e1"])], [ev("e1", "m1", "쉬는 중")])]));
+    expect(pair.content?.sections[0].paragraphs.map((p) => p.text)).toEqual(["철수가 \"오늘 뭐해?\" 하면 늘 좋아!로 받는다.", texts[3]]);
+    expect(pair.content?.checks?.unquoted).toBe(1);
+  });
+
   it("자리표시자만 있는 사람 섹션도 남는다(섹션 어디든 하나)", () => {
     const r = run(
       report([sec("민지", [para("p1", "민지는 저녁마다 짧게 답했어요"), para("p2", "답장은 {{stat:replyMedianMs.민지}} 안에 왔어요")], [], "민지")]),
@@ -1162,6 +1189,17 @@ describe("validateReport", () => {
         ["m6", "철수"],
       ]);
       expect(r.content?.checks?.dropped_by).toEqual({ persona_quote_unmatched: 2 });
+    });
+
+    it("v3.7.1 명대사: 정규화해 두 글자가 안 되는 말(야·응 같은 한 글자 대답)은 빼고 persona_quote_short로 센다", () => {
+      const quotes = [
+        { msg_id: "m0", quote: "뭐" }, // 철수의 말 '오늘 뭐해?'의 한 글자
+        { msg_id: "m4", quote: "오늘" },
+        { msg_id: "m2", quote: "영화 볼래?" },
+      ];
+      const r = run(report([chulsoo(full({ quotes }))]));
+      expect(r.content!.sections[0].persona!.quotes.map((q) => q.msg_id)).toEqual(["m4", "m2"]);
+      expect(r.content?.checks?.dropped_by).toEqual({ persona_quote_short: 1 });
     });
 
     it("글이 길거나 금지 표현·개인정보가 든 칸만 비우고, 목록은 비운 칸을 빼고 관심사·해시태그 5개까지(20자 이하)", () => {

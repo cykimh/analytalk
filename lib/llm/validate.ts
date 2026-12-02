@@ -35,6 +35,8 @@
 //   말버릇 반복은 지우지 않고 세기만 한다(checks.repeats: 가장 많이 되풀이된 짧은 구 상위 3개)
 // v3.6(2026-12 report-21 실측: 연달아 보낸 두 메시지를 한 인용으로 옮기며 경계까지 썼다): 모델이 묶음 줄의 경계(BUNDLE_SEP " ¦ ")를 글에 옮겨 쓰면 빈칸 하나로 바꾼다.
 //   payload 본문의 "¦"는 모두 전각 "￤"로 바꿔 보내므로 모델 글의 "¦"는 늘 경계다. 따옴표 대조는 정규화가 기호를 지워 그대로 맞는다
+// v3.7.1(report-23 실측): 사람 섹션에서 앞 인용을 받아치는(…하면·…하자) 뒤 인용은 둘레에 이름이 없으면 섹션 주인의 말도 대 본다(speakersFor).
+//   정규화해 두 글자가 안 되는 명대사(야·응)는 버린다(persona_quote_short)
 import "server-only";
 import { MAX_QUOTES_PER_REPORT, PARTIAL_DROP_RATIO } from "@/lib/config";
 import { isBannedFor } from "@/lib/payload/banned";
@@ -113,6 +115,8 @@ export const MAX_CHARS = {
 export const PERSONA_TITLE_MIN = 2;
 /** v2.9 목록 개수 상한 */
 export const PERSONA_LIMITS = { interests: 5, values: 5, quotes: 5, insideJokes: 3 } as const;
+/** v3.7.1 명대사 글자 수 하한(정규화한 글자, 공백·문장부호·자모 반복을 뺀 것) */
+const PERSONA_QUOTE_MIN = 2;
 const length = (text: string) => Array.from(text).length;
 
 /** 마지막 구성(마무리) 섹션 몫으로 따로 남겨 두는 근거 수. 그 섹션이 쓰는 만큼만(많아야 이만큼) 남긴다 */
@@ -216,12 +220,15 @@ function findQuotes(text: string): { quotes: { start: number; end: number; quote
   return { quotes, masked: noBrackets.replace(SINGLE_QUOTE, blank).replace(PLACEHOLDER, blank) };
 }
 
-/** 인용이 든 문장(masked 기준)에서 말한 사람으로 볼 수 있는 멤버. 듣는 사람·대상으로만 나온 이름은 뺀다 */
-function speakersNear(masked: string, start: number, end: number, members: string[]): string[] {
+/**
+ * 인용이 든 문장(masked 기준)에서 말한 사람으로 볼 수 있는 멤버. 듣는 사람·대상으로만 나온 이름은 뺀다.
+ * lo·hi를 주면 문장을 그 구간 안으로 줄인다(한 문장에 인용이 여럿일 때 앞뒤 인용 사이만 본다)
+ */
+function speakersNear(masked: string, start: number, end: number, members: string[], lo = 0, hi = masked.length): string[] {
   let from = start;
-  while (from > 0 && !SENTENCE_END.test(masked[from - 1])) from--;
+  while (from > lo && !SENTENCE_END.test(masked[from - 1])) from--;
   let to = end;
-  while (to < masked.length && !SENTENCE_END.test(masked[to])) to++;
+  while (to < hi && !SENTENCE_END.test(masked[to])) to++;
   const sentence = masked.slice(from, to);
   return members.filter((name) => {
     for (let i = sentence.indexOf(name); i >= 0; i = sentence.indexOf(name, i + 1)) {
@@ -231,19 +238,41 @@ function speakersNear(masked: string, start: number, end: number, members: strin
   });
 }
 
+/** 앞 인용과 이 인용 사이에 말을 받아치는 이음(…하면·…하자·긁으면)이 있는가: "A" 하면 늘 "B"로 받는다 */
+const TURN = /(?:면|자)(?=[\s,]|$)/;
+/**
+ * 인용 하나를 대 볼 멤버. null이면 아무 멤버(문장에 이름이 없다). 기본은 예전(Fix 3)대로 그 문장에 나온 멤버다.
+ * v3.7.1(report-23 실측): 사람 섹션에서 "<다른 멤버>가 "…" 하면 "…"로 버틴다"처럼 앞 인용을 받아치는 뒤 인용은 섹션 주인의 말인데
+ * 앞 사람의 말과 대 봐져 따옴표가 떼어졌다. 그래서 같은 문장의 앞 인용과 이 인용 사이가 받아치는 이음(TURN)으로 끝나고, 이 인용 둘레
+ * (앞뒤 인용 사이)에 멤버 이름이 없고, 주인이 문장에 안 나오면 주인의 말도 된다. 나열(쉼표)·하고·하더니·라며로 이은 인용은 예전처럼 문장의 이름만 본다
+ * (주인의 말을 다른 멤버의 말로 옮긴 인용은 그대로 떼어진다)
+ */
+function speakersFor(masked: string, quotes: { start: number; end: number }[], i: number, members: string[], owner: string | null): string[] | null {
+  const q = quotes[i];
+  const sentence = speakersNear(masked, q.start, q.end, members);
+  if (sentence.length === 0) return null;
+  if (owner === null || sentence.includes(owner) || i === 0) return sentence;
+  const between = masked.slice(quotes[i - 1].end, q.start);
+  if (SENTENCE_END.test(between) || !TURN.test(between)) return sentence;
+  const hi = i + 1 < quotes.length ? quotes[i + 1].start : masked.length;
+  if (speakersNear(masked, q.start, q.end, members, quotes[i - 1].end, hi).length > 0) return sentence;
+  return [...sentence, owner];
+}
+
 /**
  * 글 안의 인용(따옴표 대사)을 원문과 대 보고, 맞지 않는 인용은 따옴표 문자만 뗀다(v2.5). 고친 글과 뗀 인용 수를 돌려준다.
- * 인용이 든 문장에 멤버 이름이 나오면 그 멤버(들) 중 누군가의 메시지와, 없으면 아무 멤버의 메시지와 대 본다(Fix 3).
- * 한 문장에 두 사람이 나오면 둘 중 누구의 말이든 맞으면 된다. 길이 하한은 없다(빈 칸만 든 것은 건너뛴다)
+ * 인용이 든 문장에 멤버 이름이 나오면 그 멤버(들) 중 누군가의 메시지와, 없으면 아무 멤버의 메시지와 대 본다(Fix 3, 대 볼 멤버는 speakersFor).
+ * 한 문장에 두 사람이 나오면 둘 중 누구의 말이든 맞으면 된다. 길이 하한은 없다(빈 칸만 든 것은 건너뛴다). owner는 사람 섹션 문단의 주인이다
  */
-function unquoteUnmatched(text: string, corpus: Corpus, members: string[]): { text: string; unquoted: number } {
+function unquoteUnmatched(text: string, corpus: Corpus, members: string[], owner: string | null = null): { text: string; unquoted: number } {
   const { quotes, masked } = findQuotes(text);
-  const wrong = quotes.filter((q) => {
+  const ordered = [...quotes].sort((a, b) => a.start - b.start);
+  const wrong = ordered.filter((q, i) => {
     const quote = toNewlines(q.quote).trim();
     if (quote === "") return false;
-    const speakers = speakersNear(masked, q.start, q.end, members);
+    const speakers = speakersFor(masked, ordered, i, members, owner);
     const nq = normalizeQuote(quote);
-    return !matchesSpeech(nq, speakers.length > 0 ? corpus.of(speakers) : corpus.all());
+    return !matchesSpeech(nq, speakers === null ? corpus.all() : corpus.of(speakers));
   });
   if (wrong.length === 0) return { text, unquoted: 0 };
   // 따옴표는 모두 한 글자(UTF-16 한 칸)다. 뒤에서부터 떼어 앞쪽 자리가 밀리지 않게 한다
@@ -635,7 +664,7 @@ export function validateReport(
     // 2) 문단: 원문과 안 맞는 인용은 따옴표만 떼고(v2.5), 글 검사(빈 글·자리표시자·글자 수·금지 표현·개인정보)에 걸리면 지운다.
     // evidence_ids는 원문과 맞은 것만 남긴다. 근거를 모두 잃었거나 근거가 없는 사람 문단도 남는다(v2.5)
     const paragraphs = section.paragraphs.flatMap((p): Paragraph[] => {
-      const fixed = unquoteUnmatched(named(p.text), corpus, opts.members);
+      const fixed = unquoteUnmatched(named(p.text), corpus, opts.members, aboutPerson ? about : null);
       const text = fixed.text;
       // 지울 까닭을 앞에서부터 하나 고른다(빈 글 → 자리표시자 → 글자 수·금지 표현·개인정보)
       const why: DropReason | null =
@@ -694,6 +723,11 @@ export function validateReport(
       const found = q.quote.trim() === "" ? null : verify({ id: "", msg_id: q.msg_id, quote: q.quote }, person);
       if (found === null || found.sender !== person) {
         drop("persona_quote_unmatched");
+        continue;
+      }
+      // v3.7.1: 한 글자 대답(야·응·ㅋㅋ)은 명대사가 아니다(report-23 실측: 대화 맨 앞 줄의 야·응이 칩으로 나갔다)
+      if (length(normalizeQuote(found.quote)) < PERSONA_QUOTE_MIN) {
+        drop("persona_quote_short");
         continue;
       }
       if (quotes.some((x) => x.msg_id === found.msg_id)) continue;
