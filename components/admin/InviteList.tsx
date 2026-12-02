@@ -26,50 +26,40 @@ export function InviteList({ invites, onChange }: { invites: AdminInvite[]; onCh
   }
 
   return (
-    <section aria-labelledby="invite-list-title" className="paper-sheet grid min-w-0 gap-4 bg-sheet p-5">
-      <header className="grid gap-1">
-        <h2 id="invite-list-title" className="text-[1.25rem] leading-tight font-bold tracking-tight">
+    <section aria-labelledby="invite-list-title" className="paper-sheet grid min-w-0 gap-2 bg-sheet p-4">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 id="invite-list-title" className="text-[1.125rem] leading-tight font-bold tracking-tight">
           초대 코드 목록
         </h2>
-        <p className="text-base text-muted-foreground tabular-nums">
-          모두 {invites.length}개 · 쓰는 중 {active}개. 사용 수는 이번 주기에 만든 리포트(지운 대화 포함, 거절·한도 오류는 빼고)예요.
+        <p className="text-sm text-muted-foreground tabular-nums">
+          모두 {invites.length}개 · 쓰는 중 {active}개
         </p>
       </header>
+      <p className="text-sm text-muted-foreground">사용 수 = 이번 주기에 만든 리포트(지운 대화 포함, 거절·한도 오류 제외)</p>
       {invites.length === 0 ? (
-        <p className="text-base text-muted-foreground">아직 코드가 없어요.</p>
+        <p className="text-sm text-muted-foreground">아직 코드가 없어요.</p>
       ) : (
-        <ul className="grid gap-2">
+        <ul className="grid divide-y divide-ink/10 border-y border-ink/10">
           {invites.map((i) => {
             const revoked = i.revokedAt !== null;
             return (
-              <li key={i.id} className={cn("grid min-w-0 gap-2 rounded-lg border bg-sheet p-3", revoked && "opacity-70")}>
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="min-w-0 text-base font-bold wrap-anywhere">{i.label}</span>
-                  {i.admin && <Sticker>관리자</Sticker>}
-                  {i.self && <Sticker>지금 쓰는 코드</Sticker>}
-                  {revoked && <Sticker>폐기됨</Sticker>}
-                </div>
-                <p className="text-base text-muted-foreground tabular-nums">
-                  {usageText(i)} · {isoDate(i.createdAt)} 만듦{revoked ? ` · ${isoDate(i.revokedAt)} 폐기` : ""}
-                </p>
-                {!revoked &&
-                  !i.self &&
-                  (asking === i.id ? (
-                    <div className="grid gap-2">
-                      <p className="text-base">이 코드로 들어온 사람은 바로 쓸 수 없게 돼요. 되돌릴 수 없어요.</p>
-                      <div className="flex flex-wrap gap-2">
-                        <Button variant="destructive" disabled={busy} onClick={() => revoke(i.id)}>
-                          정말 폐기
-                        </Button>
-                        <Button variant="ghost" disabled={busy} onClick={() => setAsking(null)}>
-                          취소
-                        </Button>
-                      </div>
+              <li key={i.id} className={cn("grid min-w-0 gap-1.5 py-2", revoked && "opacity-70")}>
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <div className="grid min-w-0 gap-0.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="min-w-0 text-base font-bold wrap-anywhere">{i.label}</span>
+                      {i.admin && <Sticker>관리자</Sticker>}
+                      {i.self && <Sticker>지금 쓰는 코드</Sticker>}
+                      {revoked && <Sticker>폐기됨</Sticker>}
                     </div>
-                  ) : (
+                    <p className="text-sm text-muted-foreground tabular-nums">
+                      {usageText(i)} · {isoDate(i.createdAt)} 만듦{revoked ? ` · ${isoDate(i.revokedAt)} 폐기` : ""}
+                    </p>
+                  </div>
+                  {!revoked && !i.self && asking !== i.id && (
                     <Button
+                      size="compact"
                       variant="destructive"
-                      className="justify-self-start"
                       aria-label={`${i.label} 폐기`}
                       disabled={busy}
                       onClick={() => {
@@ -79,14 +69,26 @@ export function InviteList({ invites, onChange }: { invites: AdminInvite[]; onCh
                     >
                       폐기
                     </Button>
-                  ))}
+                  )}
+                </div>
+                {!revoked && !i.self && asking === i.id && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm">들어온 사람이 바로 못 쓰게 돼요. 되돌릴 수 없어요.</p>
+                    <Button size="compact" variant="destructive" disabled={busy} onClick={() => revoke(i.id)}>
+                      정말 폐기
+                    </Button>
+                    <Button size="compact" variant="ghost" disabled={busy} onClick={() => setAsking(null)}>
+                      취소
+                    </Button>
+                  </div>
+                )}
               </li>
             );
           })}
         </ul>
       )}
       {error && (
-        <p role="alert" className="text-base text-destructive">
+        <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
