@@ -119,7 +119,7 @@ function useShareLink(id: string, c: ConversationView, onChanged: () => Promise<
   return { shared: c.shared, visible, link, canShare, busy, asking, setAsking, notice, run, submit, revoke, send, copy };
 }
 
-/** [링크 만들기] 또는 링크 + [카톡으로 보내기]·[링크 복사] + [링크 폐기](한 번 더 묻는다) + 결과 한 줄 */
+/** [링크 만들기] 또는 링크 + [링크 공유](공유 시트, v3.6 사용자: "카톡으로 보내기"에서 바꿈)·[링크 복사] + [링크 폐기](한 번 더 묻는다) + 결과 한 줄 */
 function ShareControls({ share: s }: { share: ShareLink }) {
   return (
     <>
@@ -135,7 +135,7 @@ function ShareControls({ share: s }: { share: ShareLink }) {
               <div className="flex flex-wrap gap-2">
                 {s.canShare && (
                   <Button disabled={s.busy} onClick={() => s.run(s.send)}>
-                    카톡으로 보내기
+                    링크 공유
                   </Button>
                 )}
                 <Button variant="outline" disabled={s.busy} onClick={() => s.run(s.copy)}>

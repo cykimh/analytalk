@@ -52,6 +52,8 @@ export const ADMIN_ERROR_TEXT: Record<string, string> = {
   bad_request: "입력을 확인해 주세요.",
   self_revoke: "지금 쓰는 관리자 코드는 폐기할 수 없어요.",
   not_found: "이미 폐기됐거나 없는 코드예요.",
+  invite_gone: "이미 지웠거나 없는 코드예요.",
+  not_revoked: "폐기한 코드만 지울 수 있어요.",
   not_ready: "아직 준비 중이에요. 잠시 후 다시 시도해 주세요.",
   key_missing: "그 자리에 키가 없어요. Vercel 환경 변수에 넣고 재배포한 뒤 바꿔 주세요.",
 };

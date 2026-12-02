@@ -251,6 +251,28 @@ test.describe("업로드 흐름", () => {
     });
   });
 
+  test("v3.6 [← 처음 화면]은 파일 고르기 단계에만 있고 처음 화면으로 간다. 뒤 단계는 카드의 [← 이전]만", async ({ page }) => {
+    await page.goto("/new");
+    const home = page.getByRole("navigation").getByRole("link", { name: "← 처음 화면" });
+    await expect(home).toBeVisible();
+    await expect(page.getByRole("button", { name: "이전" })).toHaveCount(0);
+    await upload(page, textUpload("KakaoTalkChats.txt", androidChat()));
+    await expect(page.getByRole("heading", { name: "읽은 내용 · 이름 정리" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "이전" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "← 처음 화면" })).toHaveCount(0);
+    await page.getByRole("button", { name: "이전" }).click();
+    await expect(home).toBeVisible();
+    // 링크와 아래 카드 사이 여백은 링크 터치 높이(44px) 안쪽 여백을 빼면 좁다
+    const gap = await page.evaluate(() => {
+      const nav = document.querySelector("main > nav")!.getBoundingClientRect();
+      const card = document.querySelector("main > section")!.getBoundingClientRect();
+      return card.top - nav.bottom;
+    });
+    expect(gap).toBeLessThanOrEqual(8);
+    await home.click();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
   test("zip 업로드도 파싱된다", async ({ page }) => {
     const zip = await zipUpload("Kakaotalk_Chat_테스트방.zip", [
       ["Kakaotalk_Chat_테스트방/KakaoTalkChats.txt", androidChat()],

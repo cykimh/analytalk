@@ -137,7 +137,7 @@ export function CreateInvite({ onCreated }: { onCreated: (invites: AdminInvite[]
                   setNotice(r === "shared" ? "공유했어요." : r === "cancelled" ? null : COPY_TEXT.link[r]);
                 }}
               >
-                카톡으로 보내기
+                링크 공유
               </Button>
             )}
             <Button size="compact" variant="outline" className="border-ink/25 bg-sheet" onClick={async () => setNotice(COPY_TEXT.link[await copyLink(made.link)])}>

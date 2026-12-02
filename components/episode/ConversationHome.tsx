@@ -13,8 +13,7 @@ import { alternate, tapeAt } from "@/components/scrap/tilt";
 import { KpiPolaroids } from "@/components/stats/KpiPolaroids";
 import { StatsDashboard } from "@/components/stats/StatsDashboard";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { deletePayload } from "@/lib/client/idb";
-import { forgetSeries } from "@/lib/client/recent";
+import { DELETE_FAILED, removeSeries } from "@/lib/client/removeSeries";
 import type { SubmitResult } from "@/lib/client/submit";
 import { hasStatText } from "@/lib/episode/statText";
 import type { ChatStats } from "@/lib/stats/compute";
@@ -133,19 +132,12 @@ function DeleteBox({ id }: { id: string }) {
   async function remove() {
     setBusy(true);
     setError(null);
-    try {
-      const res = await fetch(`/api/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
-      // 404: 이미 지워졌거나 만료됐다
-      if (res.status === 204 || res.status === 404) {
-        await deletePayload(id).catch(() => undefined);
-        forgetSeries(id);
-        router.replace("/");
-        return;
-      }
-    } catch {
-      // 아래 문구
+    // 404(이미 지워졌거나 만료됐다)도 지운 것으로 본다. 이 화면은 이 세션의 대화를 읽은 뒤에만 보여서 다른 코드의 대화가 아니다
+    if ((await removeSeries(id)) !== "failed") {
+      router.replace("/");
+      return;
     }
-    setError("지우지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    setError(DELETE_FAILED);
     setBusy(false);
   }
 
@@ -196,8 +188,8 @@ export function ConversationHomeView({
 }) {
   return (
     <PageFrame width="page">
-      {/* v3.6(2026-12-02 사용자): 처음 화면으로 가는 링크를 왼쪽 위에. 이동 링크는 위쪽 바깥에 둔다(DESIGN) */}
-      <nav>
+      {/* v3.6(2026-12-02 사용자): 처음 화면으로 가는 링크를 왼쪽 위에. 이동 링크는 위쪽 바깥에 두고 아래 카드와는 붙여 둔다(DESIGN) */}
+      <nav className="-mb-5">
         <Link href="/" className="inline-flex min-h-11 items-center text-base text-ink-soft underline-offset-4 hover:underline">
           ← 처음 화면
         </Link>

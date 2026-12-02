@@ -749,6 +749,35 @@ describe("memoryRepo 관리자 (v3.5, admin_invites·admin_overview)", () => {
     await created(claim(repo, id));
   });
 
+  it("v3.6 deleteInvite: 폐기한 코드만 지운다. 대화·원장은 남고 invite_id만 비며, 이번 주기 사용 수 셈은 그대로다", async () => {
+    const { repo, two, many } = await fixture();
+    const id = await created(claim(repo, two));
+    expect(await repo.deleteInvite(two)).toBe("not_revoked");
+    expect(await repo.deleteInvite(randomUUID())).toBe("not_found");
+    await repo.revokeInvite(two);
+    expect(await repo.deleteInvite(two)).toBe("deleted");
+    expect(await repo.deleteInvite(two)).toBe("not_found");
+    expect(await repo.getInvite(two)).toBeNull();
+    expect((await repo.listInvites()).some((r) => r.id === two)).toBe(false);
+    // 대화는 보관 기간까지 남지만 주인이 없다(공유 링크로만 보인다)
+    const row = (await repo.getConversation(id))!;
+    expect(row.inviteId).toBeNull();
+    expect(await repo.deleteConversation(id, two)).toBe(false);
+    // 다른 코드는 그대로 쓴다
+    expect((await claim(repo, many)).outcome).toBe("created");
+  });
+
+  it("v3.6 한도 없는 코드로 만든 오늘 claim은 그 코드를 지워도 다른 코드의 하루 건수에 세지 않는다", async () => {
+    const { repo, free, many } = await fixture();
+    for (let i = 0; i < 3; i++) await created(claim(repo, free));
+    await repo.revokeInvite(free);
+    expect(await repo.deleteInvite(free)).toBe("deleted");
+    // 주기 마지막 날(남은 날 1), 평균 원가 1: 남은 예산 = 4 − 진행 중 예약 3 × 1 = 1 → 하루 1건. 지운 코드의 3건을 세면 바로 daily_limit
+    await repo.updateSettings({ monthlyBudgetUsd: 4, weeklyCapUsd: 1000 });
+    expect((await claim(repo, many)).outcome).toBe("created");
+    expect((await claim(repo, many)).outcome).toBe("daily_limit");
+  });
+
   it("revokeInvite: 한 번만 true, 없는 id는 false. 폐기한 코드는 claim이 revoked, 목록에 폐기 시각", async () => {
     const { repo, two, gone } = await fixture();
     expect(await repo.revokeInvite(two)).toBe(true);

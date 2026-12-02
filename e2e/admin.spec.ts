@@ -88,7 +88,9 @@ test.describe("관리자 화면", () => {
     await row.getByRole("button", { name: `${label} 폐기` }).click();
     await row.getByRole("button", { name: "정말 폐기" }).click();
     await expect(row).toContainText("폐기됨");
-    await expect(row.getByRole("button")).toHaveCount(0);
+    // v3.6: 폐기한 줄에는 [삭제] 하나만
+    await expect(row.getByRole("button")).toHaveCount(1);
+    await expect(row.getByRole("button", { name: `${label} 삭제` })).toBeVisible();
 
     // 폐기한 코드는 다시 못 들어오고, 그 코드로 받은 세션도 끊긴다
     expect((await request.post("/api/invite", { data: { code, turnstileToken: "x" } })).status()).toBe(401);
@@ -97,6 +99,18 @@ test.describe("관리자 화면", () => {
     await page.reload();
     await expect(page).toHaveURL(/\/admin$/);
     await expect(row).toContainText("폐기됨");
+
+    // v3.6: 폐기한 코드는 [삭제] → 한 번 더 묻고 목록에서 지운다(새로 고쳐도 없다)
+    await row.getByRole("button", { name: `${label} 삭제` }).click();
+    await expect(row).toContainText("목록에서 지워요. 되돌릴 수 없어요.");
+    await row.getByRole("button", { name: "취소" }).click();
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: `${label} 삭제` }).click();
+    await row.getByRole("button", { name: "정말 삭제" }).click();
+    await expect(row).toHaveCount(0);
+    await page.reload();
+    await expect(list.getByRole("listitem").filter({ hasText: label })).toHaveCount(0);
+    expect((await request.post("/api/invite", { data: { code, turnstileToken: "x" } })).status()).toBe(401);
   });
 
   test("서비스 설정: 전체 정지 토글과 주간 상한", async ({ page, browserName }) => {

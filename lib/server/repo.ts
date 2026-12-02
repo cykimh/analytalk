@@ -27,7 +27,8 @@ export interface ReportRow {
 
 export interface ConversationRow {
   id: string;
-  inviteId: string;
+  /** 만든 초대 코드. 그 코드를 지우면 null(v3.6, on delete set null): 소유자가 없어 공유 링크로만 보이다가 보관 기간에 지워진다 */
+  inviteId: string | null;
   concept: "group" | "couple";
   tone: Tone;
   kind: "pair" | "group" | "work";
@@ -136,6 +137,11 @@ export interface AppRepo {
   createInvite(a: { codeHash: string; label: string; monthlyLimit: number; unlimited: boolean }): Promise<{ id: string }>;
   /** 아직 폐기 안 된 코드를 폐기하면 true. 없거나 이미 폐기됐으면 false */
   revokeInvite(id: string): Promise<boolean>;
+  /**
+   * 폐기한 코드를 지운다(v3.6). 폐기 전이면 not_revoked, 없으면 not_found.
+   * 그 코드로 만든 대화·claim 원장 행은 남고 invite_id만 null이 된다(DB on delete set null): 보관 기간·하루 건수·주간 상한 셈은 그대로다
+   */
+  deleteInvite(id: string): Promise<"deleted" | "not_found" | "not_revoked">;
   /** 운영 설정과 이번 주기·최근 7일 원가(admin_overview()) */
   getOverview(): Promise<ServiceOverview>;
   /** 주간 상한·월 예산을 바꾼다(준 값만) */
@@ -207,7 +213,7 @@ interface MemReport {
 
 interface MemConversation {
   id: string;
-  inviteId: string;
+  inviteId: string | null;
   concept: string;
   tone: string;
   kind: string | null;
@@ -301,8 +307,11 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
     apiKeySlot: 1 as ApiKeySlot,
   };
   const conversations = new Map<string, MemConversation>();
-  /** analytalk.claims. 대화가 지워지면 conversationId만 null이 되고 excluded는 마지막 값으로 굳는다 */
-  const claims: { inviteId: string; conversationId: string | null; createdAt: number; excluded: boolean }[] = [];
+  /**
+   * analytalk.claims. 대화가 지워지면 conversationId만 null이 되고 excluded는 마지막 값으로 굳는다.
+   * unlimited(v3.6): 만들 때 코드가 한도 없는 코드였는지. 코드를 지워 inviteId가 null이 돼도 하루 건수에서 계속 뺀다
+   */
+  const claims: { inviteId: string | null; conversationId: string | null; createdAt: number; excluded: boolean; unlimited: boolean }[] = [];
   /** analytalk.usage_events 중 규칙이 읽는 열. 앱 행뿐이고 모두 리포트(n = 1)의 실행이다 */
   const usage: { conversationId: string | null; at: number; costUnits: number }[] = [];
 
@@ -407,7 +416,7 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
         if (weekUnits + (inProgress + 1) * avg > toUnits(settings.weeklyCapUsd)) return { id: null, outcome: "global_limit" };
 
         const cycleUnits = sumUnits(usage.filter((u) => u.at >= cycleFrom));
-        const todayCount = claims.filter((k) => k.createdAt >= seoulMidnight(today) && !invites.get(k.inviteId)?.unlimited).length;
+        const todayCount = claims.filter((k) => k.createdAt >= seoulMidnight(today) && !k.unlimited).length;
         const perDay = Math.floor((toUnits(settings.monthlyBudgetUsd) - cycleUnits - inProgress * avg) / daysLeft / avg);
         if (todayCount >= perDay) return { id: null, outcome: "daily_limit" };
       }
@@ -441,7 +450,7 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
         expiresAt: now + RETENTION_DAYS * DAY_MS,
         report: { status: "queued", content: null, progress: null, errorCode: null },
       });
-      claims.push({ inviteId: a.inviteId, conversationId: id, createdAt: now, excluded: false });
+      claims.push({ inviteId: a.inviteId, conversationId: id, createdAt: now, excluded: false, unlimited: invite.unlimited });
       return { id, outcome: "created" };
     },
 
@@ -562,6 +571,17 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
       return true;
     },
 
+    // 폐기한 코드만 지운다. 대화·claim 원장은 invite_id만 비운다(conversations·claims 외래 키 on delete set null)
+    async deleteInvite(id) {
+      const invite = invites.get(id);
+      if (!invite) return "not_found";
+      if (invite.revokedAt === null) return "not_revoked";
+      invites.delete(id);
+      for (const c of conversations.values()) if (c.inviteId === id) c.inviteId = null;
+      for (const k of claims) if (k.inviteId === id) k.inviteId = null;
+      return "deleted";
+    },
+
     // admin_overview(): 이번 주기 원가는 claim의 v_cycle_cost, 최근 7일은 v_week_cost와 같은 범위다
     async getOverview() {
       const now = Date.now();
@@ -610,7 +630,7 @@ const CONVERSATION_COLUMNS =
 
 interface DbConversation {
   id: string;
-  invite_id: string;
+  invite_id: string | null;
   concept: ConversationRow["concept"];
   tone: Tone;
   kind: ConversationRow["kind"];
@@ -839,6 +859,17 @@ function supabaseRepo(db: PrivilegedDb): AppRepo {
         await db.from("invites").update({ revoked_at: nowIso() }).eq("id", id).is("revoked_at", null).select("id"),
       );
       return (data ?? []).length > 0;
+    },
+
+    async deleteInvite(id) {
+      if (!UUID.test(id)) return "not_found";
+      const data = check(
+        "deleteInvite",
+        await db.from("invites").delete().eq("id", id).not("revoked_at", "is", null).select("id"),
+      );
+      if ((data ?? []).length > 0) return "deleted";
+      const left = check("deleteInvite", await db.from("invites").select("id").eq("id", id).maybeSingle());
+      return left ? "not_revoked" : "not_found";
     },
 
     async getOverview() {

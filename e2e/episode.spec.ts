@@ -396,6 +396,53 @@ test.describe("AI 리포트", () => {
     await expect(page.getByRole("region", { name: "내 연재" })).toHaveCount(0);
   });
 
+  test("v3.6 '내 연재' 줄 오른쪽 휴지통: 한 번 더 묻고 지우면 목록에서 빠진다. 취소하면 그대로다", async ({ page, context }) => {
+    await fakeApi(context, "done");
+    await fakeCreate(page);
+    await toReview(page);
+    await create(page).click();
+    await expect(page).toHaveURL(`/c/${ID}`);
+    const deletes: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "DELETE") deletes.push(new URL(r.url()).pathname);
+    });
+
+    await page.goto("/");
+    const mine = page.getByRole("region", { name: "내 연재" });
+    const trash = mine.getByRole("button", { name: "단톡방 연재 · 잔소리하는 친구 지우기" });
+    await trash.click();
+    await expect(mine.getByText("리포트와 통계가 모두 지워지고 되돌릴 수 없어요.")).toBeVisible();
+    await mine.getByRole("button", { name: "취소" }).click();
+    await expect(mine.getByRole("link", { name: /연재/ })).toBeVisible();
+    expect(deletes).toEqual([]);
+
+    await trash.click();
+    await mine.getByRole("button", { name: "정말 지우기" }).click();
+    await expect(page.getByRole("region", { name: "내 연재" })).toHaveCount(0);
+    expect(deletes).toEqual([`/api/conversations/${ID}`]);
+    await page.reload();
+    await expect(page.getByRole("region", { name: "내 연재" })).toHaveCount(0);
+  });
+
+  test("v3.6 '내 연재'에 서버에 없는(다른 코드로 만든) 대화가 있으면 휴지통은 목록에서만 빼고 그렇다고 알린다", async ({ page }) => {
+    await page.goto("/");
+    await page.evaluate(() =>
+      localStorage.setItem(
+        "analytalk:recent",
+        JSON.stringify([{ id: "0b6c3f1e-2a4d-4c5b-9e8f-7a6b5c4d3e2f", concept: "group", tone: "show", createdAt: Date.now() }]),
+      ),
+    );
+    await page.reload();
+    const mine = page.getByRole("region", { name: "내 연재" });
+    await mine.getByRole("button", { name: /지우기$/ }).click();
+    await mine.getByRole("button", { name: "정말 지우기" }).click();
+    await expect(mine.getByRole("status")).toHaveText("이미 지워졌거나 지금 코드로 만든 대화가 아니라서, 이 브라우저 목록에서만 뺐어요.");
+    await expect(mine.getByRole("link")).toHaveCount(0);
+    await expect(mine.getByRole("alert")).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("region", { name: "내 연재" })).toHaveCount(0);
+  });
+
   test("413이면 maxTokens × 0.95로 한 번만 다시 만들어 보내고, 또 413이면 오류를 보여 준다", async ({ page, context }) => {
     await fakeApi(context, "running");
     const posts = await fakeCreate(page, [413, 413, 413, 202]);
@@ -738,7 +785,7 @@ test.describe("AI 리포트", () => {
       // 다시 열어도 이 브라우저가 기억한 링크로 [링크 복사]를 쓸 수 있다
       await page.reload();
       await expect(panel(page)).toContainText(SHARE_URL);
-      await expect(panel(page).getByRole("button", { name: "카톡으로 보내기" })).toHaveCount(0);
+      await expect(panel(page).getByRole("button", { name: "링크 공유" })).toHaveCount(0);
       await expect(panel(page).getByRole("button", { name: "링크 만들기" })).toHaveCount(0);
       await panel(page).getByRole("button", { name: "링크 복사" }).click();
       await expect(panel(page).getByText("링크를 복사했어요")).toBeVisible();
@@ -767,7 +814,7 @@ test.describe("AI 리포트", () => {
       expect(shared).toEqual([{ title: "둘의 대화 연재 · 담임 선생님", url: SHARE_URL }]);
     });
 
-    test("navigator.share가 있으면 [링크 만들기]가 '연재 제목 · 말투'(이름 없음)로 공유하고 [카톡으로 보내기]로 다시 보낸다", async ({ page, context }) => {
+    test("navigator.share가 있으면 [링크 만들기]가 '연재 제목 · 말투'(이름 없음)로 공유하고 [링크 공유]로 다시 보낸다", async ({ page, context }) => {
       await withNativeShare(page);
       const api = await fakeApi(context, "done");
       await page.goto(`/c/${ID}`);
@@ -779,7 +826,7 @@ test.describe("AI 리포트", () => {
       expect(api.sharePosts).toEqual([{ id: ID }]);
 
       await expect(panel(page).getByRole("button", { name: "저장" })).toHaveCount(0);
-      await panel(page).getByRole("button", { name: "카톡으로 보내기" }).click();
+      await panel(page).getByRole("button", { name: "링크 공유" }).click();
       await expect
         .poll(() => page.evaluate(() => (window as unknown as { __shared?: ShareData[] }).__shared?.length))
         .toBe(2);

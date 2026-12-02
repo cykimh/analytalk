@@ -105,6 +105,19 @@ export async function handleRevokeInvite(req: Request, deps: HandlerDeps, id: st
   return { status: 200, body: { invites: await invitesView(deps.repo, auth.inviteId) }, headers: NO_STORE };
 }
 
+/**
+ * 폐기한 초대 코드를 목록에서 지운다(v3.6, 2026-12-02 사용자). 폐기 전이면 409 not_revoked(지금 쓰는 코드는 폐기할 수 없어 지울 수도 없다).
+ * 그 코드로 만든 대화·claim 원장은 invite_id만 비우고 남는다(repo.deleteInvite)
+ */
+export async function handleDeleteInvite(req: Request, deps: HandlerDeps, id: string): Promise<HandlerResult> {
+  const auth = await guard(req, deps);
+  if (!("inviteId" in auth)) return auth;
+  const r = await deps.repo.deleteInvite(id);
+  if (r === "not_found") return fail(404, "invite_gone");
+  if (r === "not_revoked") return fail(409, "not_revoked");
+  return { status: 200, body: { invites: await invitesView(deps.repo, auth.inviteId) }, headers: NO_STORE };
+}
+
 /** 전체 정지([지금 멈추기]는 MANUAL_PAUSE_UNTIL까지, [다시 열기]는 null)와 주간 상한·월 예산 */
 export async function handleUpdateSettings(req: Request, deps: HandlerDeps): Promise<HandlerResult> {
   const auth = await guard(req, deps);

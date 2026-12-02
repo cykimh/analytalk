@@ -5,7 +5,7 @@ import { hashCode } from "@/lib/invite/code";
 import { signSession } from "@/lib/invite/session";
 import { memoryRepo } from "@/lib/server/repo";
 import type { HandlerDeps, HandlerResult } from "@/lib/server/route";
-import { handleCreateInvite, handleRevokeInvite, handleUpdateSettings, loadAdminView, requireAdmin } from "./admin";
+import { handleCreateInvite, handleDeleteInvite, handleRevokeInvite, handleUpdateSettings, loadAdminView, requireAdmin } from "./admin";
 
 const SECRET = "test-session-secret-0123456789abcdef";
 const ADMIN = "BOSS234567";
@@ -58,6 +58,7 @@ const call = (method: string, path: string, cookie: string | null, body?: unknow
 const create = (cookie: string | null, body: unknown, headers?: Record<string, string>) =>
   call("POST", "/api/admin/invites", cookie, body, headers);
 const revoke = (cookie: string | null, headers?: Record<string, string>) => call("DELETE", "/api/admin/invites/x", cookie, undefined, headers);
+const purge = (cookie: string | null, headers?: Record<string, string>) => call("DELETE", "/api/admin/invites/x/purge", cookie, undefined, headers);
 const patch = (cookie: string | null, body: unknown, headers?: Record<string, string>) =>
   call("PATCH", "/api/admin/settings", cookie, body, headers);
 
@@ -165,6 +166,33 @@ describe("DELETE /api/admin/invites/[id]", () => {
     expect(errorOf(await handleRevokeInvite(revoke(s.user), s.deps, await s.idOf(USER)))).toEqual([403, "forbidden"]);
     expect(errorOf(await handleRevokeInvite(revoke(s.admin, { "sec-fetch-site": "cross-site" }), s.deps, otherId))).toEqual([403, "bad_origin"]);
     expect(await s.repo.getInvite(otherId)).toMatchObject({ revoked: false });
+  });
+});
+
+describe("DELETE /api/admin/invites/[id]/purge (v3.6)", () => {
+  it("폐기한 코드만 목록에서 지운다. 폐기 전이면 409, 지운 뒤·없는 id는 404", async () => {
+    const s = await setup();
+    const userId = await s.idOf(USER);
+    expect(errorOf(await handleDeleteInvite(purge(s.admin), s.deps, userId))).toEqual([409, "not_revoked"]);
+    expect(errorOf(await handleDeleteInvite(purge(s.admin), s.deps, await s.idOf(ADMIN)))).toEqual([409, "not_revoked"]);
+    await handleRevokeInvite(revoke(s.admin), s.deps, userId);
+    const res = await handleDeleteInvite(purge(s.admin), s.deps, userId);
+    expect(res.status).toBe(200);
+    expect(res.headers).toEqual({ "cache-control": "no-store" });
+    const { invites } = res.body as { invites: { id: string }[] };
+    expect(invites.some((i) => i.id === userId)).toBe(false);
+    expect(invites.length).toBe(3);
+    expect(errorOf(await handleDeleteInvite(purge(s.admin), s.deps, userId))).toEqual([404, "invite_gone"]);
+    expect(errorOf(await handleDeleteInvite(purge(s.admin), s.deps, "0b6c3f1e-2a4d-4c5b-9e8f-7a6b5c4d3e2f"))).toEqual([404, "invite_gone"]);
+  });
+
+  it("일반 코드는 403, 다른 출처 403. 지우지 않는다", async () => {
+    const s = await setup();
+    const goneId = await s.idOf(GONE_ADMIN);
+    expect(errorOf(await handleDeleteInvite(purge(s.user), s.deps, goneId))).toEqual([403, "forbidden"]);
+    expect(errorOf(await handleDeleteInvite(purge(s.admin, { "sec-fetch-site": "cross-site" }), s.deps, goneId))).toEqual([403, "bad_origin"]);
+    expect(errorOf(await handleDeleteInvite(purge(null), s.deps, goneId))).toEqual([401, "unauthorized"]);
+    expect(await s.repo.getInvite(goneId)).toMatchObject({ revoked: true });
   });
 });
 

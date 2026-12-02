@@ -155,7 +155,7 @@ describe("공유 화면 읽기(loadSharedView)", () => {
 
   it("대화를 삭제하면 바로 없다", async () => {
     const { h, id, token } = await shared();
-    await h.repo.deleteConversation(id, (await h.repo.getConversation(id))!.inviteId);
+    await h.repo.deleteConversation(id, (await h.repo.getConversation(id))!.inviteId!);
     expect(await loadSharedView(h.repo, token)).toBeNull();
   });
 

@@ -253,12 +253,15 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
 
   return (
     <main className="mx-auto grid w-full max-w-2xl gap-4 px-4 py-8">
-      {/* v3.6(2026-12-02 사용자): 처음 화면으로 돌아가는 링크. 이동 링크는 위쪽 바깥에 둔다(DESIGN) */}
-      <nav>
-        <Link href="/" className="inline-flex min-h-11 items-center text-base text-ink-soft underline-offset-4 hover:underline">
-          ← 처음 화면
-        </Link>
-      </nav>
+      {/* v3.6(2026-12-02 사용자): 처음 화면으로 돌아가는 링크는 파일 고르기 단계에만(뒤 단계는 카드의 [← 이전]과 겹쳐 보여서 뺐다).
+          이동 링크는 위쪽 바깥에 두고, 아래 카드와는 붙여 둔다(링크 터치 높이 44px는 그대로, 아래 여백만 줄인다) */}
+      {(step === "upload" || !parse) && (
+        <nav className="-mb-2">
+          <Link href="/" className="inline-flex min-h-11 items-center text-base text-ink-soft underline-offset-4 hover:underline">
+            ← 처음 화면
+          </Link>
+        </nav>
+      )}
       {body}
       {errorBox}
       {admin && <AdminLink className="justify-self-start" />}
