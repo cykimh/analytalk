@@ -196,6 +196,12 @@ export function ConversationHomeView({
 }) {
   return (
     <PageFrame width="page">
+      {/* v3.6(2026-12-02 사용자): 처음 화면으로 가는 링크를 왼쪽 위에. 이동 링크는 위쪽 바깥에 둔다(DESIGN) */}
+      <nav>
+        <Link href="/" className="inline-flex min-h-11 items-center text-base text-ink-soft underline-offset-4 hover:underline">
+          ← 처음 화면
+        </Link>
+      </nav>
       <ReportCapture>
         <Paper as="header" tilt="left" tape={tapeAt(0)} className="grid gap-3 px-5 pt-7 pb-5">
           <p className="text-[0.8125rem] text-ink-soft">{AI_NOTICE}</p>

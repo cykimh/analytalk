@@ -3,6 +3,9 @@
 // 대화 홈의 [공유] 영역: 링크를 만들어 카톡으로 보내거나 복사한다. 링크는 바로 폐기할 수 있다(범위·숨김 선택은 없다. 리포트가 한 편이다).
 // 링크 원문은 처음 만든 응답에만 와서 이 브라우저에 둔다(lib/client/share). 다른 기기에서 만든 링크는 다시 보여 주지 못한다.
 // 공유 시트 제목에는 이름을 넣지 않고 '연재 제목 · 말투'만 쓴다.
+// v3.6(2026-12-02 사용자): 리포트 화면은 아래 패널 대신 오른쪽 위 [공유]가 팝업(네이티브 <dialog>)을 연다(ShareButton).
+// [공유]는 [← 대화 홈]처럼 링크 모양(테두리 없음)이고, 팝업에는 패널과 같은 안내 문구가 있다.
+// 상태·동작(useShareLink)과 버튼 묶음(ShareControls)은 두 곳이 같이 쓴다
 import { useRef, useState } from "react";
 import { Highlight } from "@/components/scrap/Highlight";
 import { Paper } from "@/components/scrap/Paper";
@@ -43,7 +46,10 @@ const RESULT_NOTICE: Record<"shared" | "copied" | "cancelled" | "failed", Notice
   failed: { text: SHARE_TEXT.copyFailed, error: true },
 };
 
-export function SharePanel({ id, conversation: c, onChanged }: { id: string; conversation: ConversationView; onChanged: () => Promise<void> }) {
+type ShareLink = ReturnType<typeof useShareLink>;
+
+/** 공유 링크 상태와 동작. 링크 원문은 이 브라우저가 기억한 것만 있다 */
+function useShareLink(id: string, c: ConversationView, onChanged: () => Promise<void>) {
   // 이 영역은 대화를 불러온 뒤 브라우저에서만 그려진다(서버 렌더 때는 PageState)
   const [url, setUrl] = useState<string | null>(() => recallShareUrl(id));
   const [canShare] = useState(() => typeof navigator !== "undefined" && typeof navigator.share === "function");
@@ -53,11 +59,10 @@ export function SharePanel({ id, conversation: c, onChanged }: { id: string; con
   /** 다시 그리기 전의 두 번째 탭도 막는다(동시 요청은 409가 된다) */
   const inFlight = useRef(false);
 
-  // 리포트가 아직 없고 공유 중도 아니면 보여 줄 것이 없다. 공유 중이면 폐기할 수 있어야 한다
-  if (c.report.content === null && !c.shared) return null;
-
   const title = `${SERIES_TITLE[c.concept]} · ${TONES[c.tone].label}`;
   const link = c.shared ? url : null;
+  // 리포트가 아직 없고 공유 중도 아니면 보여 줄 것이 없다. 공유 중이면 폐기할 수 있어야 한다
+  const visible = c.report.content !== null || c.shared;
 
   async function run(task: () => Promise<Notice>) {
     if (inFlight.current) return;
@@ -111,29 +116,29 @@ export function SharePanel({ id, conversation: c, onChanged }: { id: string; con
   const send = async () => (link ? RESULT_NOTICE[await shareOrCopy(link, title)] : null);
   const copy = async () => (link ? RESULT_NOTICE[await copyLink(link)] : null);
 
-  return (
-    <Paper as="section" aria-labelledby="share-title" tilt="right" calm className="grid gap-3 pt-6">
-      <h2 id="share-title" className="text-[1.375rem] leading-tight font-bold tracking-tight">
-        <Highlight color="mint">공유</Highlight>
-      </h2>
-      <p className="text-base text-muted-foreground">{SHARE_TEXT.notice(c.expiresAt)}</p>
+  return { shared: c.shared, visible, link, canShare, busy, asking, setAsking, notice, run, submit, revoke, send, copy };
+}
 
-      {!c.shared ? (
-        <Button className="justify-self-start" disabled={busy} onClick={() => run(submit)}>
+/** [링크 만들기] 또는 링크 + [카톡으로 보내기]·[링크 복사] + [링크 폐기](한 번 더 묻는다) + 결과 한 줄 */
+function ShareControls({ share: s }: { share: ShareLink }) {
+  return (
+    <>
+      {!s.shared ? (
+        <Button className="justify-self-start" disabled={s.busy} onClick={() => s.run(s.submit)}>
           링크 만들기
         </Button>
       ) : (
         <div className="grid gap-3">
-          {link ? (
+          {s.link ? (
             <div className="grid gap-2">
-              <p className="rounded-lg bg-muted px-3 py-2 font-mono text-sm break-all select-all">{link}</p>
+              <p className="rounded-lg bg-muted px-3 py-2 font-mono text-sm break-all select-all">{s.link}</p>
               <div className="flex flex-wrap gap-2">
-                {canShare && (
-                  <Button disabled={busy} onClick={() => run(send)}>
+                {s.canShare && (
+                  <Button disabled={s.busy} onClick={() => s.run(s.send)}>
                     카톡으로 보내기
                   </Button>
                 )}
-                <Button variant="outline" disabled={busy} onClick={() => run(copy)}>
+                <Button variant="outline" disabled={s.busy} onClick={() => s.run(s.copy)}>
                   링크 복사
                 </Button>
               </div>
@@ -142,21 +147,21 @@ export function SharePanel({ id, conversation: c, onChanged }: { id: string; con
             <p className="text-base">{SHARE_TEXT.otherDevice}</p>
           )}
 
-          {asking ? (
+          {s.asking ? (
             <div className="grid gap-2">
               <p className="text-base">{SHARE_TEXT.revokeWarning}</p>
               <div className="flex flex-wrap gap-2">
-                <Button variant="destructive" disabled={busy} onClick={() => run(revoke)}>
+                <Button variant="destructive" disabled={s.busy} onClick={() => s.run(s.revoke)}>
                   정말 폐기
                 </Button>
-                <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>
+                <Button variant="ghost" disabled={s.busy} onClick={() => s.setAsking(false)}>
                   취소
                 </Button>
               </div>
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
-              <Button variant="destructive" disabled={busy} onClick={() => setAsking(true)}>
+              <Button variant="destructive" disabled={s.busy} onClick={() => s.setAsking(true)}>
                 링크 폐기
               </Button>
             </div>
@@ -164,11 +169,68 @@ export function SharePanel({ id, conversation: c, onChanged }: { id: string; con
         </div>
       )}
 
-      {notice && (
-        <p role={notice.error ? "alert" : "status"} className={notice.error ? "text-base text-destructive" : "text-base text-muted-foreground"}>
-          {notice.text}
+      {s.notice && (
+        <p role={s.notice.error ? "alert" : "status"} className={s.notice.error ? "text-base text-destructive" : "text-base text-muted-foreground"}>
+          {s.notice.text}
         </p>
       )}
+    </>
+  );
+}
+
+/** 대화 홈의 [공유] 영역(제목 + 안내 + 버튼 묶음) */
+export function SharePanel({ id, conversation: c, onChanged }: { id: string; conversation: ConversationView; onChanged: () => Promise<void> }) {
+  const share = useShareLink(id, c, onChanged);
+  if (!share.visible) return null;
+  return (
+    <Paper as="section" aria-labelledby="share-title" tilt="right" calm className="grid gap-3 pt-6">
+      <h2 id="share-title" className="text-[1.375rem] leading-tight font-bold tracking-tight">
+        <Highlight color="mint">공유</Highlight>
+      </h2>
+      <p className="text-base text-muted-foreground">{SHARE_TEXT.notice(c.expiresAt)}</p>
+      <ShareControls share={share} />
     </Paper>
+  );
+}
+
+/** 리포트 화면 오른쪽 위 [공유](링크 모양 버튼): 안내 문구 + 같은 버튼 묶음을 팝업(네이티브 <dialog>, 포커스 가두기·Esc 닫기는 브라우저)으로 연다 */
+export function ShareButton({ id, conversation: c, onChanged }: { id: string; conversation: ConversationView; onChanged: () => Promise<void> }) {
+  const share = useShareLink(id, c, onChanged);
+  const dialog = useRef<HTMLDialogElement>(null);
+  if (!share.visible) return null;
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => dialog.current?.showModal()}
+        className="inline-flex min-h-11 items-center text-base text-ink-soft underline-offset-4 hover:underline"
+      >
+        공유
+      </button>
+      <dialog
+        ref={dialog}
+        aria-labelledby="share-dialog-title"
+        aria-describedby="share-dialog-notice"
+        className="paper-sheet m-auto w-[min(calc(100%-2rem),26rem)] bg-sheet p-5 text-ink backdrop:bg-ink/40"
+      >
+        <div className="grid gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="share-dialog-title" className="text-[1.25rem] leading-tight font-bold tracking-tight">
+              공유
+            </h2>
+            <form method="dialog">
+              <Button type="submit" variant="ghost" aria-label="닫기">
+                ✕
+              </Button>
+            </form>
+          </div>
+          <p id="share-dialog-notice" className="text-base text-muted-foreground">
+            {SHARE_TEXT.notice(c.expiresAt)}
+          </p>
+          <ShareControls share={share} />
+        </div>
+      </dialog>
+    </>
   );
 }

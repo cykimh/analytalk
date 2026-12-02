@@ -785,20 +785,48 @@ test.describe("AI 리포트", () => {
         .toBe(2);
     });
 
-    test("v3.6 리포트 읽기 화면에도 같은 공유 패널이 리포트 아래(캡처 영역 밖)에 있고, 거기서 만든 링크가 대화 홈에도 보인다", async ({ page, context }) => {
+    test("v3.6 리포트 화면: 왼쪽 위 [← 대화 홈], 오른쪽 위 [공유](링크 모양)가 안내 문구 든 팝업을 열고(아래 패널 없음), 거기서 만든 링크가 대화 홈에도 보인다", async ({
+      page,
+      context,
+    }) => {
       await withNativeShare(page);
       const api = await fakeApi(context, "done");
       await page.goto(`/c/${ID}/report`);
       await expect(page.getByRole("heading", { name: "리포트 헤드라인" })).toBeVisible();
-      await expect(page.locator("#report-capture").getByRole("region", { name: "공유", exact: true })).toHaveCount(0);
-      await panel(page).getByRole("button", { name: "링크 만들기" }).click();
-      await expect(panel(page).getByText("공유했어요")).toBeVisible();
+      await expect(page.getByRole("region", { name: "공유", exact: true })).toHaveCount(0);
+      const nav = page.getByRole("navigation");
+      const home = (await nav.getByRole("link", { name: "← 대화 홈" }).boundingBox())!;
+      const open = nav.getByRole("button", { name: "공유" });
+      const openBox = (await open.boundingBox())!;
+      // 링크 모양: 테두리·배경 없이 [← 대화 홈]과 같은 글자색
+      expect(await open.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
+      expect(await open.evaluate((el) => getComputedStyle(el).color)).toBe(
+        await nav.getByRole("link", { name: "← 대화 홈" }).evaluate((el) => getComputedStyle(el).color),
+      );
+      expect(openBox.x).toBeGreaterThan(home.x + home.width);
+      expect(Math.abs(openBox.y + openBox.height / 2 - (home.y + home.height / 2))).toBeLessThan(4);
+
+      await open.click();
+      const dialog = page.getByRole("dialog", { name: "공유" });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(NOTICE);
+      await dialog.getByRole("button", { name: "링크 만들기" }).click();
+      await expect(dialog.getByText("공유했어요")).toBeVisible();
       expect(api.sharePosts).toEqual([{ id: ID }]);
-      await expect(panel(page)).toContainText(SHARE_URL);
+      await expect(dialog).toContainText(SHARE_URL);
+      await dialog.getByRole("button", { name: "닫기" }).click();
+      await expect(dialog).toBeHidden();
 
       await page.goto(`/c/${ID}`);
       await expect(panel(page)).toContainText(SHARE_URL);
       await expect(panel(page).getByRole("button", { name: "링크 만들기" })).toHaveCount(0);
+    });
+
+    test("v3.6 대화 홈 왼쪽 위 [← 처음 화면]은 처음 화면으로 간다", async ({ page, context }) => {
+      await fakeApi(context, "done");
+      await page.goto(`/c/${ID}`);
+      await page.getByRole("navigation").getByRole("link", { name: "← 처음 화면" }).click();
+      await expect(page).toHaveURL(/\/$/);
     });
 
     test("다른 기기에서 만든 링크면 안내만 하고, 링크 만들기가 409면 대화를 다시 읽고 다시 시도하라고 한다", async ({ page, context }) => {
