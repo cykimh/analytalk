@@ -10,9 +10,9 @@ import { readRange } from "@/components/episode/model";
 import { formatCount } from "@/components/stats/format";
 import { StatsDashboard } from "@/components/stats/StatsDashboard";
 import { MAX_ANALYSIS_MONTHS } from "@/lib/config";
-import { type PickableTone, TONES } from "@/lib/llm/concepts";
+import type { PickableTone } from "@/lib/llm/concepts";
 import type { Payload } from "@/lib/payload/build";
-import { KIND_LABEL, sendSummary, TONE_EMOJI } from "./flow";
+import { KIND_LABEL, sendSummary, spiceLabel, TONE_EMOJI } from "./flow";
 import { StepFrame } from "./StepFrame";
 
 const MASK_LABEL: Record<string, string> = {
@@ -79,7 +79,7 @@ export function ReviewStep({
             <>
               {" · "}
               <span aria-hidden="true">{TONE_EMOJI[payload.tone as PickableTone] ?? ""} </span>
-              {TONES[payload.tone].label}
+              {spiceLabel(payload.tone)}
             </>
           )}
         </Row>

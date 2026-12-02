@@ -6,6 +6,9 @@
 // v2.4: 모든 말투가 인트로 종합 → 개인별 → 마무리 뼈대를 쓴다(Stage). 말투는 각 자리의 제목·목소리·형식을 정한다.
 // v3.4: 잔소리보다 센 팩트 폭행 말투 roast를 더했다(2026-12-01 사용자: "래퍼나 비평가나 안티 느낌으로 팩트폭행").
 //   디스 래퍼 → 욕쟁이 할머니 → 쌍욕하는 상사를 거쳐 같은 날 "쌍욕하는 감독"(스포츠 팀 감독)으로 정했다. 키(roast·roast_*)는 래퍼 때 저장된 리포트 때문에 그대로 둔다
+// v3.7(2026-12-02 사용자: "위로부터 쌍욕까지 매운맛 강도로 선택"): 고르기 화면은 말투 대신 맵기 5단계(SPICE_LADDER)다.
+//   단계마다 말투 하나: 위로=warm, 순한맛=show, 보통맛=fact(기본), 매운맛=spicy(새로, 팩폭하는 친구), 쌍욕=roast.
+//   docu·detective는 고르기 화면에서만 빠지고 서버는 계속 받는다(PICKABLE_TONES: 배포 사이 예전 화면·재시도 페이로드·평가 스크립트)
 
 export type Concept = "group" | "couple";
 
@@ -18,15 +21,23 @@ export const CONCEPTS: Record<Concept, { title: string }> = {
  * 저장된 리포트가 가질 수 있는 말투 전부. 모두 방 밖의 제3자가 바라본 컨셉이다(v2.1).
  * fact·warm·show는 예전 행·최근 목록과 호환하려고 키를 그대로 두고 뜻만 바꿨다. DB check·최근 목록 검사가 이 목록을 쓴다
  */
-export const TONE_KEYS = ["fact", "warm", "show", "docu", "detective", "record", "roast"] as const;
+export const TONE_KEYS = ["fact", "warm", "show", "docu", "detective", "record", "roast", "spicy"] as const;
 export type Tone = (typeof TONE_KEYS)[number];
 /**
- * 새 리포트에 고를 수 있는 말투(v2.3, v3.4 roast를 더해 6개). 순서가 고르기 화면 순서다(잔소리 바로 다음에 더 센 쌍욕하는 감독). 페이로드 검사(zod)가 이 목록만 받아서
- * 새 요청에 record가 오면 400으로 거절한다
+ * 새 리포트로 받는 말투(v2.3, v3.4 roast, v3.7 spicy). 페이로드 검사(zod)·지시(TONE_GUIDES)·시그니처가 이 목록을 쓰고,
+ * 새 요청에 record가 오면 400으로 거절한다. 고르기 화면에 보이는 것은 SPICE_LADDER 다섯뿐이다(docu·detective는 받기만 한다)
  */
-export const PICKABLE_TONES = ["fact", "roast", "warm", "show", "docu", "detective"] as const;
+export const PICKABLE_TONES = ["fact", "roast", "warm", "show", "docu", "detective", "spicy"] as const;
 export type PickableTone = (typeof PICKABLE_TONES)[number];
 export const DEFAULT_TONE: PickableTone = "fact";
+
+/**
+ * 고르기 화면의 맵기 5단계(v3.7). 순서가 화면 순서(순한 것 → 매운 것)이고, 단계 이름(SPICE_NAME)은 고르기·확인 화면에서만 쓴다.
+ * 표지·공유 제목·OG·내 연재는 인물 이름(TONES[tone].label)을 그대로 보인다(공유 미리보기에 '쌍욕'만 덩그러니 보이지 않게)
+ */
+export const SPICE_LADDER = ["warm", "show", "fact", "spicy", "roast"] as const satisfies readonly PickableTone[];
+export type SpiceTone = (typeof SPICE_LADDER)[number];
+export const SPICE_NAME: Record<SpiceTone, string> = { warm: "위로", show: "순한맛", fact: "보통맛", spicy: "매운맛", roast: "쌍욕" };
 
 /**
  * 구성의 자리(v2.4). 모든 말투가 같은 뼈대를 쓴다: 인트로 종합(intro, 섹션 1~2개) → 개인별(people: 상위 멤버마다 섹션 하나,
@@ -54,6 +65,14 @@ const PARTS = {
     { key: "roast_verses", title: "선수별 혹평", stage: "people" },
     { key: "roast_others", title: "벤치 멤버 한 소리씩", stage: "others" },
     { key: "roast_outro", title: "최종 명단 발표", stage: "outro" },
+  ],
+  // v3.7 팩폭하는 친구(매운맛): 잔소리하는 친구가 봐주지 않고 팩트로 때린다. 보통맛(fact)과 쌍욕(roast) 사이
+  spicy: [
+    { key: "spicy_open", title: "첫 팩폭", stage: "intro" },
+    { key: "spicy_room", title: "이 방 전체 팩폭", stage: "intro" },
+    { key: "spicy_cards", title: "사람별 팩폭 카드", stage: "people" },
+    { key: "spicy_others", title: "그 밖의 멤버 한 줄 팩폭", stage: "others" },
+    { key: "spicy_last", title: "마지막 팩폭", stage: "outro" },
   ],
   // 담임 선생님: 예전 warm 행과 평가 기록이 이어지게 키(care_*)는 그대로 둔다
   warm: [
@@ -106,6 +125,7 @@ export type Part = { key: PartKey; title: string; stage: Stage };
 export const TONES: Record<Tone, { label: string; parts: readonly Part[] }> = {
   fact: { label: "잔소리하는 친구", parts: PARTS.fact },
   roast: { label: "쌍욕하는 감독", parts: PARTS.roast },
+  spicy: { label: "팩폭하는 친구", parts: PARTS.spicy },
   warm: { label: "담임 선생님", parts: PARTS.warm },
   show: { label: "예능 MC 중계", parts: PARTS.show },
   docu: { label: "자연 다큐 내레이터", parts: PARTS.docu },

@@ -1,5 +1,6 @@
 // 업로드 흐름의 순수 로직(화면 상태 → 이름 맵·확인 문구). DOM 없이 테스트한다.
-import type { PickableTone } from "@/lib/llm/concepts";
+import { type PickableTone, SPICE_LADDER, SPICE_NAME, type SpiceTone } from "@/lib/llm/concepts";
+import { toneLabel } from "@/lib/llm/toneLabel";
 import { memberCodes, type Payload } from "@/lib/payload/build";
 import { checkNameMap, defaultNames, isBotOrUnknown, type NameError, type NameMap } from "@/lib/payload/names";
 import type { ParseResult } from "@/lib/parse/parse";
@@ -19,7 +20,15 @@ export const TONE_EMOJI: Record<PickableTone, string> = {
   show: "🎤",
   docu: "🦁",
   detective: "🕵️",
+  spicy: "🌶️",
 };
+
+/**
+ * 고르기·확인 화면의 말투 이름(v3.7 맵기 5단계): 사다리 말투는 "매운맛 · 팩폭하는 친구", 사다리 밖(다큐·탐정·예전 record)은 인물 이름만.
+ * 표지·공유·OG는 인물 이름만 쓴다(toneLabel)
+ */
+export const spiceLabel = (tone: string): string =>
+  (SPICE_LADDER as readonly string[]).includes(tone) ? `${SPICE_NAME[tone as SpiceTone]} · ${toneLabel(tone)}` : toneLabel(tone);
 
 /** 방 종류 기본값: 발신자가 2명 이하면 1:1, 그 밖은 단톡 */
 export const defaultKind = (participants: number): Kind => (participants <= 2 ? "pair" : "group");

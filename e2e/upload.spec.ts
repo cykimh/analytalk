@@ -18,11 +18,11 @@ async function upload(page: Page, file: Parameters<ReturnType<Page["getByLabel"]
   await page.getByLabel("대화 파일").setInputFiles(file);
 }
 
-/** 읽은 내용·이름 정리(한 화면, 기본 이름) → 방 종류·말투 → 보낼 내용 확인까지 */
+/** 읽은 내용·이름 정리(한 화면, 기본 이름) → 방 종류·맵기 → 보낼 내용 확인까지 */
 async function toReview(page: Page) {
   await expect(page.getByRole("heading", { name: "이름 정리" })).toBeVisible();
   await next(page).click();
-  await expect(page.getByRole("heading", { name: "방 종류와 말투" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "방 종류와 맵기" })).toBeVisible();
   await next(page).click();
   await expect(page.getByRole("heading", { name: "보낼 내용 확인" })).toBeVisible({ timeout: 15_000 });
 }
@@ -207,34 +207,38 @@ test.describe("업로드 흐름", () => {
     expect(p.transcript).toContain("괜찮아 이제");
   });
 
-  test("방 종류·말투 단계: 개인톡·단톡 둘(직장·팀 없음), 제3자 말투 6개가 이 순서로 이모지와 함께, 기본은 잔소리하는 친구, 설명 대신 샘플 링크", async ({ page }) => {
+  test("v3.7 방 종류·맵기 단계: 개인톡·단톡 둘(직장·팀 없음), 맵기 5단계가 한 줄씩 순한 것 → 매운 것, 기본 보통맛, 설명 대신 샘플 링크", async ({ page }) => {
     await upload(page, textUpload("KakaoTalkChats.txt", androidChat()));
     await next(page).click();
+    await expect(page.getByRole("heading", { name: "방 종류와 맵기" })).toBeVisible();
     const kinds = page.getByRole("group", { name: "방 종류" }).getByRole("radio");
     expect(await kinds.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(["pair", "group"]);
     await expect(page.getByRole("radio", { name: "개인톡" })).toBeVisible();
     await expect(page.getByRole("radio", { name: /직장·팀/ })).toHaveCount(0);
     await expect(page.getByRole("radio", { name: /1:1/ })).toHaveCount(0);
-    // 선택지 아래 설명은 없다(예전 문구 일부)
+    // 선택지 아래 설명은 없다(2026-12-01 이름만)
     await expect(page.getByText(/연애·썸 컨셉/)).toHaveCount(0);
     await expect(page.getByText(/행동을 꼬집는 잔소리/)).toHaveCount(0);
     const sample = page.getByRole("link", { name: /샘플 리포트 보기/ });
     await expect(sample).toHaveAttribute("href", "/demo");
     await expect(sample).toHaveAttribute("target", "_blank");
-    await expect(page.getByRole("group", { name: "말투" })).toContainText("🤬쌍욕하는 감독");
-    const tones = page.getByRole("group", { name: "말투" }).getByRole("radio");
-    // v2.3: 다정한 상담 선생님·담임의 생활기록부를 담임 선생님(warm) 하나로 합쳤다
-    // v3.4: 잔소리 바로 다음에 더 센 쌍욕하는 감독(roast)
-    await expect(tones).toHaveCount(6);
-    expect(await tones.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(["fact", "roast", "warm", "show", "docu", "detective"]);
-    await expect(page.getByRole("radio", { name: /잔소리하는 친구/ })).toBeChecked();
-    for (const label of ["쌍욕하는 감독", "담임 선생님", "예능 MC 중계", "자연 다큐 내레이터", "탐정 사건 보고서"]) {
-      await expect(page.getByRole("radio", { name: new RegExp(label) })).toBeVisible();
-    }
-    for (const gone of ["상담 선생님", "생활기록부"]) await expect(page.getByRole("radio", { name: new RegExp(gone) })).toHaveCount(0);
-    // 합친 담임 선생님을 고를 수 있다
-    await page.getByRole("radio", { name: /담임 선생님/ }).check();
-    await expect(page.getByRole("radio", { name: /담임 선생님/ })).toBeChecked();
+    const ladder = page.getByRole("group", { name: "맵기" });
+    const steps = ladder.getByRole("radio");
+    await expect(steps).toHaveCount(5);
+    expect(await steps.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(["warm", "show", "fact", "spicy", "roast"]);
+    // 줄 = 이모지 + 단계 이름 · 인물 이름(이모지는 읽지 않는다)
+    const names = ["위로 · 담임 선생님", "순한맛 · 예능 MC 중계", "보통맛 · 잔소리하는 친구", "매운맛 · 팩폭하는 친구", "쌍욕 · 쌍욕하는 감독"];
+    for (const name of names) await expect(ladder.getByRole("radio", { name, exact: true })).toBeVisible();
+    await expect(ladder).toContainText("🌶️매운맛 · 팩폭하는 친구");
+    await expect(ladder.getByRole("radio", { name: "보통맛 · 잔소리하는 친구" })).toBeChecked();
+    // 다큐·탐정은 고르기 화면에서 빠졌다(서버는 계속 받는다)
+    for (const gone of ["자연 다큐 내레이터", "탐정 사건 보고서", "상담 선생님", "생활기록부"]) await expect(page.getByRole("radio", { name: new RegExp(gone) })).toHaveCount(0);
+    // 한 열: 다섯 줄의 왼쪽 끝이 같고 위에서 아래로 내려간다
+    const boxes = await steps.evaluateAll((els) => els.map((e) => e.closest("label")!.getBoundingClientRect()).map((r) => ({ x: Math.round(r.left), y: r.top })));
+    expect(new Set(boxes.map((b) => b.x)).size).toBe(1);
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i].y).toBeGreaterThan(boxes[i - 1].y);
+    await ladder.getByRole("radio", { name: "매운맛 · 팩폭하는 친구" }).check();
+    await expect(ladder.getByRole("radio", { name: "매운맛 · 팩폭하는 친구" })).toBeChecked();
   });
 
   test.describe("카카오톡 인앱 브라우저", () => {
@@ -293,7 +297,7 @@ test.describe("업로드 흐름", () => {
       await expect(page.getByRole("heading", { name: "이름 정리" })).toBeVisible();
       await expectNoHorizontalScroll(page);
       await next(page).click();
-      await expect(page.getByRole("heading", { name: "방 종류와 말투" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "방 종류와 맵기" })).toBeVisible();
       await expectNoHorizontalScroll(page);
       await next(page).click();
       await expect(page.getByRole("heading", { name: "보낼 내용 확인" })).toBeVisible({ timeout: 15_000 });

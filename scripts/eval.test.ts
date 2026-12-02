@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_EST_COST_USD, inputTokenBudgetFor } from "@/lib/config";
-import { PICKABLE_TONES } from "@/lib/llm/concepts";
+import { PICKABLE_TONES, SPICE_LADDER } from "@/lib/llm/concepts";
 import { modelSettings } from "@/lib/llm/settings";
 import { buildPayload, payloadIndex } from "@/lib/payload/build";
 import type { ChatMessage, ParseResult } from "@/lib/parse/parse";
@@ -21,9 +21,10 @@ import {
 } from "./eval";
 
 describe("parseArgs", () => {
-  it("--dir만 주면 기본값: 모델은 앱 기본, 말투는 고를 수 있는 6개 전부(v2.3: record 없음, v3.4 roast)", () => {
-    expect(parseArgs(["--dir", "g"])).toEqual({ dir: "g", models: [], tones: [...PICKABLE_TONES], limit: null, dryRun: false, prod: false, yes: false });
-    expect(parseArgs(["--dir", "g"]).tones).toEqual(["fact", "roast", "warm", "show", "docu", "detective"]);
+  it("--dir만 주면 기본값: 모델은 앱 기본, 말투는 맵기 5단계(v3.7). 다큐·탐정·매운맛은 --tone으로도 받고 record는 없다", () => {
+    expect(parseArgs(["--dir", "g"])).toEqual({ dir: "g", models: [], tones: [...SPICE_LADDER], limit: null, dryRun: false, prod: false, yes: false });
+    expect(parseArgs(["--dir", "g"]).tones).toEqual(["warm", "show", "fact", "spicy", "roast"]);
+    expect(parseArgs(["--dir", "g", "--tone", "spicy"]).tones).toEqual(["spicy"]);
     expect(parseArgs(["--dir", "g", "--tone", "docu", "--tone", "detective"]).tones).toEqual(["docu", "detective"]);
     expect(() => parseArgs(["--dir", "g", "--tone", "record"])).toThrow(/tone/);
   });
@@ -99,9 +100,9 @@ describe("prepareCases", () => {
   const files = [{ path: "group/a.txt", concept: "group" as const, injection: true }];
   const models = ["claude-sonnet-5-5", "claude-opus-5-5"];
 
-  it("파일 1 × 말투 6 × 모델 2 = 12건, 파일 → 말투 → 모델 순서", () => {
+  it("파일 1 × 말투 7 × 모델 2 = 14건, 파일 → 말투 → 모델 순서", () => {
     const cases = prepareCases(files, [parsed], models, [...PICKABLE_TONES]);
-    expect(cases).toHaveLength(12);
+    expect(cases).toHaveLength(14);
     expect(cases.map((c) => `${c.tone}/${c.model}`)).toEqual(PICKABLE_TONES.flatMap((t) => models.map((m) => `${t}/${m}`)));
     expect(cases.every((c) => c.label === "group-1-injection" && c.concept === "group" && c.injection)).toBe(true);
     expect(cases.every((c, i) => c.payload.tone === cases[i].tone)).toBe(true);

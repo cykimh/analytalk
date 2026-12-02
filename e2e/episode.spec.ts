@@ -292,11 +292,11 @@ async function toNames(page: Page, chat = androidChat(), exclude: string[] = [])
   for (const name of exclude) await excludeMember(page, name);
 }
 
-/** 방 종류·말투 단계까지 간다 */
+/** 방 종류·맵기 단계까지 간다 */
 async function toKind(page: Page, chat = androidChat(), exclude: string[] = []) {
   await toNames(page, chat, exclude);
   await next(page).click();
-  await expect(page.getByRole("heading", { name: "방 종류와 말투" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "방 종류와 맵기" })).toBeVisible();
 }
 
 /** android-ko 픽스처를 올려 기본 이름으로 '보낼 내용 확인'까지 가고 단톡방 동의를 체크한다 */
@@ -337,12 +337,13 @@ test.describe("AI 리포트", () => {
     expect(String(body.transcript).length).toBeGreaterThan(0);
   });
 
+  // v3.7 맵기 5단계: 단계 이름 · 인물 이름으로 고르고, 확인 화면에도 둘 다 보인다
   for (const [label, tone] of [
-    ["쌍욕하는 감독", "roast"],
-    ["예능 MC 중계", "show"],
-    ["탐정 사건 보고서", "detective"],
+    ["쌍욕 · 쌍욕하는 감독", "roast"],
+    ["매운맛 · 팩폭하는 친구", "spicy"],
+    ["순한맛 · 예능 MC 중계", "show"],
   ] as const) {
-    test(`말투로 ${label}를 고르면 보낼 내용 확인에 그 라벨이 보이고 POST의 tone이 ${tone}다`, async ({ page, context }) => {
+    test(`맵기로 ${label}를 고르면 보낼 내용 확인에 그 이름이 보이고 POST의 tone이 ${tone}다`, async ({ page, context }) => {
       await fakeApi(context, "running");
       const posts = await fakeCreate(page);
       await toReview(page, androidChat(), [], label);

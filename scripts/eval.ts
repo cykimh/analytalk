@@ -24,7 +24,7 @@ import { pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
 import { DEFAULT_EST_COST_USD, EPISODE_DEADLINE_MS, TOKENS_PER_CHAR } from "../lib/config";
 import { renderStatPlain } from "../lib/episode/statText";
-import { PICKABLE_TONES, type PickableTone, TONES } from "../lib/llm/concepts";
+import { PICKABLE_TONES, type PickableTone, SPICE_LADDER, TONES } from "../lib/llm/concepts";
 import { estimateCostUsd } from "../lib/llm/cost";
 import { buildRequests, PROMPT_VERSION } from "../lib/llm/prompt";
 import type { DropReason, StoredReport } from "../lib/llm/schema";
@@ -95,7 +95,8 @@ export function parseArgs(argv: string[]): Args {
     if (models.length > 0) throw new Error("--compare와 --model은 함께 쓰지 않는다");
     models = [...COMPARE_MODELS];
   }
-  return { dir, models, tones: tones.length > 0 ? [...new Set(tones)] : [...PICKABLE_TONES], limit, dryRun, prod, yes };
+  // v3.7: 기본은 고르기 화면의 맵기 5단계(SPICE_LADDER). 다큐·탐정은 --tone으로 고를 때만(유료 실행이 말투 7개를 다 돌지 않게)
+  return { dir, models, tones: tones.length > 0 ? [...new Set(tones)] : [...SPICE_LADDER], limit, dryRun, prod, yes };
 }
 
 // ── 골든셋 찾기 ──
