@@ -6,5 +6,5 @@ export const maxDuration = 300;
 
 // 리포트 [다시 쓰기] {id, payload} → 202 · 409 · 423 · 429 {reason}
 export async function POST(request: Request) {
-  return respond(request, handleRetry);
+  return respond(request, handleRetry, { llm: true });
 }

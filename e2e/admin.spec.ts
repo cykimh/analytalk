@@ -130,6 +130,29 @@ test.describe("관리자 화면", () => {
     }
   });
 
+  test("v3.6 AI 키: 키 2로 바꾸고 새로 고쳐도 남으며, 다시 1로 돌린다. 키 값은 화면에 없다", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "키 자리는 서버 전체 상태라 브라우저 하나에서만 바꾼다");
+    await loginAdmin(page);
+    await page.goto("/admin");
+    const keys = page.getByRole("region", { name: "AI 키" });
+    const slot = (n: number) => keys.getByRole("listitem").filter({ hasText: `키 ${n}` }).filter({ hasText: "ANTHROPIC" });
+    await expect(slot(1)).toContainText("지금 쓰는 키");
+    await expect(slot(2)).toContainText("들어 있음");
+    try {
+      await keys.getByRole("button", { name: "키 2로 바꾸기" }).click();
+      await expect(keys.getByText("키 2로 바꿨어요")).toBeVisible();
+      await page.reload();
+      await expect(slot(2)).toContainText("지금 쓰는 키");
+      await expect(slot(1)).not.toContainText("지금 쓰는 키");
+      await expect(page.locator("body")).not.toContainText("e2e-fake-key");
+      await keys.getByRole("button", { name: "키 1로 바꾸기" }).click();
+      await expect(keys.getByText("키 1로 바꿨어요")).toBeVisible();
+    } finally {
+      const res = await page.request.patch("/api/admin/settings", { data: { apiKeySlot: 1 } });
+      expect(res.status()).toBe(200);
+    }
+  });
+
   test.describe("375px", () => {
     test.use({ viewport: { width: 375, height: 812 } });
 

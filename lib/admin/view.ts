@@ -18,6 +18,9 @@ export interface AdminInvite {
 }
 
 /** 운영 설정과 현황. paused·manualPause는 서버가 응답 시각으로 정한다(화면이 시계를 읽지 않아 서버·브라우저 렌더가 같다) */
+/** Anthropic API 키 자리(v3.6): 1 = ANTHROPIC_API_KEY, 2 = ANTHROPIC_API_KEY_2 */
+export type ApiKeySlot = 1 | 2;
+
 export interface AdminSettings {
   pausedUntil: string | null;
   /** 지금 새 리포트를 막고 있다 */
@@ -30,6 +33,10 @@ export interface AdminSettings {
   cycleStart: string | null;
   cycleCostUsd: number;
   weekCostUsd: number;
+  /** v3.6: 새 리포트·다시 쓰기가 쓰는 키 자리 */
+  apiKeySlot: ApiKeySlot;
+  /** v3.6: 자리마다 Vercel env에 키가 있는지(값은 없다) */
+  apiKeyReady: Record<ApiKeySlot, boolean>;
 }
 
 export interface AdminView {
@@ -46,6 +53,7 @@ export const ADMIN_ERROR_TEXT: Record<string, string> = {
   self_revoke: "지금 쓰는 관리자 코드는 폐기할 수 없어요.",
   not_found: "이미 폐기됐거나 없는 코드예요.",
   not_ready: "아직 준비 중이에요. 잠시 후 다시 시도해 주세요.",
+  key_missing: "그 자리에 키가 없어요. Vercel 환경 변수에 넣고 재배포한 뒤 바꿔 주세요.",
 };
 export const ADMIN_FALLBACK_ERROR = "잠시 후 다시 시도해 주세요.";
 

@@ -5,6 +5,7 @@
 // v3.5 관리자(20261201120000_analytalk_admin.sql): invites.admin, 관리자 화면의 admin_invites()·admin_overview()도 재현한다.
 import "server-only";
 import { randomUUID } from "node:crypto";
+import type { ApiKeySlot } from "@/lib/admin/view";
 import { CYCLE_ANCHOR_DAY, E2E_ADMIN_CODE, E2E_INVITE_CODE, isE2E, MONTHLY_BUDGET_USD, RETENTION_DAYS, WEEKLY_CAP_USD } from "@/lib/config";
 import { hashCode } from "@/lib/invite/code";
 import { TONE_KEYS, type Tone } from "@/lib/llm/concepts";
@@ -139,6 +140,9 @@ export interface AppRepo {
   getOverview(): Promise<ServiceOverview>;
   /** 주간 상한·월 예산을 바꾼다(준 값만) */
   updateSettings(a: { weeklyCapUsd?: number; monthlyBudgetUsd?: number }): Promise<void>;
+  /** v3.6 settings.api_key_slot: 새 리포트·다시 쓰기가 쓰는 Anthropic 키 자리(1·2). 새 DB는 1 */
+  getApiKeySlot(): Promise<ApiKeySlot>;
+  setApiKeySlot(slot: ApiKeySlot): Promise<void>;
 }
 
 /** 지금(now ms) 새 생성을 멈춰 둔 상태인가. claim_conversation의 paused 판정(paused_until > now())과 같은 비교다 */
@@ -294,6 +298,7 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
     monthlyBudgetUsd: MONTHLY_BUDGET_USD,
     cycleAnchorDay: CYCLE_ANCHOR_DAY,
     pausedUntil: null as number | null,
+    apiKeySlot: 1 as ApiKeySlot,
   };
   const conversations = new Map<string, MemConversation>();
   /** analytalk.claims. 대화가 지워지면 conversationId만 null이 되고 excluded는 마지막 값으로 굳는다 */
@@ -576,6 +581,15 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
       if (a.weeklyCapUsd !== undefined) settings.weeklyCapUsd = a.weeklyCapUsd;
       if (a.monthlyBudgetUsd !== undefined) settings.monthlyBudgetUsd = a.monthlyBudgetUsd;
     },
+
+    async getApiKeySlot() {
+      return settings.apiKeySlot;
+    },
+
+    async setApiKeySlot(slot) {
+      if (slot !== 1 && slot !== 2) throw new Error("[repo] setApiKeySlot: 1·2만 된다");
+      settings.apiKeySlot = slot;
+    },
   };
 }
 
@@ -849,14 +863,23 @@ function supabaseRepo(db: PrivilegedDb): AppRepo {
       if (Object.keys(values).length === 0) return;
       check("updateSettings", await db.from("settings").update(values).eq("id", 1));
     },
+
+    async getApiKeySlot() {
+      const row = check("getApiKeySlot", await db.from("settings").select("api_key_slot").eq("id", 1).single()) as { api_key_slot: number } | null;
+      return row?.api_key_slot === 2 ? 2 : 1;
+    },
+
+    async setApiKeySlot(slot) {
+      check("setApiKeySlot", await db.from("settings").update({ api_key_slot: slot }).eq("id", 1));
+    },
   };
 }
 
 // ===== 선택 =====
 
 // 개발 서버가 다시 컴파일돼도 memoryRepo가 유지되게 전역에 둔다. 저장소 모양이 바뀌면 키 버전을 올린다
-// V2: getPausedUntil 추가, V3: retryEpisode 추가, V4: 리포트 한 행(startReport·finishReport…)·tone, V5: 관리자(admin·목록·설정)
-const memory = globalThis as unknown as { analytalkRepoV5?: AppRepo; analytalkDevRepoV5?: AppRepo };
+// V2: getPausedUntil 추가, V3: retryEpisode 추가, V4: 리포트 한 행(startReport·finishReport…)·tone, V5: 관리자(admin·목록·설정), V6: API 키 자리
+const memory = globalThis as unknown as { analytalkRepoV6?: AppRepo; analytalkDevRepoV6?: AppRepo };
 
 /** 테스트 모드의 고정 초대 코드: 일반 코드 하나 + 관리자 코드 하나(둘 다 월 99건) */
 export const E2E_SEED_INVITES: SeedInvite[] = [
@@ -866,9 +889,9 @@ export const E2E_SEED_INVITES: SeedInvite[] = [
 
 /** E2E → 고정 코드 memoryRepo, secret 키 있음 → Supabase, 개발에서 키 없음 → memoryRepo, 프로덕션에서 키 없음 → NotReadyError(503) */
 export function getRepo(): AppRepo {
-  if (isE2E()) return (memory.analytalkRepoV5 ??= memoryRepo({ invites: E2E_SEED_INVITES }));
+  if (isE2E()) return (memory.analytalkRepoV6 ??= memoryRepo({ invites: E2E_SEED_INVITES }));
   const db = privilegedDb();
   if (db) return supabaseRepo(db);
   if (process.env.NODE_ENV === "production") throw new NotReadyError("Supabase secret 키가 없다");
-  return (memory.analytalkDevRepoV5 ??= memoryRepo());
+  return (memory.analytalkDevRepoV6 ??= memoryRepo());
 }

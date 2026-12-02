@@ -6,5 +6,5 @@ export const maxDuration = 300;
 
 // 페이로드 → 202 {id}(새 리포트) · 200 {id}(중복) · 413 {maxTokens} · 423 · 429 {reason}
 export async function POST(request: Request) {
-  return respond(request, handleCreateConversation);
+  return respond(request, handleCreateConversation, { llm: true });
 }

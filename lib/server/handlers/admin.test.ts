@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MONTHLY_LIMIT, MANUAL_PAUSE_UNTIL, SESSION_COOKIE } from "@/lib/config";
 import nextConfig from "@/next.config";
 import { hashCode } from "@/lib/invite/code";
@@ -217,6 +217,54 @@ describe("PATCH /api/admin/settings", () => {
     const s = await setup();
     expect(errorOf(await handleUpdateSettings(patch(s.admin, body), s.deps))).toEqual([400, "bad_request"]);
     expect(await s.repo.getOverview()).toMatchObject({ weeklyCapUsd: 22.5, monthlyBudgetUsd: 90, pausedUntil: null });
+  });
+
+  describe("v3.6 API 키 자리", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("화면 데이터는 지금 자리(기본 1)와 자리마다 키가 있는지만 준다(키 값은 없다)", async () => {
+      vi.stubEnv("ANTHROPIC_API_KEY", "test-key-one");
+      vi.stubEnv("ANTHROPIC_API_KEY_2", "");
+      const s = await setup();
+      const view = await loadAdminView(s.repo, "", s.now);
+      expect(view.settings).toMatchObject({ apiKeySlot: 1, apiKeyReady: { 1: true, 2: false } });
+      expect(JSON.stringify(view)).not.toContain("test-key");
+    });
+
+    it("키가 있는 자리로 바꾼다. 다시 1로 돌릴 수 있다", async () => {
+      vi.stubEnv("ANTHROPIC_API_KEY", "test-key-one");
+      vi.stubEnv("ANTHROPIC_API_KEY_2", "test-key-two");
+      const s = await setup();
+      const res = await handleUpdateSettings(patch(s.admin, { apiKeySlot: 2 }), s.deps);
+      expect(res.status).toBe(200);
+      expect((res.body as { settings: object }).settings).toMatchObject({ apiKeySlot: 2, apiKeyReady: { 1: true, 2: true } });
+      expect(JSON.stringify(res.body)).not.toContain("test-key");
+      expect(await s.repo.getApiKeySlot()).toBe(2);
+      await handleUpdateSettings(patch(s.admin, { apiKeySlot: 1 }), s.deps);
+      expect(await s.repo.getApiKeySlot()).toBe(1);
+    });
+
+    it("키가 없는 자리로는 409 key_missing이고, 함께 보낸 다른 값도 바꾸지 않는다", async () => {
+      vi.stubEnv("ANTHROPIC_API_KEY", "test-key-one");
+      vi.stubEnv("ANTHROPIC_API_KEY_2", "");
+      const s = await setup();
+      expect(errorOf(await handleUpdateSettings(patch(s.admin, { apiKeySlot: 2, weeklyCapUsd: 5 }), s.deps))).toEqual([409, "key_missing"]);
+      expect(await s.repo.getApiKeySlot()).toBe(1);
+      expect(await s.repo.getOverview()).toMatchObject({ weeklyCapUsd: 22.5 });
+    });
+
+    it.each([[3], [0], ["2"], [null]])("apiKeySlot %j: 400", async (apiKeySlot) => {
+      const s = await setup();
+      expect(errorOf(await handleUpdateSettings(patch(s.admin, { apiKeySlot }), s.deps))).toEqual([400, "bad_request"]);
+      expect(await s.repo.getApiKeySlot()).toBe(1);
+    });
+
+    it("일반 코드는 403으로 바꾸지 못한다", async () => {
+      vi.stubEnv("ANTHROPIC_API_KEY_2", "test-key-two");
+      const s = await setup();
+      expect(errorOf(await handleUpdateSettings(patch(s.user, { apiKeySlot: 2 }), s.deps))).toEqual([403, "forbidden"]);
+      expect(await s.repo.getApiKeySlot()).toBe(1);
+    });
   });
 
   it("일반 코드 403, 쿠키 없음 401, 다른 출처 403. 모두 바꾸지 않는다", async () => {

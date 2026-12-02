@@ -2,7 +2,8 @@
 // 관리자 = 초대 코드의 속성(invites.admin). 세션 판정은 requireInvite와 같은 길(sessionInvite: 서명·만료·폐기)이고, 관리자 판정은 그 코드의 admin && !revoked.
 // - POST   /api/admin/invites       {label, monthlyLimit?, unlimited?} → {code, invites}. code(원문)는 이 응답에만 한 번 나가고 DB에는 해시만 둔다
 // - DELETE /api/admin/invites/[id]  → {invites}. 지금 쓰는 관리자 코드는 409 self_revoke
-// - PATCH  /api/admin/settings      {paused?, weeklyCapUsd?, monthlyBudgetUsd?} → {settings}
+// - PATCH  /api/admin/settings      {paused?, weeklyCapUsd?, monthlyBudgetUsd?, apiKeySlot?} → {settings}
+//   v3.6 apiKeySlot(1·2): 새 리포트·다시 쓰기가 쓸 Anthropic 키 자리. 그 자리에 키(Vercel env)가 없으면 409 key_missing
 // 화면에서 만드는 코드는 관리자가 아니다(본문의 admin 같은 키는 z.object가 버린다). 관리자 코드는 운영 DB에서 직접 켠다.
 // 코드 원문·별칭은 로그에 남기지 않는다(이 파일은 console을 쓰지 않는다).
 import "server-only";
@@ -10,6 +11,7 @@ import { z } from "zod";
 import { type AdminInvite, type AdminSettings, type AdminView } from "@/lib/admin/view";
 import { ADMIN_LABEL_MAX, ADMIN_MONTHLY_LIMIT_MAX, ADMIN_USD_MAX, DEFAULT_MONTHLY_LIMIT, MANUAL_PAUSE_UNTIL } from "@/lib/config";
 import { hashCode, newInviteCode } from "@/lib/invite/code";
+import { apiKeyReady } from "@/lib/server/apiKeys";
 import type { AppRepo } from "@/lib/server/repo";
 import { fail, type HandlerDeps, type HandlerResult, readJson } from "@/lib/server/route";
 import { NO_STORE } from "./conversation";
@@ -56,18 +58,23 @@ const usd = z
   .transform((v) => Math.round(v * 100) / 100);
 
 const settingsSchema = z
-  .object({ paused: z.boolean().optional(), weeklyCapUsd: usd.optional(), monthlyBudgetUsd: usd.optional() })
-  .refine((b) => b.paused !== undefined || b.weeklyCapUsd !== undefined || b.monthlyBudgetUsd !== undefined);
+  .object({
+    paused: z.boolean().optional(),
+    weeklyCapUsd: usd.optional(),
+    monthlyBudgetUsd: usd.optional(),
+    apiKeySlot: z.union([z.literal(1), z.literal(2)]).optional(),
+  })
+  .refine((b) => b.paused !== undefined || b.weeklyCapUsd !== undefined || b.monthlyBudgetUsd !== undefined || b.apiKeySlot !== undefined);
 
 async function invitesView(repo: AppRepo, selfId: string): Promise<AdminInvite[]> {
   return (await repo.listInvites()).map((row) => ({ ...row, self: row.id === selfId }));
 }
 
 async function settingsView(repo: AppRepo, now: number): Promise<AdminSettings> {
-  const o = await repo.getOverview();
+  const [o, apiKeySlot] = await Promise.all([repo.getOverview(), repo.getApiKeySlot()]);
   const until = o.pausedUntil === null ? null : Date.parse(o.pausedUntil);
   const paused = until !== null && until > now;
-  return { ...o, paused, manualPause: paused && until >= Date.parse(MANUAL_PAUSE_UNTIL) };
+  return { ...o, paused, manualPause: paused && until >= Date.parse(MANUAL_PAUSE_UNTIL), apiKeySlot, apiKeyReady: apiKeyReady() };
 }
 
 /** /admin 화면의 처음 데이터. selfId는 지금 관리자 코드 */
@@ -105,7 +112,10 @@ export async function handleUpdateSettings(req: Request, deps: HandlerDeps): Pro
   const body = settingsSchema.safeParse(await readJson(req));
   if (!body.success) return fail(400, "bad_request");
 
-  const { paused, weeklyCapUsd, monthlyBudgetUsd } = body.data;
+  const { paused, weeklyCapUsd, monthlyBudgetUsd, apiKeySlot } = body.data;
+  // 키가 없는 자리로는 바꾸지 않는다(바꾸면 새 리포트가 모두 503이 된다). 다른 값도 쓰지 않고 먼저 돌려보낸다
+  if (apiKeySlot !== undefined && !apiKeyReady()[apiKeySlot]) return fail(409, "key_missing");
+  if (apiKeySlot !== undefined) await deps.repo.setApiKeySlot(apiKeySlot);
   if (paused !== undefined) await deps.repo.setPaused(paused ? new Date(MANUAL_PAUSE_UNTIL) : null);
   if (weeklyCapUsd !== undefined || monthlyBudgetUsd !== undefined) await deps.repo.updateSettings({ weeklyCapUsd, monthlyBudgetUsd });
   return { status: 200, body: { settings: await settingsView(deps.repo, deps.now()) }, headers: NO_STORE };

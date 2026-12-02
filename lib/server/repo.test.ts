@@ -807,6 +807,17 @@ describe("memoryRepo 관리자 (v3.5, admin_invites·admin_overview)", () => {
     expect(await repo.getOverview()).toMatchObject({ cycleStart: "2026-12-01", cycleCostUsd: 0, weekCostUsd: 0.1234 });
   });
 
+  it("v3.6 API 키 자리: 새 저장소는 1, setApiKeySlot으로 2·1을 쓴다. 그 밖의 값은 던진다", async () => {
+    const { repo } = await fixture();
+    expect(await repo.getApiKeySlot()).toBe(1);
+    await repo.setApiKeySlot(2);
+    expect(await repo.getApiKeySlot()).toBe(2);
+    await repo.setApiKeySlot(1);
+    expect(await repo.getApiKeySlot()).toBe(1);
+    await expect(repo.setApiKeySlot(3 as never)).rejects.toThrow();
+    expect(await repo.getApiKeySlot()).toBe(1);
+  });
+
   it("setPaused(null)은 정지를 푼다. getOverview에 정지 시각이 보인다", async () => {
     const { repo, many } = await fixture();
     const until = new Date("9999-12-31T00:00:00.000Z");
@@ -838,10 +849,10 @@ describe("memoryRepo 관리자 (v3.5, admin_invites·admin_overview)", () => {
 });
 
 describe("getRepo", () => {
-  const g = globalThis as { analytalkRepoV5?: AppRepo; analytalkDevRepoV5?: AppRepo };
+  const g = globalThis as { analytalkRepoV6?: AppRepo; analytalkDevRepoV6?: AppRepo };
   afterEach(() => {
-    delete g.analytalkRepoV5;
-    delete g.analytalkDevRepoV5;
+    delete g.analytalkRepoV6;
+    delete g.analytalkDevRepoV6;
   });
 
   it("E2E 모드는 키가 있어도 고정 초대 코드(월 99건, 일반 + 관리자)가 든 memoryRepo를 전역에 하나 둔다", async () => {
@@ -851,7 +862,7 @@ describe("getRepo", () => {
     vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_test");
     const repo = getRepo();
     expect(getRepo()).toBe(repo);
-    expect(g.analytalkRepoV5).toBe(repo);
+    expect(g.analytalkRepoV6).toBe(repo);
     const invite = await repo.findInvite(hashCode(E2E_INVITE_CODE));
     expect(await repo.getInvite(invite!.id)).toMatchObject({ revoked: false, monthlyLimit: 99, admin: false });
     const admin = await repo.findInvite(hashCode(E2E_ADMIN_CODE));
