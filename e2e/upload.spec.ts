@@ -283,12 +283,12 @@ test.describe("업로드 흐름", () => {
 test("v3.6 처음 화면: 후원 카드(카카오페이 송금 버튼 하나)가 초대 코드 없이도 보인다", async ({ page }) => {
   await page.goto("/");
   const tip = page.getByRole("region", { name: /2천 원만 후원해 주세요/ });
-  await expect(tip).toContainText("2~3달러");
+  await expect(tip).toContainText("1~3달러");
   const send = tip.getByRole("link", { name: "카카오페이로 2천 원 보내기" });
   await expect(send).toHaveAttribute("href", "https://pay.example.test/analytalk");
   await expect(send).toHaveAttribute("target", "_blank");
   await expect(tip.getByRole("button")).toHaveCount(0);
-  await expect(tip).not.toContainText("커피");
+  for (const gone of ["커피", "감사하겠습니다", "서버가 덜 울어요"]) await expect(tip).not.toContainText(gone);
 });
 
 test.describe("초대 코드", () => {

@@ -3,8 +3,11 @@ import { expectNoHorizontalScroll } from "./helpers";
 
 // v2.8 /demo: 초대 코드 없이(쿠키 없음) 보는 데모 리포트. 가짜 단톡방으로 만든 정적 리포트라 API를 부르지 않는다
 
-test("처음 화면과 안내 페이지에서 [데모 리포트 보기]로 초대 코드 없이 /demo를 연다", async ({ page }) => {
+test("안내 페이지의 [데모 리포트 보기]로 초대 코드 없이 /demo를 연다. 처음 화면에는 그 버튼이 없다(v3.6)", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByLabel("초대 코드")).toBeVisible();
+  await expect(page.getByRole("link", { name: "데모 리포트 보기" })).toHaveCount(0);
+  await page.goto("/about");
   await page.getByRole("link", { name: "데모 리포트 보기" }).click();
   await expect(page).toHaveURL("/demo");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("저녁 메뉴로 시작해 새벽 라면으로 끝나는 방에 하는 잔소리");
@@ -140,8 +143,8 @@ test.describe("PC 1280px", () => {
   test("처음 화면이 두 칸(소개 · 카드)이다", async ({ page }) => {
     await page.goto("/");
     const title = (await page.getByRole("heading", { level: 1, name: "analytalk" }).boundingBox())!;
-    const demo = (await page.getByRole("link", { name: "데모 리포트 보기" }).boundingBox())!;
-    expect(demo.x).toBeGreaterThan(title.x + title.width);
+    const card = (await page.getByLabel("초대 코드").boundingBox())!;
+    expect(card.x).toBeGreaterThan(title.x + title.width);
     await expectNoHorizontalScroll(page);
   });
 });

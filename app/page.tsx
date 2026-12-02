@@ -10,10 +10,11 @@ import { isKakaoInApp } from "@/lib/client/inapp";
 import { tipSettings } from "@/lib/server/tip";
 import { currentViewer } from "@/lib/server/viewer";
 
-// 쿠키가 없으면 초대 코드, 있으면 [대화 올리기]와 이 브라우저에서 만든 연재 목록. 그 아래에 [데모 리포트 보기](/demo, 누구나)
+// 쿠키가 없으면 초대 코드, 있으면 [대화 올리기]와 이 브라우저에서 만든 연재 목록.
+// v3.6(2026-12-02 사용자): [데모 리포트 보기] 버튼은 뺐다(/demo는 안내 페이지·말투 단계의 링크로 남는다)
 // v3.2(PC): lg(1024px~)에서는 왼쪽에 이름·소개, 오른쪽에 카드 칸(휴대폰 순서는 그대로 위 → 아래)
 // v3.5: 관리자 코드 세션이면 맨 아래에 작은 [관리자 화면] 링크(관리자에게만)
-// v3.6: [데모 리포트 보기] 아래에 후원 카드(누구에게나). 송금 링크·계좌가 env에 없으면 카드가 없다
+// v3.6: 그 아래에 후원 카드(누구에게나). 카카오페이 송금 링크(TIP_URL)가 env에 없으면 카드가 없다
 export default async function Home() {
   const [viewer, ua] = await Promise.all([currentViewer(), headers().then((h) => h.get("user-agent") ?? "")]);
   const invited = viewer !== null;
@@ -42,10 +43,6 @@ export default async function Home() {
             <InviteForm />
           </section>
         )}
-        {/* v2.8: 초대 코드 없이 보는 데모(가짜 대화로 만든 리포트) */}
-        <Link href="/demo" className={buttonVariants({ variant: "outline", size: "lg", className: "border-ink/25 bg-sheet" })}>
-          데모 리포트 보기
-        </Link>
         {tip && <TipJar {...tip} />}
         <Link
           href="/about"
