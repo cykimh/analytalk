@@ -1010,6 +1010,30 @@ describe("validateReport", () => {
       expect(r.content?.sections[0].paragraphs[0].text).toContain('"집에서 쉬는 중 넷플릭스 보는 중이야"');
       expect(r.content?.checks).toMatchObject({ unquoted: 0 });
     });
+
+    it("v3.6: 모델이 글에 옮겨 쓴 묶음 경계(¦)는 빈칸 하나로 바꾸고, 그 인용은 그대로 원문과 맞는다", () => {
+      const r = runB(
+        report(
+          [
+            sec(
+              "민지 ¦ 저녁",
+              [para("p1", '민지가 "집에서 쉬는 중 ¦ 넷플릭스 보는 중이야"라고 했다. 이어서 "같이 볼래?¦좋아!" 하고 끝났다', [])],
+              [],
+              "민지",
+            ),
+          ],
+          { headline: "쉬는 중 ¦ 넷플릭스", reading_notes: [{ range: "10-01~10-01", note: "영화 ¦ 넷플릭스" }] },
+        ),
+      );
+      const text = r.content?.sections[0].paragraphs[0].text;
+      expect(text).toBe('민지가 "집에서 쉬는 중 넷플릭스 보는 중이야"라고 했다. 이어서 "같이 볼래? 좋아!" 하고 끝났다');
+      expect(r.content?.sections[0].title).toBe("민지 저녁");
+      expect(r.content?.headline).toBe("쉬는 중 넷플릭스");
+      expect(r.content?.reading_notes[0].note).toBe("영화 넷플릭스");
+      expect(JSON.stringify(r.content)).not.toContain("¦");
+      // 두 인용 모두 민지가 연달아 보낸 메시지(m1·m2, m3·m6)라 원문과 맞는다(빈칸 없이 붙은 ¦도 지운다)
+      expect(r.content?.checks).toMatchObject({ unquoted: 0 });
+    });
   });
 
   // v2.8: 인트로 호출이 매기는 케미 온도(chemistry). 범위·형식만 보고, 틀린 항목만 버린다

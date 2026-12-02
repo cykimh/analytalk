@@ -180,7 +180,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-21");
+    expect(PROMPT_VERSION).toBe("2026-12-report-22");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -492,6 +492,10 @@ describe("buildRequest", () => {
         const last = instructionOf(c.req).split("\n").at(-1)!;
         if (c.part === "intro") expect(last).toContain("chemistry(케미 온도)도 이 응답이 쓴다.");
         else expect(last).toContain("chemistry는 null로 둔다.");
+        // v3.6: 점수를 모르는 개인별·마무리 응답은 글에 케미 점수를 쓰지 않는다(카드와 어긋나지 않게)
+        const noScore = "이 응답의 글에는 케미 점수·온도를 숫자로 쓰지 않는다";
+        if (c.part === "intro") expect(last).not.toContain(noScore);
+        else expect(last).toContain(noScore);
         expect(last).not.toMatch(/mbti/i);
       }
     }

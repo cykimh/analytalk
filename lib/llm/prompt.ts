@@ -36,7 +36,9 @@ import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS, PERSONA_TITLE_MIN } f
 
 /** 프롬프트·스키마를 바꾸면 올린다. 중복 요청 판정(페이로드 해시 + 컨셉 + 말투 + 버전)에 들어간다 */
 // report-21(v3.6): 줄 머리 시각 칸을 줄였다(윗줄과 같은 분이면 빼고, 같은 시면 :mm). 데이터 계약의 줄 형식 설명이 바뀌었다
-export const PROMPT_VERSION = "2026-12-report-21";
+// report-22(v3.6): 개인별·마무리 응답은 글에 케미 점수를 쓰지 않는다(report-21 실측: 마무리가 "60점"이라 쓰고 카드는 62점).
+//   점수는 인트로 응답이 매기고 나머지 응답은 그 점수를 못 본 채 함께 쓴다
+export const PROMPT_VERSION = "2026-12-report-22";
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /**
@@ -651,9 +653,11 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
     : `${call.part === "intro" ? "인트로" : "마무리"} 섹션 ${sections}개다`;
 
   // 이번 응답의 몫(마지막 줄): 무엇을 쓰고, 무엇을 남기는지
+  // v3.6: 케미 점수는 인트로만 안다. 다른 응답이 글에 점수를 지어 쓰면 카드와 어긋난다
+  const noScore = " 케미 온도 점수는 인트로 응답이 따로 매겨 카드로 보여 준다: 이 응답의 글에는 케미 점수·온도를 숫자로 쓰지 않는다(카드와 어긋난다).";
   const mine = {
     intro: `이번 응답: [1. 인트로 종합 리포트]의 섹션 ${sections}개(${call.blocks.map((x) => x.key).join(", ")})만 쓴다. 개인별·마무리 섹션은 쓰지 않는다. 인트로는 방 전체의 장면·습관·흐름을 쓰고, 한 사람을 깊게 다루는 이야기는 개인별 응답에 남긴다. headline·dek와 reading_notes(${vol.readingNotes}개 이하), chemistry(케미 온도)도 이 응답이 쓴다. relationship은 null로 둔다.`,
-    outro: `이번 응답: [3. 마무리 리포트]의 섹션 ${sections}개(${call.blocks.map((x) => x.key).join(", ")})만 쓴다. 인트로·개인별 섹션은 쓰지 않는다. 마무리는 방 전체의 결론·총평이다: 사람마다 다시 분석하지 않는다. headline·dek는 빈 글(""), reading_notes는 빈 배열, chemistry는 null로 둔다. relationship(관계 카드)도 이 응답이 쓴다.`,
+    outro: `이번 응답: [3. 마무리 리포트]의 섹션 ${sections}개(${call.blocks.map((x) => x.key).join(", ")})만 쓴다. 인트로·개인별 섹션은 쓰지 않는다. 마무리는 방 전체의 결론·총평이다: 사람마다 다시 분석하지 않는다. headline·dek는 빈 글(""), reading_notes는 빈 배열, chemistry는 null로 둔다.${noScore} relationship(관계 카드)도 이 응답이 쓴다.`,
   }[call.part === "intro" ? "intro" : "outro"];
   const someone = plans.filter((x) => isPeoplePart(x.part)).length > 1 ? " 나머지 사람은 다른 응답이 쓴다." : "";
   const peopleWhat = [
@@ -664,7 +668,7 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
     call.persons.length > 0
       ? ` 사람마다 그 섹션의 persona에 그 사람의 페르소나(title 별명 칩 포함)를 쓴다${call.others.length > 0 ? "(그 밖의 멤버 섹션은 빈 글·null)" : ""}. persona.quotes 명대사는 아래 분량 줄의 근거 인용 개수에 들어가지 않는다: 그와 따로 사람마다 3~${PERSONA_LIMITS.quotes}개를 꼭 채운다(그 사람 글 가운데 그 사람다운 말, 문단 근거와 다른 말이면 더 좋다).`
       : " 그 밖의 멤버 섹션의 persona는 null이다.";
-  const peopleMine = `이번 응답: [2. 개인별 특징 리포트]의 섹션 ${sections}개만 쓴다: ${peopleWhat}.${someone} 인트로·마무리 섹션은 쓰지 않는다.${personaNote} headline·dek는 빈 글(""), reading_notes는 빈 배열, chemistry는 null로 둔다. relationship은 null로 둔다.`;
+  const peopleMine = `이번 응답: [2. 개인별 특징 리포트]의 섹션 ${sections}개만 쓴다: ${peopleWhat}.${someone} 인트로·마무리 섹션은 쓰지 않는다.${personaNote} headline·dek는 빈 글(""), reading_notes는 빈 배열, chemistry는 null로 둔다.${noScore} relationship은 null로 둔다.`;
 
   // v3.3 말버릇: 호출마다 시그니처 문구 하나를 한 번까지만(리포트 전체에서 문구마다 2번까지)
   const signatures = SIGNATURES[p.tone].map((x) => `'${x}'`).join(", ");

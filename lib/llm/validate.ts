@@ -33,10 +33,12 @@
 // v3.3: 페르소나 title(별명 칩)은 제목과 같은 검사 + 2~14자·자리표시자 없음만 남긴다(틀리면 그 칸만 버린다).
 //   섹션 문단이 서수(첫 번째·첫째·'잔소리 하나.'·1.)로 시작하면 그 서수 순서로 안정 정렬한다(서수 없는 문단은 제자리, 근거 배치는 문단을 따라간다).
 //   말버릇 반복은 지우지 않고 세기만 한다(checks.repeats: 가장 많이 되풀이된 짧은 구 상위 3개)
+// v3.6(2026-12 report-21 실측: 연달아 보낸 두 메시지를 한 인용으로 옮기며 경계까지 썼다): 모델이 묶음 줄의 경계(BUNDLE_SEP " ¦ ")를 글에 옮겨 쓰면 빈칸 하나로 바꾼다.
+//   payload 본문의 "¦"는 모두 전각 "￤"로 바꿔 보내므로 모델 글의 "¦"는 늘 경계다. 따옴표 대조는 정규화가 기호를 지워 그대로 맞는다
 import "server-only";
 import { MAX_QUOTES_PER_REPORT, PARTIAL_DROP_RATIO } from "@/lib/config";
 import { isBannedFor } from "@/lib/payload/banned";
-import { memberCodes, type payloadIndex } from "@/lib/payload/build";
+import { BUNDLE_SEP, memberCodes, type payloadIndex } from "@/lib/payload/build";
 import { hasPII, maskPasswords } from "@/lib/payload/mask";
 import { nameForms } from "@/lib/payload/names";
 import type { ChatStats } from "@/lib/stats/compute";
@@ -287,16 +289,20 @@ const cleanIcon = (icon: string) => {
 const ABOUT_FIXED = new Set(["pair", "group"]);
 const toNewlines = (text: string) => text.replaceAll(LINE_BREAK_MARK, "\n");
 
+/** 모델 글에 옮겨 쓴 묶음 경계(앞뒤 빈칸 포함). 빈칸 하나로 바꾼다(v3.6) */
+const LEAKED_SEP = new RegExp(`[ \\t]*${BUNDLE_SEP.trim()}[ \\t]*`, "gu");
+
 /**
  * {{stat:경로}}의 점(.)으로 나뉜 조각 중 범례 기호와 같은 것을 그 표시 이름으로 바꾼다.
- * memberCodes는 표시 이름과 같은 기호를 건너뛰므로 이름을 기호로 잘못 보는 일은 없다. 경로 밖 본문은 고치지 않는다
+ * memberCodes는 표시 이름과 같은 기호를 건너뛰므로 이름을 기호로 잘못 보는 일은 없다. 경로 밖 본문은 고치지 않는다.
+ * 모든 모델 글(문단·제목·한 줄·읽은 범위 메모)이 이것을 먼저 거친다: 비밀번호를 가리고(v3.3) 옮겨 쓴 묶음 경계를 지운다(v3.6)
  */
 function codesToNames(members: string[]): (text: string) => string {
   const codes = memberCodes(members);
   const nameOf = new Map(codes.map((code, i) => [code, members[i]]));
   // v3.3: 모델이 쓴 글에 비밀번호가 있으면 저장 전에 가린다(대화 본문은 이미 같은 규칙으로 가려 따옴표 대조는 그대로 맞는다)
   return (text) =>
-    maskPasswords(text).replace(PLACEHOLDER, (whole, inner: string) =>
+    maskPasswords(text).replace(LEAKED_SEP, " ").replace(PLACEHOLDER, (whole, inner: string) =>
       inner.startsWith(STAT)
         ? `{{${STAT}${inner
             .slice(STAT.length)
