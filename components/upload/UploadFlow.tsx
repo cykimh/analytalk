@@ -1,7 +1,7 @@
 "use client";
 
 // /new 흐름: 파일 → (Worker) 파싱 → 읽은 내용·이름 정리(한 화면)(+분석에서 빼기, 봇·알 수 없음은 목록에 없다) → 방 종류·말투
-// → (Worker) 이름 적용·위험 신호 메시지 빼기·페이로드 → 보낼 내용 확인 → [연재 만들기](페이로드만 보낸다) → /c/[id](대화 홈).
+// → (Worker) 이름 적용·위험 신호 메시지 빼기·페이로드 → 보낼 내용 확인 → [리포트 만들기](페이로드만 보낸다) → /c/[id](대화 홈).
 // 업로더 본인을 고르지 않는다: 리포트는 방 밖의 제3자가 본 이야기다.
 // 원본 파일·파싱 결과·뺀 멤버·봇·위험 신호 메시지는 이 컴포넌트와 Worker(브라우저 메모리)에만 있다.
 import { useRouter } from "next/navigation";
@@ -21,6 +21,7 @@ import { DEFAULT_TONE, type PickableTone } from "@/lib/llm/concepts";
 import type { Payload } from "@/lib/payload/build";
 import { cutBefore, type SinceMonths } from "@/lib/payload/period";
 import type { ParseResult } from "@/lib/parse/parse";
+import Link from "next/link";
 import { AdminLink } from "@/components/admin/AdminLink";
 import { LimitDialog } from "@/components/LimitDialog";
 import {
@@ -166,7 +167,7 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
     });
 
   /**
-   * [연재 만들기]: 202·200이면 받아 준 페이로드를 이 브라우저에 두고 대화 홈으로 간다(진행은 거기서 보인다).
+   * [리포트 만들기]: 202·200이면 받아 준 페이로드를 이 브라우저에 두고 대화 홈으로 간다(진행은 거기서 보인다).
    * 413이면 한 번만 줄여 다시 보낸다. 성공하면 화면이 바뀔 때까지 버튼을 막아 둔다
    */
   async function create() {
@@ -252,6 +253,12 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
 
   return (
     <main className="mx-auto grid w-full max-w-2xl gap-4 px-4 py-8">
+      {/* v3.6(2026-12-02 사용자): 처음 화면으로 돌아가는 링크. 이동 링크는 위쪽 바깥에 둔다(DESIGN) */}
+      <nav>
+        <Link href="/" className="inline-flex min-h-11 items-center text-base text-ink-soft underline-offset-4 hover:underline">
+          ← 처음 화면
+        </Link>
+      </nav>
       {body}
       {errorBox}
       {admin && <AdminLink className="justify-self-start" />}

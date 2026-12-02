@@ -1,7 +1,7 @@
 "use client";
 
 // 보낼 내용 확인: 요약표(방·말투, 기간(5년보다 길면 최근 5년 안내), 메시지·읽을 범위, 분석할 사람, 뺀 멤버, 가린 항목) → 단톡방 동의 →
-// [연재 만들기] → 맨 아래 고지(PRD 4장). 2026-12-01 사용자: 미리보기 20줄은 뺐다(보내는 내용은 e2e 가 요청 본문으로 확인한다).
+// [리포트 만들기] → 맨 아래 고지(PRD 4장). 2026-12-01 사용자: 미리보기 20줄은 뺐다(보내는 내용은 e2e 가 요청 본문으로 확인한다).
 // 위험 신호(자해·폭력) 메시지는 이미 빼고 만든 페이로드라 막지 않고, 뺀 개수와 상담 전화만 알린다.
 // 직장·팀이면 버튼 대신 통계(AI는 M3)를 보인다. 단톡방이면 동의 체크 뒤에 만들 수 있다.
 import { type ReactNode, useState } from "react";
@@ -125,7 +125,7 @@ export function ReviewStep({
             </label>
           )}
           <Button size="lg" disabled={busy || work || (group && !told)} onClick={onCreate}>
-            {busy ? "보내는 중…" : "연재 만들기"}
+            {busy ? "보내는 중…" : "리포트 만들기"}
           </Button>
           <p className="text-base text-muted-foreground">{note}</p>
         </div>

@@ -19,6 +19,7 @@
     --color-ink-soft: var(--ink-soft);
     --color-hl-yellow: var(--hl-yellow);
     --color-hl-mint: var(--hl-mint);
+    --color-kakaopay: var(--kakaopay);
     --color-tape-pink: var(--tape-pink);
     --color-tape-sky: var(--tape-sky);
     --color-tape-lime: var(--tape-lime);
@@ -84,6 +85,9 @@
     /* 형광펜: 제목 글자 뒤 아래쪽 절반, 섹션마다 노랑·민트 번갈아 */
     --hl-yellow: #fff3a3;
     --hl-mint: #cdefe3;
+
+    /* v3.6 후원 버튼: 카카오페이 노랑(글자는 --ink, 11.3:1) */
+    --kakaopay: #fee500;
 
     /* 마스킹 테이프: 반투명 파스텔 */
     --tape-pink: rgb(244 168 186 / 0.6);

@@ -254,7 +254,7 @@ async function fakeCreate(page: Page, replies: (202 | 413)[] = [202]) {
 }
 
 const next = (page: Page) => page.getByRole("button", { name: "다음", exact: true });
-const create = (page: Page) => page.getByRole("button", { name: "연재 만들기" });
+const create = (page: Page) => page.getByRole("button", { name: "리포트 만들기" });
 /** 이 브라우저의 IndexedDB에 다시 쓰기용 페이로드가 있다(lib/client/idb: idb-keyval 기본 저장소) */
 const hasPayload = (page: Page) =>
   page.evaluate(
@@ -319,7 +319,7 @@ test.describe("AI 리포트", () => {
     await login(page);
   });
 
-  test("[연재 만들기]: 기본 POST는 tone fact·members가 카톡 이름 그대로이고, 받으면 바로 대화 홈이 진행을 보여 준다", async ({ page, context }) => {
+  test("[리포트 만들기]: 기본 POST는 tone fact·members가 카톡 이름 그대로이고, 받으면 바로 대화 홈이 진행을 보여 준다", async ({ page, context }) => {
     await fakeApi(context, "running");
     const posts = await fakeCreate(page);
     await toReview(page);
@@ -598,7 +598,8 @@ test.describe("AI 리포트", () => {
     api.status = "done";
     await page.goto(`/c/${ID}/report`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("민지의 4분 법칙");
-    await expect(page.getByRole("heading", { level: 2 })).toHaveText(/6번의 저녁$/);
+    // v3.6: 리포트 밖 공유 패널의 "공유" 제목은 빼고 리포트 안의 제목만 본다
+    await expect(page.locator("#report-capture").getByRole("heading", { level: 2 })).toHaveText(/6번의 저녁$/);
     await expect(page.getByRole("article")).toContainText("3일 동안의 흐름");
     expect(await bodyText()).not.toMatch(/\{\{|stat:/);
 
@@ -638,8 +639,8 @@ test.describe("AI 리포트", () => {
     await expect(profile.getByRole("list", { name: "가치관 해시태그" })).toHaveText("#쉬는게최고");
     await expect(profile.getByRole("figure")).toHaveCount(1);
     await expect(profile).not.toContainText("감정 표현");
-    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(3);
-    await expect(page.getByRole("heading", { level: 2 }).last()).toHaveText(/두 사람의 관계$/);
+    await expect(page.locator("#report-capture").getByRole("heading", { level: 2 })).toHaveCount(3);
+    await expect(page.locator("#report-capture").getByRole("heading", { level: 2 }).last()).toHaveText(/두 사람의 관계$/);
     await expect(page.getByRole("region", { name: "누가 더 ___?" })).toHaveCount(0);
     await expect(page.locator(".tape")).toHaveCount(1);
 
@@ -782,6 +783,22 @@ test.describe("AI 리포트", () => {
       await expect
         .poll(() => page.evaluate(() => (window as unknown as { __shared?: ShareData[] }).__shared?.length))
         .toBe(2);
+    });
+
+    test("v3.6 리포트 읽기 화면에도 같은 공유 패널이 리포트 아래(캡처 영역 밖)에 있고, 거기서 만든 링크가 대화 홈에도 보인다", async ({ page, context }) => {
+      await withNativeShare(page);
+      const api = await fakeApi(context, "done");
+      await page.goto(`/c/${ID}/report`);
+      await expect(page.getByRole("heading", { name: "리포트 헤드라인" })).toBeVisible();
+      await expect(page.locator("#report-capture").getByRole("region", { name: "공유", exact: true })).toHaveCount(0);
+      await panel(page).getByRole("button", { name: "링크 만들기" }).click();
+      await expect(panel(page).getByText("공유했어요")).toBeVisible();
+      expect(api.sharePosts).toEqual([{ id: ID }]);
+      await expect(panel(page)).toContainText(SHARE_URL);
+
+      await page.goto(`/c/${ID}`);
+      await expect(panel(page)).toContainText(SHARE_URL);
+      await expect(panel(page).getByRole("button", { name: "링크 만들기" })).toHaveCount(0);
     });
 
     test("다른 기기에서 만든 링크면 안내만 하고, 링크 만들기가 409면 대화를 다시 읽고 다시 시도하라고 한다", async ({ page, context }) => {

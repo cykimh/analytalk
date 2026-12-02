@@ -61,8 +61,13 @@ test.describe("관리자 화면", () => {
     const code = (await shown.textContent())!.trim();
     expect(code).toMatch(/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{10}$/);
     await expect(create.getByLabel("별칭")).toHaveValue("");
-    await create.getByRole("button", { name: "복사" }).click();
+    await create.getByRole("button", { name: "복사", exact: true }).click();
     await expect(create.getByText(/복사했어요|복사하지 못했어요/)).toBeVisible();
+    // v3.6: 코드가 조각(#code=)에 든 초대 링크도 한 번 보인다
+    const link = create.getByTestId("new-invite-link");
+    await expect(link).toHaveText(new RegExp(`/#code=${code}$`));
+    await create.getByRole("button", { name: "링크 복사" }).click();
+    await expect(create.getByText(/링크를 복사했어요|복사하지 못했어요/)).toBeVisible();
 
     const row = list.getByRole("listitem").filter({ hasText: label });
     await expect(row).toContainText("이번 주기 0 / 5건");

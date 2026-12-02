@@ -28,7 +28,7 @@ async function toReview(page: Page) {
 }
 
 /**
- * [연재 만들기]가 보내는 페이로드를 가로채 돌려준다(서버에는 닿지 않는다 — 503 으로 돌려 화면은 그 자리). 2026-12-01 에 화면의
+ * [리포트 만들기]가 보내는 페이로드를 가로채 돌려준다(서버에는 닿지 않는다 — 503 으로 돌려 화면은 그 자리). 2026-12-01 에 화면의
  * "미리보기 20줄"을 뺐으므로, 보내는 내용(가림·이름·뺀 메시지)은 실제 요청 본문으로 본다
  */
 async function sentPayload(page: Page): Promise<{ transcript: string; members: string[]; json: string }> {
@@ -39,7 +39,7 @@ async function sentPayload(page: Page): Promise<{ transcript: string; members: s
   });
   const told = page.getByRole("checkbox", { name: "방 사람들에게 말했어요" });
   if (await told.isVisible()) await told.check();
-  await page.getByRole("button", { name: "연재 만들기" }).click();
+  await page.getByRole("button", { name: "리포트 만들기" }).click();
   await expect.poll(() => body).not.toBeNull();
   const b = body as unknown as Record<string, unknown>;
   return { transcript: String(b.transcript), members: b.members as string[], json: JSON.stringify(b) };
@@ -67,7 +67,7 @@ test.describe("업로드 흐름", () => {
     // 위험 신호가 없으면 안내 줄도 없다
     await expect(page.getByText(/위험할 수 있는 메시지/)).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: "방 사람들에게 말했어요" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "연재 만들기" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "리포트 만들기" })).toBeDisabled();
     // 미리보기는 없다(2026-12-01)
     await expect(page.getByText("미리보기 20줄")).toHaveCount(0);
 
@@ -201,7 +201,7 @@ test.describe("업로드 흐름", () => {
     await expect(page.getByText("위험할 수 있는 메시지 1개는 빼고 보내요")).toBeVisible();
     await expect(page.getByText(/109\(자살예방상담전화\)/)).toHaveCount(0);
     await page.getByRole("checkbox", { name: "방 사람들에게 말했어요" }).check();
-    await expect(page.getByRole("button", { name: "연재 만들기" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "리포트 만들기" })).toBeEnabled();
     const p = await sentPayload(page);
     expect(p.json).not.toContain("자해");
     expect(p.transcript).toContain("괜찮아 이제");
@@ -280,6 +280,17 @@ test.describe("업로드 흐름", () => {
   });
 });
 
+test("v3.6 처음 화면: 후원 카드(카카오페이 송금 버튼 하나)가 초대 코드 없이도 보인다", async ({ page }) => {
+  await page.goto("/");
+  const tip = page.getByRole("region", { name: /2천 원만 후원해 주세요/ });
+  await expect(tip).toContainText("2~3달러");
+  const send = tip.getByRole("link", { name: "카카오페이로 2천 원 보내기" });
+  await expect(send).toHaveAttribute("href", "https://pay.example.test/analytalk");
+  await expect(send).toHaveAttribute("target", "_blank");
+  await expect(tip.getByRole("button")).toHaveCount(0);
+  await expect(tip).not.toContainText("커피");
+});
+
 test.describe("초대 코드", () => {
   test.beforeEach(async ({ page }) => {
     await fakeTurnstile(page);
@@ -303,6 +314,19 @@ test.describe("초대 코드", () => {
 
     await page.goto("/");
     await expect(page.getByRole("link", { name: "대화 올리기" })).toBeVisible();
+  });
+
+  test("v3.6 초대 링크(/#code=…)로 오면 코드 칸이 채워지고 주소창의 조각은 지워진다. [들어가기]로 들어간다", async ({ page }) => {
+    await page.goto(`/#code=${E2E_INVITE_CODE}`);
+    await expect(page.getByLabel("초대 코드")).toHaveValue(E2E_INVITE_CODE);
+    await expect.poll(() => new URL(page.url()).hash).toBe("");
+    // 처음 화면을 연 채로 링크를 다시 열면(조각만 바뀜) 그 코드로 다시 채운다
+    await page.getByLabel("초대 코드").fill("");
+    await page.goto(`/#code=${E2E_INVITE_CODE}`);
+    await expect(page.getByLabel("초대 코드")).toHaveValue(E2E_INVITE_CODE);
+    await page.getByRole("button", { name: "가짜 확인" }).click();
+    await page.getByRole("button", { name: "들어가기" }).click();
+    await expect(page).toHaveURL(/\/new$/);
   });
 
   test("쿠키 없이 /new에 오면 /로 돌려보낸다", async ({ page }) => {

@@ -1,8 +1,10 @@
 "use client";
 
 // 첫 방문: 초대 코드 + Turnstile → POST /api/invite → 30일 세션 쿠키. 통과하면 /new로 간다.
+// v3.6: 관리자가 보낸 초대 링크(/#code=…)로 오면 코드 칸을 채워 두고 주소창의 조각은 지운다(보내기는 사람이 누른다)
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
+import { inviteCodeFromHash } from "@/lib/client/invite";
 import { Button } from "@/components/ui/button";
 import { TURNSTILE_INVITE_ACTION } from "@/lib/config";
 import { Turnstile } from "./Turnstile";
@@ -28,6 +30,19 @@ export function InviteForm() {
   const [error, setError] = useState<string | null>(null);
 
   const ready = code.trim() !== "" && (!SITE_KEY || token !== null) && !busy;
+
+  // 조각은 서버 렌더 때 알 수 없어 그린 뒤에 읽는다. 처음 화면을 연 채로 링크를 열면 페이지는 그대로고 조각만 바뀐다(hashchange)
+  useEffect(() => {
+    const readLink = () => {
+      const fromLink = inviteCodeFromHash(window.location.hash);
+      if (fromLink === null) return;
+      setCode(fromLink);
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    };
+    readLink();
+    window.addEventListener("hashchange", readLink);
+    return () => window.removeEventListener("hashchange", readLink);
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();

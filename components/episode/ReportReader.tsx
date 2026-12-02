@@ -2,6 +2,7 @@
 
 // /c/[id]/report: 검증을 통과해 저장된 리포트를 읽는다. 아직 쓰는 중이거나 못 쓴 리포트는 상태 카드와 [대화 홈에서 진행 보기]로 안내한다.
 // 리포트(표지 → 폴라로이드 → 종합·멤버별·마무리 섹션 → 근거)는 #report-capture 안에 둔다
+// v3.6(2026-12-02 사용자): 리포트를 다 읽은 자리에서도 공유 링크를 만든다. 공유 패널은 대화 홈과 같은 것(SharePanel)을 [이미지로 저장] 아래에 둔다
 import Link from "next/link";
 import { Paper } from "@/components/scrap/Paper";
 import { tapeAt } from "@/components/scrap/tilt";
@@ -12,10 +13,20 @@ import { ImageSave } from "./ImageSave";
 import { AI_NOTICE, type ConversationView, memberTargets, personSections, reportPhase, SAFETY_HELP, SERIES_TITLE } from "./model";
 import { blocking, PageFrame, PageState, ReportCapture } from "./PageState";
 import { ReportView } from "./ReportView";
+import { SharePanel } from "./SharePanel";
 import { useConversation } from "./useConversation";
 
 /** 불러온 대화로 그린 리포트 화면(데이터는 ReportReader·dev 미리보기가 넣는다) */
-export function ReportReaderView({ id, conversation: c }: { id: string; conversation: ConversationView }) {
+export function ReportReaderView({
+  id,
+  conversation: c,
+  onChanged = async () => {},
+}: {
+  id: string;
+  conversation: ConversationView;
+  /** 공유 링크를 만들거나 폐기한 뒤 대화를 다시 읽는다 */
+  onChanged?: () => Promise<void>;
+}) {
   const { status, content } = c.report;
 
   return (
@@ -51,6 +62,7 @@ export function ReportReaderView({ id, conversation: c }: { id: string; conversa
             />
           </ReportCapture>
           <ImageSave people={personSections(content.sections, c.stats.byPerson)} />
+          <SharePanel id={id} conversation={c} onChanged={onChanged} />
         </>
       ) : (
         <Paper tilt="left" tape={tapeAt(0)} className="grid gap-3 pt-6 text-base">
@@ -68,5 +80,5 @@ export function ReportReaderView({ id, conversation: c }: { id: string; conversa
 export function ReportReader({ id }: { id: string }) {
   const { conversation, error, reload } = useConversation(id);
   if (blocking(error, conversation !== null)) return <PageState error={error} onReload={reload} />;
-  return <ReportReaderView id={id} conversation={conversation!} />;
+  return <ReportReaderView id={id} conversation={conversation!} onChanged={reload} />;
 }

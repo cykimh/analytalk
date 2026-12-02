@@ -31,7 +31,8 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: "ANALYTALK_E2E=1 pnpm dev --port 3100",
+      // v3.6 후원 카드는 env가 있어야 보인다: e2e는 가짜 값을 준다
+      command: "ANALYTALK_E2E=1 TIP_URL=https://pay.example.test/analytalk pnpm dev --port 3100",
       url: "http://localhost:3100",
       reuseExistingServer: false,
       timeout: 120_000,
