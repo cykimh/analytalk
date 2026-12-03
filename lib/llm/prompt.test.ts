@@ -234,9 +234,16 @@ describe("CONCEPTS·TONES", () => {
   it("report-24 모든 말투 줄: 틀려도 좋은 것은 판정뿐(누가 한 말인지·겪은 일은 대화대로), 예시는 모양만. 사람 호출은 명대사를 기간 전체에서 고른다", () => {
     for (const t of PICKABLE_TONES) {
       const line = instructionOf(buildRequest(payload("couple", t))).split("\n")[1];
-      expect(line, t).toContain("틀려도 좋은 것은 판정뿐이다: 결혼·출산·이직처럼 멤버가 겪은 일과 누가 한 말인지는 대화에서 그 사람의 것으로 보인 것만 쓴다.");
+      // report-32: 애정·위로는 제 꼬리(SOFT_COMMON)로 같은 규칙을 말한다
+      expect(line, t).toContain(
+        t === "love" || t === "warm"
+          ? "틀려도 좋은 것은 판정뿐이다: 멤버가 겪은 일(결혼·출산·이직)과 누가 한 말인지, 몇 번 했는지는 대화에 보인 대로만 쓴다."
+          : "틀려도 좋은 것은 판정뿐이다: 결혼·출산·이직처럼 멤버가 겪은 일과 누가 한 말인지는 대화에서 그 사람의 것으로 보인 것만 쓴다.",
+      );
       expect(line.endsWith("예시와 구성 줄의 (예: …)는 모양만 보여 준다: 그 문장·비유·판정 문구를 헤드라인·제목·문단에 그대로 옮기지 않고 이 방 대화의 장면과 말로 새로 짓는다."), t).toBe(true);
-      expect(ins(payload("group", t), "people"), t).toContain("명대사는 기간 전체에서 그 사람이 되풀이한 말이나 방이 크게 반응한 말을 고르고, 대화 첫머리의 인사나 한두 글자 대답(야·응 같은 것)은 고르지 않는다.");
+      // report-32: 명대사 고르는 법은 사람 호출의 따로 한 줄(줄 그대로·m번호, 기간 전체에서 되풀이한 말이나 방이 크게 반응한 말)
+      expect(ins(payload("group", t), "people"), t).toContain("명대사(persona.quotes): 문단을 쓰기 전에 먼저 고른다.");
+      expect(ins(payload("group", t), "people"), t).toContain("기간 전체에서 되풀이한 말이나 방이 크게 반응한 말. 첫머리 인사나 한두 글자 대답은 고르지 않는다");
     }
   });
 
@@ -268,19 +275,31 @@ describe("CONCEPTS·TONES", () => {
     ]);
     const style = ins(payload("group", "love"), "intro").split("\n")[1];
     expect(style.startsWith("팬클럽 회장.")).toBe(true);
-    for (const w of ["최애처럼 덕질한다", "들뜬 해요체", "멤버는 늘 이름으로 부르는 3인칭이다(팬레터 말고는 멤버에게 말을 걸지 않는다)", "조언·당부·잔소리는 하지 않는다", "놀림·디스는 없고", "연애 감정으로 몰지 않는다(연애·썸 방은 둘의 설레는 순간을 마음껏 덕질한다)"]) {
+    for (const w of ["최애처럼 덕질한다", "들뜬 해요체", "멤버는 늘 이름으로 부르는 3인칭이다(팬레터 말고는 멤버에게 말을 걸지 않는다)", "조언·당부·잔소리는 하지 않는다", "놀림·디스는 없고"]) {
       expect(style).toContain(w);
     }
+    // report-32(Fable 검토): 위로(담임)와 가른다 — 챙김 대신 버릇 덕질, 반장·확정 판정 대신 입덕 포인트·애칭(순위 없음), 공통 꼬리 대신 제 꼬리
+    expect(style).toContain("입덕 포인트는 다정함만이 아니다: 웃긴 말, 엉뚱한 말버릇, 오타, 뜬금없는 사진, 혼자 이어 가는 말 같은 그 사람만의 버릇을 먼저 찾는다.");
+    expect(style).toContain("판정: 회장은 멤버마다 입덕 포인트 하나와 팬덤 애칭 하나를 망설임 없이 정해 준다");
+    expect(style).toContain("순위는 매기지 않는다: 모두가 최애다.");
+    expect(style).toContain("친구·가족 방에서는 두 사람을 짝으로 엮거나 누가 누구를 좋아한다고 짐작하지 않고, 케미 온도 한 줄도 방 전체의 사이로 쓴다(연애·썸 방만 둘의 설렘을 덕질한다).");
+    const examples = style.split("예: ")[1].split(" 어느 말투든")[0];
+    expect(examples).not.toMatch(/반장|확정|챙기|아끼/);
+    // 공통 꼬리의 놀림·연애 감정 추측·순위 허용이 애정에는 없다
+    for (const gone of ["속마음·호감·연애 감정 추측", "호감·케미 점수와 순위", "놀림·별명도 된다"]) expect(style).not.toContain(gone);
     expect(style).toContain("욕: 이 말투는 욕·비속어·낮춤말을 한 마디도 쓰지 않고, 놀림·디스도 하지 않는다.");
     // 잔소리·팩폭 전용 줄(반말 말끝·3인칭 잔소리)은 붙지 않는다
     expect(style).not.toContain("잔소리·팩폭은 방 밖에서");
     const people = ins(hugePayload("love"), "people");
     expect(people).toContain("제목은 그 사람 이름을 주어로 쓴 사랑스러운 한 줄");
+    expect(people).toContain("입덕 포인트가 보인 장면과 근거 인용, 그 말에 돌아온 답 → 그 사람만의 버릇(말버릇·이모티콘·시간대) → 팬덤 애칭. 사람마다 순서를 바꾼다.");
     expect(people).toContain("아쉬운 점·조언·당부는 쓰지 않는다.");
     const outro = ins(hugePayload("love"), "outro");
-    expect(outro).toContain("회장이 이 방 멤버 모두에게 쓰는 팬레터.");
+    expect(outro).toContain("회장이 이 방에 쓰는 팬레터.");
+    expect(outro).toContain("칭찬·당부·응원하는 편지가 되면 안 된다.");
+    expect(outro).toContain("이 방이 어떤 방인지 한 줄로 맺는다.");
     expect(outro).toContain("이 섹션만 방 밖의 관찰자가 멤버들을 이름으로 불러 모두에게 직접 말을 건네도 된다");
-    expect(SIGNATURES.love).toEqual(["심쿵", "입덕 포인트", "사랑둥이", "귀여워요"]);
+    expect(SIGNATURES.love).toEqual(["입덕 포인트", "사랑둥이", "귀여워요", "직캠감"]);
   });
 
   it("report-20 감독: 세는 규칙 없이 돌려 쓸 욕 목록, 문장마다 쌍욕, 끝에 정을 남기는 반전 금지, 제목에 이름. 생각은 low", () => {
@@ -364,7 +383,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-31");
+    expect(PROMPT_VERSION).toBe("2026-12-report-32");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -459,8 +478,8 @@ describe("buildRequest", () => {
         expect(habit).toContain(`(${SIGNATURES[t].map((x) => `'${x}'`).join(", ")})는 리포트 전체에서 문구마다 2번까지다.`);
         expect(habit).toContain(`응답 ${calls.length}개가 서로의 글을 못 보고 나눠 쓰므로 이번 응답은 '${share}'만 한 번까지 쓰고(안 써도 된다) 나머지 시그니처 문구는 쓰지 않는다.`);
         expect(habit).toContain("같은 맺음말·리액션 한 줄을 섹션·문단마다 되풀이하지 않는다.");
-        // report-30: system 줄만으로는 약했다(report-29 실측 섹션별 최상급 최대 5) → 호출마다 받는 말버릇 줄에도 한도
-        expect(habit).toContain("최상급('제일'·'가장', 바꿔 끼운 '최고'·'~왕'·'누구보다'도 센다)은 섹션마다 한 번, '먼저'는 섹션마다 두 번까지다.");
+        // report-32(Fable 검토): 최상급 한도·대체어 목록은 대체어를 불러 줬다(report-30 실측 '최고'·'~왕') → 말버릇 줄에서 뺐다
+        expect(habit).not.toMatch(/최상급|'최고'|'~왕'|누구보다/);
         if (isPeoplePart(c.part)) expect(habit).toContain("하나·둘·셋 번호 틀로 사람마다 같은 모양을 찍어 내지 않는다. 번호를 붙이면 순서대로 쓴다.");
         else expect(habit).not.toContain("번호 틀");
         // report-29: 지시(말투 인물·예시·구성 줄)가 '제일 먼저'·'가장 먼저'를 견본으로 보이지 않는다(system이 막는 말)
@@ -475,11 +494,9 @@ describe("buildRequest", () => {
     expect(s).toContain("## 반복 줄이기");
     expect(s).toContain("문단 앞에 번호(첫째·둘째, 첫 번째·두 번째)를 붙이면 그 순서대로 쓴다.");
     expect(s).toContain("모든 사람을 같은 번호 틀(하나·둘·셋)로 찍어 내지 않는다.");
-    // report-29(v3.8.1 보통맛 실측: '제일'·'가장' 24번, '먼저' 14번, 제목 '제일 먼저 사과한다'): 최상급·'먼저'는 섹션마다 한도
-    expect(s).toContain("최상급 '제일'·'가장'은 섹션 하나(제목·문단·페르소나 합쳐)에 한 번까지, 헤드라인·dek·케미 온도 한 줄·관계 카드에는 안 쓴다.");
-    expect(s).toContain("판정을 '이 방에서 제일 ~한 사람' 틀로 대신하지 않고 장면·비교·별명·비유로 내린다");
-    expect(s).toContain("('최고'·'~왕'·'누구보다'·'1등'으로 바꿔 끼운 말도 최상급으로 센다)");
-    expect(s).toContain("'먼저'는 섹션 하나에 두 번까지, '제일 먼저'·'가장 먼저'는 안 쓴다.");
+    // report-32(Fable 검토): 최상급 한도·대체어 목록 대신 '줄 세우기 말고 장면으로 판정' 한 줄(report-30 실측: 목록의 '최고'·'~왕'을 그대로 썼다)
+    expect(s).toContain("- 판정은 줄 세우기가 아니라 장면으로 내린다: 이 방에서 누가 더한지 견주지 않고, 그 사람이 한 행동 하나를 집어 별명·비유로 못 박는다.");
+    expect(s).not.toMatch(/최상급|'최고'|'~왕'|'먼저'는 섹션/);
     // 잔소리 카드는 '잔소리 하나·둘·셋 + 인정' 틀을 시키지 않는다
     const cards = ins(hugePayload("fact"), "people").split("\n").find((l) => l.startsWith("- nag_cards "))!;
     expect(cards).not.toContain("+ 인정 1");
@@ -698,7 +715,9 @@ describe("buildRequest", () => {
     const s = systemOf(buildRequest(payload()));
     expect(s).toContain("## 관점과 판정");
     expect(s).toContain("사실을 늘어놓고 설명하는 데서 멈추지 않는다");
-    for (const kind of ["별명 붙이기", "순위·시상", "판결(\"범인은 <이름>이다\")", "과장된 비유", "단정적인 역할 규정(\"이 방의 실세는 <이름>이다\")", "엉뚱한 가설"]) {
+    // report-32: 판정 목록에서 '순위'를 뺐다(줄 세우기 대신 장면 판정. 중계의 순위·상은 중계 말투 줄에 있다)
+    expect(s).not.toContain("순위·시상");
+    for (const kind of ["별명 붙이기", "시상", "판결(\"범인은 <이름>이다\")", "과장된 비유", "단정적인 역할 규정(\"이 방의 실세는 <이름>이다\")", "엉뚱한 가설"]) {
       expect(s).toContain(kind);
     }
     expect(s).toContain("판정은 틀려도 괜찮다");
@@ -740,8 +759,15 @@ describe("buildRequest", () => {
       expect(line).toContain("절반·두 배처럼 숫자를 말로 대신 쓰지 않는다");
       // 어느 말투든 제3자 관찰자·실명 3인칭·보이는 행동만, 행동에는 과감한 판정(틀려도 된다), 이용 정책 금지
       expect(line).toContain("방 밖의 관찰자로 실명 3인칭");
-      expect(line).toContain("보인 장면을 근거로 그 인물의 관점에서 과감하게 판정한다");
-      for (const ok of ["속마음·호감·연애 감정 추측", "호감·케미 점수와 순위", "성격 유형·진단명 꼬리표", "놀림·별명도 된다(틀려도 좋다)"]) expect(line).toContain(ok);
+      // report-32: 애정·위로는 공통 꼬리 대신 제 꼬리(놀림·연애 감정 추측·순위 허용이 없다)
+      const soft = t === "love" || t === "warm";
+      if (soft) {
+        expect(line).toContain("순위·놀림·진단명은 쓰지 않는다");
+        for (const ok of ["속마음·호감·연애 감정 추측", "호감·케미 점수와 순위", "놀림·별명도 된다(틀려도 좋다)"]) expect(line).not.toContain(ok);
+      } else {
+        expect(line).toContain("보인 장면을 근거로 그 인물의 관점에서 과감하게 판정한다");
+        for (const ok of ["속마음·호감·연애 감정 추측", "호감·케미 점수와 순위", "성격 유형·진단명 꼬리표", "놀림·별명도 된다(틀려도 좋다)"]) expect(line).toContain(ok);
+      }
       // v3.7 공통 줄은 욕을 허락하지 않고, 바로 뒤 말투별 '욕:' 한 줄이 세기를 정한다
       expect(line).not.toContain("놀림·별명·욕도 된다");
       expect(line).toMatch(/성적 지향 단정은 쓰지 않는다\. 욕: /);
@@ -769,8 +795,9 @@ describe("buildRequest", () => {
         expect(ex.replace(/\{\{stat:[^}]*\}\}/g, "")).not.toMatch(/\d/);
         // 예시에도 '우리'·'나'·'너'·'당신'이 없다
         expect(ex).not.toMatch(/우리|(?<![가-힣])나(?:는|도|가)|(?<![가-힣])너(?:는|도|가)|당신/);
-        // v2.4: 예시마다 그 인물의 과감한 판정이 한 번 들어간다(실명 자리로)
-        expect(ex, `${t} 예시 판정`).toMatch(/(?:주범|진행자|반장|확정|우두머리|범인)[^.!]*<이름>|<이름>[^.!]*(?:주범|진행자|반장|확정|우두머리|범인)/);
+        // v2.4: 예시마다 그 인물의 과감한 판정이 한 번 들어간다(실명 자리로). report-32: 애정의 판정은 입덕 포인트·애칭이다(반장·확정은 담임·MC의 말)
+        const verdict = t === "love" ? "입덕 포인트|애칭|웃음 버튼" : "주범|진행자|반장|확정|우두머리|범인";
+        expect(ex, `${t} 예시 판정`).toMatch(new RegExp(`(?:${verdict})[^.!]*<이름>|<이름>[^.!]*(?:${verdict})`));
       }
       // 따옴표로 묶은 말(인물이 쓰는 말투 예)에도 글자로 쓴 숫자가 없다
       for (const [, q] of line.matchAll(/"([^"]*)"|'([^']*)'/g)) expect((q ?? "").replace(/\{\{stat:[^}]*\}\}/g, "")).not.toMatch(/\d/);
@@ -886,7 +913,8 @@ describe("buildRequest", () => {
         expect(line).toContain("'우리'로 쓰지 않는다");
         expect(line).toContain("한쪽 편을 들지 않고");
         expect(line).not.toContain("속마음도 대신 말하지 않으며");
-        expect(line).toContain("마지막 판정(누구의 속마음이든 점수든)을 과감하게 못 박는다(틀려도 좋다)");
+        // report-32: 위로(애정도)는 과감한 마지막 판정 대신 이 방이 어떤 방인지 한 줄로 맺는다
+        expect(line).toContain(t === "warm" ? "이 방이 어떤 방인지 한 줄로 맺는다." : "마지막 판정(누구의 속마음이든 점수든)을 과감하게 못 박는다(틀려도 좋다)");
         expect(line).toContain("질문으로 끝내지 않는다");
         // v2.5: 마무리 호출은 앞 호출이 쓴 것을 못 보므로 '이 방을 대표하는 장면'을 꺼낸다
         expect(line).toContain("이 방을 대표하는 장면 하나를 근거 인용으로 꺼내고");
@@ -1133,7 +1161,10 @@ describe("buildRequest", () => {
 
   it("사람 호출: 명대사는 근거 인용 개수와 따로 사람마다 3개 이상 채우라고 한다", () => {
     const ins = allIns(payload()).join("\n");
-    expect(ins).toContain("persona.quotes 명대사는 아래 분량 줄의 근거 인용 개수에 들어가지 않는다: 그와 따로 사람마다 3~5개를 꼭 채운다");
+    // report-32: 따로 한 줄(줄 그대로·m번호와 함께, 다듬지 않는다)
+    expect(ins).toContain("사람마다 3~5개, 메시지가 적은 멤버도 3개다. 문단 근거 인용 개수와는 따로 센다.");
+    expect(ins).toContain("그 사람다운 메시지를 줄에 적힌 그대로 그 줄의 m번호와 함께 옮긴다");
+    expect(ins).toContain("기억나는 대로 다듬어 쓰지 않는다: 줄을 못 찾은 말은 넣지 않는다.");
   });
 
   it("전부 보낸 대화는 '대화 전체 N개', 일부만 보냈으면 전체 중 몇 개를 고르게 골랐다고 알린다", () => {
