@@ -167,8 +167,8 @@ describe("CONCEPTS·TONES", () => {
       expect(persona, t).toContain("같은 해설 틀로 운을 떼지 않고, 판정부터 꽂은 뒤 장면과 인용을 들이민다.");
       expect(persona, t).toContain("'~인 것 같다'·'~에 가깝다'·'~하는 사람 같다'·'아마'·'조금' 같은 얼버무림이나 '물론 ~지만' 같은 단서는 달지 않는다.");
       expect(persona, t).toContain("dek·케미 온도 한 줄·관계 카드·페르소나 문장도 같은 말끝으로 쓴다.");
-      // 멤버에게 시키는 '~해라'는 넣지 않는다(3인칭 관찰자와 부딪힌다)
-      expect(persona, t).not.toContain("'~해라'");
+      // 말끝 줄은 멤버에게 시키는 '~해라'를 허락하지 않는다(3인칭 관찰자와 부딪힌다. report-28은 오히려 막는다)
+      expect(persona, t).not.toMatch(/다그칠 땐 '~해라'|'~해라'로 쓴다/);
       // 예시 문장은 '~다'(또는 따져 묻는 '~냐', 명사 끊기)로 맺고 입말 반말로 맺지 않는다(예시가 말끝을 가장 세게 끈다)
       const examples = line.split("예: ")[1].split(" 어느 말투든")[0];
       const ends = examples.split(/(?<=[.?!])\s+/).map((x) => x.replace(/["\s/]+$/g, ""));
@@ -201,6 +201,24 @@ describe("CONCEPTS·TONES", () => {
     }
     // 다른 말투의 방 전체 줄은 그대로다
     for (const t of ["roast", "warm", "show", "docu", "detective"] as const) expect(allIns(hugePayload(t)).join("\n"), t).not.toContain(opening);
+  });
+
+  it("report-28 보통맛·매운맛은 마무리 말고는 멤버를 3인칭으로 쓴다(report-27 실측: 제목 '<이름>, 너는 ~애다'·본문 '너도 ~말해라')", () => {
+    const third = "마무리 섹션 말고는 dek·제목·본문 모두 멤버를 이름으로 3인칭으로 쓰고, '너'·'네'·'너희'로 부르거나 '~해라'로 시키지 않는다.";
+    for (const t of ["fact", "spicy"] as const) {
+      const persona = instructionOf(buildRequest(payload("group", t))).split("\n")[1].split(" 판정: ")[0];
+      expect(persona, t).toContain(third);
+      // 말끝 줄 바로 뒤에 붙는다
+      expect(persona, t).toContain("페르소나 문장도 같은 말끝으로 쓴다. 잔소리·팩폭은 방 밖에서 그 사람을 두고 하는 말이다:");
+    }
+    const people = ins(hugePayload("fact"), "people");
+    expect(people).toContain("제목은 그 사람 이름을 주어로 쓴 잔소리 한 줄.");
+    expect(people).not.toContain("그 사람에게 하는 잔소리 한 줄");
+    // 마무리는 여전히 말을 걸어도 된다(CLOSING_ADDRESS)
+    expect(ins(hugePayload("fact"), "outro")).toContain("이 섹션만 방 밖의 관찰자가 멤버들을 이름으로 불러 모두에게 직접 말을 건네도 된다");
+    for (const t of ["roast", "warm", "show", "docu", "detective"] as const) {
+      expect(instructionOf(buildRequest(payload("group", t))), t).not.toContain(third);
+    }
   });
 
   it("report-24 예시 판정 문구를 구성 줄에 두지 않는다(매운맛·감독 헤드라인이 그 문구를 베꼈다). 마무리는 관계 카드도 정으로 맺지 않는다", () => {
@@ -317,7 +335,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-27");
+    expect(PROMPT_VERSION).toBe("2026-12-report-28");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {

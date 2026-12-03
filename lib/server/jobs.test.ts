@@ -514,8 +514,12 @@ describe("runReportJob (v2.5 나눠 쓰기: ① 인트로 → ② 개인별 → 
     expect(c.relationship).toEqual(rel("저녁 8시의 2인조"));
     const [, chulsoo, minji] = c.sections;
     expect(chulsoo.persona).toMatchObject({ intro: "철수는 저녁형", values: ["저녁형"], quotes: [{ msg_id: "m0", sender: "철수", quote: "오늘 뭐해?" }] });
-    // 민지의 명대사로 든 철수의 말은 빠진다(다른 칸은 남는다)
-    expect(minji.persona).toMatchObject({ intro: "민지는 저녁형", quotes: [] });
+    // 민지의 명대사로 든 철수의 말은 빠진다(다른 칸은 남는다). report-28: 빈 자리는 민지 섹션 근거 중 민지의 말로 채운다
+    expect(minji.persona).toMatchObject({ intro: "민지는 저녁형" });
+    expect(minji.persona!.quotes.map((q) => q.msg_id)).not.toContain("m0");
+    expect(minji.persona!.quotes.length).toBeGreaterThan(0);
+    expect(minji.persona!.quotes.every((q) => q.sender === "민지")).toBe(true);
+    expect(c.checks?.persona_filled ?? 0).toBe(minji.persona!.quotes.length);
     expect(c.checks?.dropped_by).toEqual({ persona_quote_unmatched: 1 });
   });
 

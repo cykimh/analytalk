@@ -33,6 +33,9 @@
 // v3.3: 페르소나 title(별명 칩)은 제목과 같은 검사 + 2~14자·자리표시자 없음만 남긴다(틀리면 그 칸만 버린다).
 //   섹션 문단이 서수(첫 번째·첫째·'잔소리 하나.'·1.)로 시작하면 그 서수 순서로 안정 정렬한다(서수 없는 문단은 제자리, 근거 배치는 문단을 따라간다).
 //   말버릇 반복은 지우지 않고 세기만 한다(checks.repeats: 가장 많이 되풀이된 짧은 구 상위 3개)
+// report-28(report-26·27 실측: 따옴표 뗀 인용 4·11개, 명대사 2·1·1 → 0·0·1): 사람 섹션 문장이 '<다른 멤버>가 …하면/하자/할 때 "…" 하고'처럼
+//   이름 뒤에 다른 사람이 움직인 장면을 닫는 이음이 있고 그 뒤로 이름이 없으면 인용은 섹션 주인의 말도 된다(afterClause).
+//   명대사가 3개가 안 되면 그 섹션의 원문 확인을 거친 근거 가운데 그 사람이 보낸 말로 3개까지 채운다(checks.persona_filled)
 // v3.6(2026-12 report-21 실측: 연달아 보낸 두 메시지를 한 인용으로 옮기며 경계까지 썼다): 모델이 묶음 줄의 경계(BUNDLE_SEP " ¦ ")를 글에 옮겨 쓰면 빈칸 하나로 바꾼다.
 //   payload 본문의 "¦"는 모두 전각 "￤"로 바꿔 보내므로 모델 글의 "¦"는 늘 경계다. 따옴표 대조는 정규화가 기호를 지워 그대로 맞는다
 // v3.7.1(report-23 실측): 사람 섹션에서 앞 인용을 받아치는(…하면·…하자) 뒤 인용은 둘레에 이름이 없으면 섹션 주인의 말도 대 본다(speakersFor).
@@ -117,6 +120,8 @@ export const PERSONA_TITLE_MIN = 2;
 export const PERSONA_LIMITS = { interests: 5, values: 5, quotes: 5, insideJokes: 3 } as const;
 /** v3.7.1 명대사 글자 수 하한(정규화한 글자, 공백·문장부호·자모 반복을 뺀 것) */
 const PERSONA_QUOTE_MIN = 2;
+/** report-28: 명대사가 이만큼 안 되면 그 섹션 근거 중 그 사람의 말로 채운다(지시는 3~5개) */
+export const PERSONA_QUOTE_FILL = 3;
 const length = (text: string) => Array.from(text).length;
 
 /** 마지막 구성(마무리) 섹션 몫으로 따로 남겨 두는 근거 수. 그 섹션이 쓰는 만큼만(많아야 이만큼) 남긴다 */
@@ -240,6 +245,21 @@ function speakersNear(masked: string, start: number, end: number, members: strin
 
 /** 앞 인용과 이 인용 사이에 말을 받아치는 이음(…하면·…하자·긁으면)이 있는가: "A" 하면 늘 "B"로 받는다 */
 const TURN = /(?:면|자)(?=[\s,]|$)/;
+/** report-28: 이름 뒤에서 그 사람이 움직인 장면을 닫는 이음(…하면·…하자·…할 때·…할 때마다). 혼자·여자·남자 같은 말의 '자'는 아니다 */
+const CLAUSE_TURN = /(?:(?<=[가-힣])면|(?<=[가-힣])(?<![혼여남])자|\s때(?:마다)?)(?=[\s,])/g;
+/**
+ * report-28(report-26·27 실측): 사람 섹션에서 '<다른 멤버>가 개소리를 하면 "…" 하고 받는다'·'<다른 멤버>가 흔들릴 때 "…" 같은 말을 던진다'의
+ * 인용은 섹션 주인의 말인데 문장의 이름(다른 멤버)과만 대 봐서 따옴표가 떼어졌다. 인용 앞 같은 문장에 이런 이음이 있고,
+ * 그 이음 뒤로 인용까지와 인용 뒤 문장 끝까지 멤버 이름이 없으면 참이다(이름은 앞 장면의 사람이다)
+ */
+function afterClause(masked: string, start: number, end: number, members: string[]): boolean {
+  let from = start;
+  while (from > 0 && !SENTENCE_END.test(masked[from - 1])) from--;
+  let cut = -1;
+  for (const m of masked.slice(from, start).matchAll(CLAUSE_TURN)) cut = m.index + m[0].length;
+  if (cut < 0) return false;
+  return speakersNear(masked, start, end, members, from + cut).length === 0;
+}
 /**
  * 인용 하나를 대 볼 멤버. null이면 아무 멤버(문장에 이름이 없다). 기본은 예전(Fix 3)대로 그 문장에 나온 멤버다.
  * v3.7.1(report-23 실측): 사람 섹션에서 "<다른 멤버>가 "…" 하면 "…"로 버틴다"처럼 앞 인용을 받아치는 뒤 인용은 섹션 주인의 말인데
@@ -251,7 +271,9 @@ function speakersFor(masked: string, quotes: { start: number; end: number }[], i
   const q = quotes[i];
   const sentence = speakersNear(masked, q.start, q.end, members);
   if (sentence.length === 0) return null;
-  if (owner === null || sentence.includes(owner) || i === 0) return sentence;
+  if (owner === null || sentence.includes(owner)) return sentence;
+  if (afterClause(masked, q.start, q.end, members)) return [...sentence, owner];
+  if (i === 0) return sentence;
   const between = masked.slice(quotes[i - 1].end, q.start);
   if (SENTENCE_END.test(between) || !TURN.test(between)) return sentence;
   const hi = i + 1 < quotes.length ? quotes[i + 1].start : masked.length;
@@ -716,7 +738,11 @@ export function validateReport(
     return length(kept) >= PERSONA_TITLE_MIN ? kept : "";
   };
   /** v2.9 페르소나: 사람 섹션만. 남은 것이 없으면 null */
-  const personaOf = (raw: NonNullable<Report["sections"][number]["persona"]>, person: string): StoredPersona | null => {
+  const personaOf = (
+    raw: NonNullable<Report["sections"][number]["persona"]>,
+    person: string,
+    sectionEvidence: StoredSection["evidence"],
+  ): StoredPersona | null => {
     const quotes: StoredQuote[] = [];
     for (const q of raw.quotes) {
       if (quotes.length >= PERSONA_LIMITS.quotes) break;
@@ -732,6 +758,13 @@ export function validateReport(
       }
       if (quotes.some((x) => x.msg_id === found.msg_id)) continue;
       quotes.push({ msg_id: found.msg_id, quote: found.quote, sender: found.sender, at: found.at });
+    }
+    // report-28: 명대사가 모자라면 이 섹션에서 원문 확인을 거친 근거 중 그 사람이 보낸 말로 채운다(report-27 실측: 0·0·1개)
+    for (const e of sectionEvidence) {
+      if (quotes.length >= PERSONA_QUOTE_FILL) break;
+      if (e.sender !== person || length(normalizeQuote(e.quote)) < PERSONA_QUOTE_MIN || quotes.some((x) => x.msg_id === e.msg_id)) continue;
+      quotes.push({ msg_id: e.msg_id, quote: e.quote, sender: e.sender, at: e.at });
+      checks.persona_filled = (checks.persona_filled ?? 0) + 1;
     }
     const title = personaTitle(raw.title);
     const persona: StoredPersona = {
@@ -766,7 +799,7 @@ export function validateReport(
     paragraphsOut += j.paragraphs.length;
     evidenceOut += evidence.length;
     const { persona: rawPersona, ...section } = j.section;
-    const persona = j.aboutPerson && rawPersona ? personaOf(rawPersona, section.about) : null;
+    const persona = j.aboutPerson && rawPersona ? personaOf(rawPersona, section.about, j.wanted) : null;
     return {
       ...section,
       part: parts.has(section.part) ? section.part : "",

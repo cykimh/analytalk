@@ -375,6 +375,28 @@ describe("validateReport", () => {
     expect(pair.content?.checks?.unquoted).toBe(1);
   });
 
+  it("report-28 사람 섹션에서 '<다른 멤버>가 …하면·…하자·…할 때 \"…\"'의 인용은 이음 뒤로 이름이 없으면 주인의 말도 된다(report-26·27 실측)", () => {
+    const texts = [
+      // 이름(철수)은 앞 장면의 사람이고 인용은 섹션 주인(민지)의 말이다: 남는다(예전엔 철수의 말과 대 봐서 뗐다)
+      "철수가 영화 얘기를 꺼내면 \"좋아!\" 하고 받는다.",
+      "철수가 잠수를 타자 \"집에서 쉬는 중\"으로 끝낸다.",
+      "철수가 흔들릴 때 \"좋아!\" 같은 말을 던진다.",
+      "철수가 물을 때마다 \"좋아!\"로 답한다.",
+      // 이음이 없거나(혼자·…다고는 이음이 아니다), 이음 뒤에 이름이 다시 나오면 예전대로 문장의 이름(철수)과 대 본다: 민지의 말이니 뗀다
+      "철수가 \"좋아!\" 하고 받는다.",
+      "철수는 혼자 \"좋아!\"라고 했다.",
+      "철수는 피곤하다고 \"좋아!\"라고 했다.",
+      "영화 얘기가 나오면 철수는 \"좋아!\"라고 한다.",
+    ];
+    const person = run(report([sec("민지", texts.map((t, i) => para(`p${i + 1}`, t, ["e1"])), [ev("e1", "m1", "쉬는 중")], "민지")]));
+    const unquoted = (t: string) => t.replace(/"/g, "");
+    expect(person.content?.sections[0].paragraphs.map((p) => p.text)).toEqual([...texts.slice(0, 4), ...texts.slice(4).map(unquoted)]);
+    expect(person.content?.checks?.unquoted).toBe(4);
+    // 방 전체 섹션에는 주인이 없다: 예전대로 문장의 이름(철수)과 대 본다
+    const pair = run(report([sec("저녁", [para("p1", texts[0], ["e1"])], [ev("e1", "m1", "쉬는 중")])]));
+    expect(pair.content?.sections[0].paragraphs[0].text).toBe(unquoted(texts[0]));
+  });
+
   it("자리표시자만 있는 사람 섹션도 남는다(섹션 어디든 하나)", () => {
     const r = run(
       report([sec("민지", [para("p1", "민지는 저녁마다 짧게 답했어요"), para("p2", "답장은 {{stat:replyMedianMs.민지}} 안에 왔어요")], [], "민지")]),
@@ -1189,6 +1211,25 @@ describe("validateReport", () => {
         ["m6", "철수"],
       ]);
       expect(r.content?.checks?.dropped_by).toEqual({ persona_quote_unmatched: 2 });
+    });
+
+    it("report-28 명대사가 3개가 안 되면 그 섹션 근거 중 그 사람의 말로 3개까지 채운다(persona_filled). 다른 사람의 말·같은 메시지는 빼고, 3개면 채우지 않는다", () => {
+      const evidence = [ev("e1", "m0", "오늘 뭐해?"), ev("e2", "m1", "집에서 쉬는 중"), ev("e3", "m2", "영화 볼래?"), ev("e4", "m4", "오늘 뭐해?"), ev("e5", "m8", "오늘 뭐해?")];
+      const card = (persona: unknown) =>
+        ({ ...sec("철수 카드", [para("p1", "철수는 저녁마다 묻는다", ["e1", "e2", "e3", "e4", "e5"])], evidence, "철수", "nag_cards"), persona }) as Section;
+      // 모델 명대사: 맞는 것 하나(m2) + 지어낸 말 하나 → 근거에서 철수의 말을 차례로(m0, m2는 이미 있어 건너뛰고 m4) 채운다. 민지의 말(m1)은 안 쓴다
+      const short = run(report([card(full({ quotes: [{ msg_id: "m2", quote: "영화 볼래?" }, { msg_id: "m9", quote: "지어낸 말" }] }))]));
+      expect(short.content!.sections[0].persona!.quotes.map((q) => [q.msg_id, q.sender])).toEqual([
+        ["m2", "철수"],
+        ["m0", "철수"],
+        ["m4", "철수"],
+      ]);
+      expect(short.content?.checks?.persona_filled).toBe(2);
+      expect(short.content?.checks?.dropped_by).toEqual({ persona_quote_unmatched: 1 });
+      // 명대사가 이미 3개면 채우지 않는다
+      const enough = run(report([card(full({ quotes: [{ msg_id: "m0", quote: "오늘 뭐해?" }, { msg_id: "m2", quote: "영화 볼래?" }, { msg_id: "m6", quote: "영화 볼래?" }] }))]));
+      expect(enough.content!.sections[0].persona!.quotes.map((q) => q.msg_id)).toEqual(["m0", "m2", "m6"]);
+      expect(enough.content?.checks?.persona_filled).toBeUndefined();
     });
 
     it("v3.7.1 명대사: 정규화해 두 글자가 안 되는 말(야·응 같은 한 글자 대답)은 빼고 persona_quote_short로 센다", () => {
