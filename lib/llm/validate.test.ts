@@ -1282,6 +1282,36 @@ describe("validateReport", () => {
       expect(filled.content?.checks?.persona_filled).toBe(3);
     });
 
+    it("report-30 '제일 먼저'·'가장 먼저'는 '먼저'로 줄인다(헤드라인·dek·제목·문단·페르소나·케미 한 줄). 따옴표 안 원문·별명은 그대로, 다른 최상급은 두고 고친 수는 first_trimmed", () => {
+      const lines: [string, string][] = [
+        ["철수", "내가 제일 먼저 왔다"],
+        ["민지", "오늘은 늦었어"],
+      ];
+      const messages: ChatMessage[] = lines.map(([sender, text], id) => ({ id, ts: kst(1, 20, id), sender, kind: "text", text, line: id + 1 }));
+      const p = buildPayload({ messages, tone: "fact", concept: "couple", kind: "pair", tokenBudget: 1_000_000, tokensPerChar: 1 });
+      const card = {
+        ...sec(
+          "철수는 제일 먼저 온다",
+          [para("p1", "철수는 늘 제일 먼저 온다. \"내가 제일 먼저 왔다\" 하고 자랑한다. 민지는 가장먼저 사과한다. '제일 먼저 상'은 철수 몫이다. 철수가 제일 웃기다.")],
+          [],
+          "철수",
+          "nag_cards",
+        ),
+        persona: full({ quotes: [], hidden: "사과도 제일 먼저 한다." }),
+      } as Section;
+      const raw = report([card], { headline: "제일 먼저 오는 철수", dek: "가장 먼저 답하는 쪽은 민지다", chemistry: { score: 70, line: "제일 먼저 웃는 쪽이 이긴다" } });
+      const r = validateReport(raw, payloadIndex(p), p.stats, { truncated: false, tone: "fact", members: p.members });
+      const c = r.content!;
+      expect(c.headline).toBe("먼저 오는 철수");
+      expect(c.dek).toBe("먼저 답하는 쪽은 민지다");
+      expect(c.chemistry?.line).toBe("먼저 웃는 쪽이 이긴다");
+      expect(c.sections[0].title).toBe("철수는 먼저 온다");
+      expect(c.sections[0].paragraphs[0].text).toBe("철수는 늘 먼저 온다. \"내가 제일 먼저 왔다\" 하고 자랑한다. 민지는 먼저 사과한다. '제일 먼저 상'은 철수 몫이다. 철수가 제일 웃기다.");
+      expect(c.sections[0].persona!.hidden).toBe("사과도 먼저 한다.");
+      expect(c.checks?.first_trimmed).toBe(7);
+      expect(c.checks?.unquoted).toBe(0);
+    });
+
     it("v3.7.1 명대사: 정규화해 두 글자가 안 되는 말(야·응 같은 한 글자 대답)은 빼고 persona_quote_short로 센다", () => {
       const quotes = [
         { msg_id: "m0", quote: "뭐" }, // 철수의 말 '오늘 뭐해?'의 한 글자

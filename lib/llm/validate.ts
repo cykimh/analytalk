@@ -38,6 +38,8 @@
 //   명대사가 3개가 안 되면 그 섹션의 원문 확인을 거친 근거 가운데 그 사람이 보낸 말로 3개까지 채운다(checks.persona_filled)
 // v3.8.1(report-28 실측: 명대사 3·1·1, 근거가 1개뿐인 섹션은 채울 것이 없었다): 근거로도 모자라면 그 섹션 본문에 따옴표로 남은 인용 중
 //   그 사람이 보낸 메시지 하나에 든 말(정규화 4자 이상, 긴 말부터, 이미 있는 명대사와 겹치는 말은 빼고)로 채운다(checks.persona_filled에 함께 센다)
+// report-30(report-29 실측: '제일 먼저'를 막았는데도 8번): 따옴표 밖의 '제일 먼저'·'가장 먼저'는 '먼저'로 줄인다(뜻은 거의 같고 최상급만 빠진다).
+//   헤드라인·dek·제목·문단·페르소나·관계 카드·케미 한 줄 모두. 따옴표 속 원문·별명은 그대로 두고, 줄인 수는 checks.first_trimmed
 // v3.6(2026-12 report-21 실측: 연달아 보낸 두 메시지를 한 인용으로 옮기며 경계까지 썼다): 모델이 묶음 줄의 경계(BUNDLE_SEP " ¦ ")를 글에 옮겨 쓰면 빈칸 하나로 바꾼다.
 //   payload 본문의 "¦"는 모두 전각 "￤"로 바꿔 보내므로 모델 글의 "¦"는 늘 경계다. 따옴표 대조는 정규화가 기호를 지워 그대로 맞는다
 // v3.7.1(report-23 실측): 사람 섹션에서 앞 인용을 받아치는(…하면·…하자) 뒤 인용은 둘레에 이름이 없으면 섹션 주인의 말도 대 본다(speakersFor).
@@ -309,6 +311,21 @@ function unquoteUnmatched(text: string, corpus: Corpus, members: string[], owner
   return { text: out, unquoted: wrong.length };
 }
 
+/** report-30: 따옴표 밖의 '제일 먼저'·'가장 먼저'(붙여 쓴 것도)에서 최상급만 뗀다 */
+const FIRST_SUPERLATIVE = /(?:제일|가장)\s*(?=먼저)/g;
+function trimFirstSuperlative(text: string): { text: string; trimmed: number } {
+  const { masked } = findQuotes(text);
+  let out = "";
+  let from = 0;
+  let trimmed = 0;
+  for (const m of masked.matchAll(FIRST_SUPERLATIVE)) {
+    out += text.slice(from, m.index);
+    from = m.index + m[0].length;
+    trimmed++;
+  }
+  return trimmed === 0 ? { text, trimmed } : { text: out + text.slice(from), trimmed };
+}
+
 /**
  * v3.8.1: 검사를 마친 문단들에 따옴표로 남은 인용(원문과 맞은 것). 정규화해 PERSONA_FILL_BODY_MIN자 이상인 것만, 같은 말은 처음 것 하나,
  * 긴 말부터(길이가 같으면 나온 차례). 명대사 채우기(personaOf)가 그 사람의 메시지에서 다시 찾는다
@@ -346,9 +363,11 @@ function unstorable(text: string, max: number, stats: ChatStats, members: readon
 /** 제목·headline·dek: 원문과 안 맞는 인용은 따옴표를 떼고(v2.5), 그래도 저장할 수 없으면 비운다 */
 function clean(text: string, max: number, stats: ChatStats, corpus: Corpus, members: string[], checks: ValidationChecks): string {
   const fixed = unquoteUnmatched(text, corpus, members);
-  if (unstorable(fixed.text, max, stats, members) !== null) return "";
+  const plain = trimFirstSuperlative(fixed.text);
+  if (unstorable(plain.text, max, stats, members) !== null) return "";
   checks.unquoted += fixed.unquoted;
-  return fixed.text;
+  if (plain.trimmed > 0) checks.first_trimmed = (checks.first_trimmed ?? 0) + plain.trimmed;
+  return plain.text;
 }
 /** 케미 온도 한 줄(v2.8): 풀리지 않는 자리표시자가 있으면 비우고, 나머지는 제목처럼(clean) */
 function cleanLine(text: string, max: number, stats: ChatStats, corpus: Corpus, members: string[], checks: ValidationChecks): string {
@@ -710,7 +729,8 @@ export function validateReport(
     // evidence_ids는 원문과 맞은 것만 남긴다. 근거를 모두 잃었거나 근거가 없는 사람 문단도 남는다(v2.5)
     const paragraphs = section.paragraphs.flatMap((p): Paragraph[] => {
       const fixed = unquoteUnmatched(named(p.text), corpus, opts.members, aboutPerson ? about : null);
-      const text = fixed.text;
+      const plain = trimFirstSuperlative(fixed.text);
+      const text = plain.text;
       // 지울 까닭을 앞에서부터 하나 고른다(빈 글 → 자리표시자 → 글자 수·금지 표현·개인정보)
       const why: DropReason | null =
         text.trim() === "" ? "empty" : placeholderCount(text, stats) === null ? "placeholder" : unstorable(text, MAX_CHARS.paragraph, stats, opts.members);
@@ -719,6 +739,7 @@ export function validateReport(
         return [];
       }
       checks.unquoted += fixed.unquoted;
+      if (plain.trimmed > 0) checks.first_trimmed = (checks.first_trimmed ?? 0) + plain.trimmed;
       return [{ ...p, text, evidence_ids: p.evidence_ids.filter((id) => verified.has(id)) }];
     });
     // 남는 문단이 쓰는 근거만 몫을 센다(고아 근거는 버린다)

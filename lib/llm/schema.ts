@@ -127,6 +127,7 @@ export type DropReason = (typeof DROP_REASONS)[number];
  *   따옴표 속 원문 인용·자리표시자·멤버 이름과 호칭이 든 구는 세지 않는다(2번 이상인 것만). 지우지 않고 세기만 한다
  * - persona_filled(report-28·v3.8.1): 명대사가 3개가 안 돼 그 섹션의 원문 확인을 거친 근거(그 사람의 말)나, v3.8.1부터는 본문에 따옴표로 남은
  *   그 사람의 말로 채운 수
+ * - first_trimmed(report-30): 따옴표 밖의 '제일 먼저'·'가장 먼저'에서 최상급을 떼어 '먼저'로 줄인 수
  */
 export type ValidationChecks = {
   relinked: number;
@@ -137,6 +138,7 @@ export type ValidationChecks = {
   off_stage?: number;
   repeats?: [string, number][];
   persona_filled?: number;
+  first_trimmed?: number;
 };
 
 /** 케미 온도(v2.8). score는 0~100 정수, line은 검증을 거친 한 줄(비었을 수 있다) */
