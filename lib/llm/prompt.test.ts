@@ -155,30 +155,38 @@ describe("CONCEPTS·TONES", () => {
     expect(all).not.toContain("숫자나 팩트로 박는 쐐기");
   });
 
-  it("report-25 보통맛·매운맛은 친구가 입으로 말하는 반말이다: 말끝 줄이 있고, 예시·판정 견본·시그니처에 글말 '~다' 맺음이 없다", () => {
-    const friend = "말끝은 친구가 입으로 말하듯 '~했어'·'~야'·'~잖아'·'~거든'·'~더라'·'~냐' 같은 입말 반말로 쓰고, 글로 해설하는 '~했다'·'~이다'로 이어 가지 않는다";
+  it("report-26 보통맛·매운맛은 거침없는 '~다'로 맺는다: 말끝 줄이 있고, 예시·판정 견본·시그니처에 입말 반말 맺음이 없다", () => {
+    const blunt = "말끝은 '~했다'·'~이다'·'~한다'로 끊어 치고, 따져 물을 땐 '~냐'로 쓴다. 입말 '~했어'·'~야'·'~잖아'로 늘어지지 않는다. 거침없이 쓴다:";
     for (const t of ["fact", "spicy"] as const) {
       const line = instructionOf(buildRequest(payload("group", t))).split("\n")[1];
       const persona = line.split(" 판정: ")[0];
-      expect(persona, t).not.toContain("반말 평서문");
-      expect(persona, t).toContain("친구한테 말하듯 입으로 하는 반말");
-      expect(persona, t).toContain(friend);
-      expect(persona, t).toContain("dek·케미 온도 한 줄·관계 카드·페르소나 문장도 같은 말끝으로 쓰고, 헤드라인과 제목만 명사로 끝나도 된다.");
-      // 예시 문장마다 입말로 맺는다(예시가 말끝을 가장 세게 끈다)
+      expect(persona, t).toContain("거침없는 반말 평서문");
+      expect(persona, t).not.toContain("친구한테 말하듯 입으로 하는 반말");
+      expect(persona, t).toContain(blunt);
+      // report-24의 해설 틀로 운을 떼지 않고, 얼버무림·단서를 달지 않는다
+      expect(persona, t).toContain("같은 해설 틀로 운을 떼지 않고, 판정부터 꽂은 뒤 장면과 인용을 들이민다.");
+      expect(persona, t).toContain("'~인 것 같다'·'아마'·'조금' 같은 얼버무림이나 '물론 ~지만' 같은 단서는 달지 않는다.");
+      expect(persona, t).toContain("dek·케미 온도 한 줄·관계 카드·페르소나 문장도 같은 말끝으로 쓴다.");
+      // 멤버에게 시키는 '~해라'는 넣지 않는다(3인칭 관찰자와 부딪힌다)
+      expect(persona, t).not.toContain("'~해라'");
+      // 예시 문장은 '~다'(또는 따져 묻는 '~냐', 명사 끊기)로 맺고 입말 반말로 맺지 않는다(예시가 말끝을 가장 세게 끈다)
       const examples = line.split("예: ")[1].split(" 어느 말투든")[0];
       const ends = examples.split(/(?<=[.?!])\s+/).map((x) => x.replace(/["\s/]+$/g, ""));
       expect(ends.length, t).toBeGreaterThan(10);
-      for (const e of ends) expect(e, `${t} 예시 말끝`).not.toMatch(/다[.?!]?$/);
+      for (const e of ends) expect(e, `${t} 예시 말끝`).not.toMatch(/(?:어|야|지|잖아|거든|더라|네|게)[.?!]?$/);
+      expect(ends.filter((e) => /다[.?!]?$/.test(e)).length / ends.length, t).toBeGreaterThan(0.7);
+      expect(examples, t).not.toMatch(/대표적이다|라는 거다|라는 점이다|것 같다|아마/);
       const judge = line.split(" 판정: ")[1].split(" 예: ")[0];
-      expect(judge, t).not.toMatch(/<이름>이다'/);
-      for (const sig of SIGNATURES[t]) expect(sig, `${t} 시그니처`).not.toMatch(/다$/);
-      // 사람 호출의 잔소리·팩폭 한마디 견본도 입말
-      expect(ins(hugePayload(t), "people"), t).toContain("(예: 답장은 하는데 대답은 안 해)");
+      expect(judge, t).not.toMatch(/<이름>이야'/);
+      for (const sig of SIGNATURES[t]) expect(sig, `${t} 시그니처`).not.toMatch(/(?:어|야|잖아|게)$/);
+      // 사람 호출의 잔소리·팩폭 한마디 견본도 '~다'
+      expect(ins(hugePayload(t), "people"), t).toContain("(예: 답장은 하는데 대답은 안 한다)");
     }
     // 다른 말투는 그대로다(쌍욕 감독·담임·MC·내레이터·탐정에는 붙지 않는다)
     for (const t of ["roast", "warm", "show", "docu", "detective"] as const) {
       const line = instructionOf(buildRequest(payload("group", t))).split("\n")[1];
-      expect(line, t).not.toContain(friend);
+      expect(line, t).not.toContain(blunt);
+      expect(line, t).not.toContain("거침없는 반말 평서문");
     }
   });
 
@@ -296,7 +304,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-25");
+    expect(PROMPT_VERSION).toBe("2026-12-report-26");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -397,7 +405,7 @@ describe("buildRequest", () => {
       for (const [phrase, n] of used) expect(n, `${t} ${phrase}`).toBeLessThanOrEqual(2);
     }
     // 잔소리 말투의 시그니처에 실제 리포트가 되풀이한 말이 있다
-    expect(SIGNATURES.fact).toEqual(expect.arrayContaining(["다 보여", "판정 나왔어", "그건 인정"]));
+    expect(SIGNATURES.fact).toEqual(expect.arrayContaining(["다 보인다", "판정 나왔다", "그건 인정"]));
     // system: 반복 줄이기와 서수 순서
     const s = systemOf(buildRequest(payload()));
     expect(s).toContain("## 반복 줄이기");
@@ -704,10 +712,10 @@ describe("buildRequest", () => {
     expect(style("fact")).toContain("잔소리");
     expect(style("fact")).toContain("근거로 인용");
     expect(style("fact")).toContain("통계를 읽어 주는 게 아니라");
-    expect(style("fact")).toContain("다 보여");
+    expect(style("fact")).toContain("다 보인다");
+    expect(style("fact")).toContain("'이 방 실세는 <이름>이다'");
     expect(style("fact")).toContain("찌질하다·한심하다 같은 디스나 가벼운 욕도 웃자고 하는 정도면 된다");
     expect(style("fact")).not.toContain("남의 속을 아는 척하지 않고");
-    expect(style("fact")).toContain("'이 방 실세는 <이름>이야'");
     // 담임 선생님: 다정한 해요체 + 학생별 종합 의견, 칭찬·응원과 고칠 점을 함께. 판정은 역할·상장
     expect(style("warm").startsWith("담임 선생님. ")).toBe(true);
     expect(style("warm")).toContain("해요체");
