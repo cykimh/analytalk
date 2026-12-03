@@ -3,7 +3,9 @@
 // /c/[id]/report: 검증을 통과해 저장된 리포트를 읽는다. 아직 쓰는 중이거나 못 쓴 리포트는 상태 카드와 [대화 홈에서 진행 보기]로 안내한다.
 // 리포트(표지 → 폴라로이드 → 종합·멤버별·마무리 섹션 → 근거)는 #report-capture 안에 둔다
 // v3.6(2026-12-02 사용자): 리포트 화면에서도 공유 링크를 만든다. 왼쪽 위 [← 대화 홈], 오른쪽 위 [공유](팝업, SharePanel.tsx의 ShareButton)
+// v3.9(2026-12-03 사용자): 리포트를 다 읽은 자리(맨 아래, [이미지로 저장] 다음)에 후원 카드. 서버 페이지가 만든 카드(TipJar)를 tip으로 받는다
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Paper } from "@/components/scrap/Paper";
 import { tapeAt } from "@/components/scrap/tilt";
 import { KpiPolaroids } from "@/components/stats/KpiPolaroids";
@@ -22,11 +24,14 @@ export function ReportReaderView({
   id,
   conversation: c,
   onChanged = async () => {},
+  tip,
 }: {
   id: string;
   conversation: ConversationView;
   /** 공유 링크를 만들거나 폐기한 뒤 대화를 다시 읽는다 */
   onChanged?: () => Promise<void>;
+  /** 리포트가 있을 때 맨 아래에 두는 후원 카드(송금 링크 env가 없으면 없다) */
+  tip?: ReactNode;
 }) {
   const { status, content } = c.report;
 
@@ -64,6 +69,7 @@ export function ReportReaderView({
             />
           </ReportCapture>
           <ImageSave people={personSections(content.sections, c.stats.byPerson)} />
+          {tip}
         </>
       ) : (
         <Paper tilt="left" tape={tapeAt(0)} className="grid gap-3 pt-6 text-base">
@@ -79,8 +85,8 @@ export function ReportReaderView({
   );
 }
 
-export function ReportReader({ id }: { id: string }) {
+export function ReportReader({ id, tip }: { id: string; tip?: ReactNode }) {
   const { conversation, error, reload } = useConversation(id);
   if (blocking(error, conversation !== null)) return <PageState error={error} onReload={reload} />;
-  return <ReportReaderView id={id} conversation={conversation!} onChanged={reload} />;
+  return <ReportReaderView id={id} conversation={conversation!} onChanged={reload} tip={tip} />;
 }

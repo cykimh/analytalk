@@ -306,15 +306,29 @@ test.describe("업로드 흐름", () => {
   });
 });
 
-test("v3.6 처음 화면: 후원 카드(카카오페이 송금 버튼 하나)가 초대 코드 없이도 보인다", async ({ page }) => {
+test("v3.9 처음 화면: 큰 후원 카드 대신 작은 [☕ 후원하기], PC(마우스)는 펼치면 QR 카드", async ({ page }) => {
   await page.goto("/");
   const tip = page.getByRole("region", { name: /2천 원만 후원해 주세요/ });
-  await expect(tip).toContainText("1~3달러");
-  const send = tip.getByRole("link", { name: "카카오페이로 2천 원 보내기" });
-  await expect(send).toHaveAttribute("href", "https://pay.example.test/analytalk");
-  await expect(send).toHaveAttribute("target", "_blank");
-  await expect(tip.getByRole("button")).toHaveCount(0);
+  await expect(tip).toBeHidden();
+  await expect(page.getByRole("link", { name: "후원하기" })).toBeHidden();
+  await page.locator("summary", { hasText: "후원하기" }).click();
+  await expect(tip).toContainText("리포트 한 편을 만들 때마다 AI 비용이 1~3달러씩 나가요.");
+  await expect(tip.getByRole("img", { name: "카카오페이 송금 QR 코드" })).toBeVisible();
+  await expect(tip.getByRole("link", { name: "카카오페이로 2천 원 보내기" })).toBeHidden();
   for (const gone of ["커피", "감사하겠습니다", "서버가 덜 울어요"]) await expect(tip).not.toContainText(gone);
+});
+
+test.describe("v3.9 휴대폰(손가락) 처음 화면", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
+
+  test("[☕ 후원하기]는 누르면 바로 카카오페이 송금 링크(새 창), 펼치는 카드는 없다", async ({ page }) => {
+    await page.goto("/");
+    const link = page.getByRole("link", { name: "후원하기" });
+    await expect(link).toHaveAttribute("href", "https://pay.example.test/analytalk");
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(page.locator("summary", { hasText: "후원하기" })).toBeHidden();
+    await expect(page.getByRole("region", { name: /2천 원만 후원해 주세요/ })).toBeHidden();
+  });
 });
 
 test.describe("초대 코드", () => {

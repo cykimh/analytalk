@@ -3,7 +3,7 @@ import Link from "next/link";
 import { InAppBanner } from "@/components/upload/InAppBanner";
 import { InviteForm } from "@/components/upload/InviteForm";
 import { AdminLink } from "@/components/admin/AdminLink";
-import { TipJar } from "@/components/home/TipJar";
+import { TipLink } from "@/components/home/TipJar";
 import { RecentSeries } from "@/components/upload/RecentSeries";
 import { buttonVariants } from "@/components/ui/button";
 import { isKakaoInApp } from "@/lib/client/inapp";
@@ -15,6 +15,7 @@ import { currentViewer } from "@/lib/server/viewer";
 // v3.2(PC): lg(1024px~)에서는 왼쪽에 이름·소개, 오른쪽에 카드 칸(휴대폰 순서는 그대로 위 → 아래)
 // v3.5: 관리자 코드 세션이면 맨 아래에 작은 [관리자 화면] 링크(관리자에게만)
 // v3.6: 그 아래에 후원 카드(누구에게나). 카카오페이 송금 링크(TIP_URL)가 env에 없으면 카드가 없다
+// v3.9(2026-12-03 사용자): 큰 카드는 리포트 화면 맨 아래로 옮기고, 여기는 안내 링크 아래 작은 [☕ 후원하기] 링크만(TipLink)
 export default async function Home() {
   const [viewer, ua] = await Promise.all([currentViewer(), headers().then((h) => h.get("user-agent") ?? "")]);
   const invited = viewer !== null;
@@ -43,13 +44,12 @@ export default async function Home() {
             <InviteForm />
           </section>
         )}
-        {tip && <TipJar {...tip} />}
-        <Link
-          href="/about"
-          className="inline-flex min-h-11 items-center justify-self-center text-base text-muted-foreground underline underline-offset-4"
-        >
-          무엇이 어디로 가나요?
-        </Link>
+        <div className="grid min-w-0 justify-items-center">
+          <Link href="/about" className="inline-flex min-h-11 items-center text-base text-muted-foreground underline underline-offset-4">
+            무엇이 어디로 가나요?
+          </Link>
+          {tip && <TipLink {...tip} />}
+        </div>
         {viewer?.admin && <AdminLink className="justify-self-center" />}
       </div>
     </main>

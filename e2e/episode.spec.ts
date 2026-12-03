@@ -623,10 +623,47 @@ test.describe("AI 리포트", () => {
     expect(dialogs).toEqual([]);
   });
 
+  test("v3.9 리포트 화면 맨 아래([이미지로 저장] 다음)에 후원 카드: PC(마우스)는 QR만, 공유 화면에는 없다", async ({ page, context }) => {
+    await fakeApi(context, "done");
+    await page.goto(`/c/${ID}/report`);
+    const tip = page.getByRole("region", { name: /2천 원만 후원해 주세요/ });
+    await expect(tip).toContainText("이 리포트를 쓰는 데 AI 비용이 1~3달러 들었어요.");
+    await expect(tip.getByRole("img", { name: "카카오페이 송금 QR 코드" })).toBeVisible();
+    await expect(tip.getByRole("link", { name: "카카오페이로 2천 원 보내기" })).toBeHidden();
+    for (const gone of ["커피", "감사하겠습니다", "서버가 덜 울어요"]) await expect(tip).not.toContainText(gone);
+    // 리포트(#report-capture, 이미지 저장 영역 밖) → [이미지로 저장] → 후원 카드
+    const order = await page.evaluate(() => {
+      const [report, save, card] = ["report-capture", "image-save-title", "tip-title"].map((id) => document.getElementById(id));
+      if (!report || !save || !card) return false;
+      const after = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      return after(report, save) && after(save, card) && !report.contains(card);
+    });
+    expect(order).toBe(true);
+
+    await page.goto("/dev/preview/share");
+    await expect(page.getByText("잔소리하는 친구", { exact: true })).toBeVisible();
+    await expect(page.getByText(/후원/)).toHaveCount(0);
+  });
+
+  test.describe("v3.9 휴대폰(손가락)", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
+
+    test("리포트 화면 후원 카드는 카카오페이 버튼(새 창)만, QR은 숨긴다", async ({ page, context }) => {
+      await fakeApi(context, "done");
+      await page.goto(`/c/${ID}/report`);
+      const tip = page.getByRole("region", { name: /2천 원만 후원해 주세요/ });
+      const send = tip.getByRole("link", { name: "카카오페이로 2천 원 보내기" });
+      await expect(send).toHaveAttribute("href", "https://pay.example.test/analytalk");
+      await expect(send).toHaveAttribute("target", "_blank");
+      await expect(tip.getByRole("img", { name: "카카오페이 송금 QR 코드" })).toBeHidden();
+    });
+  });
+
   test("내용이 없는 리포트 화면은 상태 카드와 [대화 홈에서 진행 보기]를 보인다", async ({ page, context }) => {
     await fakeApi(context, "running");
     await page.goto(`/c/${ID}/report`);
     await expect(page.getByText("리포트 · AI가 대화를 읽는 중").or(page.getByText("리포트 · 쓰는 중"))).toBeVisible();
+    await expect(page.getByRole("region", { name: /후원/ })).toHaveCount(0);
     await expect(page.getByTestId("writing-indicator")).toBeVisible();
     await page.getByRole("link", { name: "대화 홈에서 진행 보기" }).click();
     await expect(page).toHaveURL(`/c/${ID}`);
