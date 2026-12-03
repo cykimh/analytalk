@@ -242,7 +242,9 @@ describe("CONCEPTS·TONES", () => {
       );
       expect(line.endsWith("예시와 구성 줄의 (예: …)는 모양만 보여 준다: 그 문장·비유·판정 문구를 헤드라인·제목·문단에 그대로 옮기지 않고 이 방 대화의 장면과 말로 새로 짓는다."), t).toBe(true);
       // report-32: 명대사 고르는 법은 사람 호출의 따로 한 줄(줄 그대로·m번호, 기간 전체에서 되풀이한 말이나 방이 크게 반응한 말)
-      expect(ins(payload("group", t), "people"), t).toContain("명대사(persona.quotes): 문단을 쓰기 전에 먼저 고른다.");
+      expect(ins(payload("group", t), "people"), t).toContain("명대사(persona.quotes): 그 사람다운 메시지를 줄에 적힌 그대로 그 줄의 m번호와 함께 옮긴다");
+      // report-33: '줄을 훑어'·'먼저 고른다'는 대화를 뒤지게 해 생각이 길어졌다(report-32 애정 실측)
+      expect(ins(payload("group", t), "people"), t).not.toMatch(/줄을 훑어|먼저 고른다|줄을 못 찾은/);
       expect(ins(payload("group", t), "people"), t).toContain("기간 전체에서 되풀이한 말이나 방이 크게 반응한 말. 첫머리 인사나 한두 글자 대답은 고르지 않는다");
     }
   });
@@ -279,7 +281,9 @@ describe("CONCEPTS·TONES", () => {
       expect(style).toContain(w);
     }
     // report-32(Fable 검토): 위로(담임)와 가른다 — 챙김 대신 버릇 덕질, 반장·확정 판정 대신 입덕 포인트·애칭(순위 없음), 공통 꼬리 대신 제 꼬리
-    expect(style).toContain("입덕 포인트는 다정함만이 아니다: 웃긴 말, 엉뚱한 말버릇, 오타, 뜬금없는 사진, 혼자 이어 가는 말 같은 그 사람만의 버릇을 먼저 찾는다.");
+    expect(style).toContain("입덕 포인트는 다정함만이 아니다: 웃긴 말, 엉뚱한 말버릇, 뜬금없는 사진, 혼자 이어 가는 말 같은 그 사람만의 버릇도 입덕 포인트다.");
+    // report-33(report-32 첫 실측 partial, 출력 6.5배): 대화를 뒤지게 하는 말(먼저 찾는다·오타)을 빼고 effort low
+    expect(style).not.toMatch(/먼저 찾는다|오타/);
     expect(style).toContain("판정: 회장은 멤버마다 입덕 포인트 하나와 팬덤 애칭 하나를 망설임 없이 정해 준다");
     expect(style).toContain("순위는 매기지 않는다: 모두가 최애다.");
     expect(style).toContain("친구·가족 방에서는 두 사람을 짝으로 엮거나 누가 누구를 좋아한다고 짐작하지 않고, 케미 온도 한 줄도 방 전체의 사이로 쓴다(연애·썸 방만 둘의 설렘을 덕질한다).");
@@ -383,7 +387,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-32");
+    expect(PROMPT_VERSION).toBe("2026-12-report-33");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -561,10 +565,10 @@ describe("buildRequest", () => {
     expect(instructionOf(countRequest(p)).length).toBe(longest);
   });
 
-  it("말투 7종 요청은 system·messages[0]이 같고 마지막 지시만 다르다(effort는 감독·매운맛만 low, v3.4.5·v3.7). 지시는 말투 라벨로 시작한다", () => {
+  it("말투 8종 요청은 system·messages[0]이 같고 마지막 지시만 다르다(effort는 감독·매운맛·애정만 low, v3.4.5·v3.7·report-33). 지시는 말투 라벨로 시작한다", () => {
     const reqs = PICKABLE_TONES.map((t) => buildRequest(payload("couple", t)));
     // 캐시는 한 리포트의 호출끼리만 읽는다(호출들은 말투가 같다). 말투끼리는 effort만 다를 수 있다
-    expect(reqs.map((r) => r.output_config?.effort)).toEqual(PICKABLE_TONES.map((t) => (t === "roast" || t === "spicy" ? "low" : "medium")));
+    expect(reqs.map((r) => r.output_config?.effort)).toEqual(PICKABLE_TONES.map((t) => (t === "roast" || t === "spicy" || t === "love" ? "low" : "medium")));
     const shared = (r: BetaMessageStreamParams) => ({
       system: r.system,
       model: r.model,
@@ -1164,7 +1168,7 @@ describe("buildRequest", () => {
     // report-32: 따로 한 줄(줄 그대로·m번호와 함께, 다듬지 않는다)
     expect(ins).toContain("사람마다 3~5개, 메시지가 적은 멤버도 3개다. 문단 근거 인용 개수와는 따로 센다.");
     expect(ins).toContain("그 사람다운 메시지를 줄에 적힌 그대로 그 줄의 m번호와 함께 옮긴다");
-    expect(ins).toContain("기억나는 대로 다듬어 쓰지 않는다: 줄을 못 찾은 말은 넣지 않는다.");
+    expect(ins).toContain("기억나는 대로 다듬어 쓰지 않는다.");
   });
 
   it("전부 보낸 대화는 '대화 전체 N개', 일부만 보냈으면 전체 중 몇 개를 고르게 골랐다고 알린다", () => {
