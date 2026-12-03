@@ -1232,6 +1232,56 @@ describe("validateReport", () => {
       expect(enough.content?.checks?.persona_filled).toBeUndefined();
     });
 
+    it("v3.8.1 근거로도 3개가 안 되면 그 섹션 본문에 따옴표로 남은 인용 중 그 사람이 보낸 말로 채운다. 다른 사람의 말·네 글자 미만·이미 있는 말은 빼고 긴 말부터", () => {
+      // 본문 인용: 철수의 말 둘(m0·m2), 민지의 말(빼야 한다), 짧은 말(뭐해, 빼야 한다). 근거·모델 명대사는 없다
+      const body = [
+        para("p1", '철수는 저녁마다 "오늘 뭐해?"로 연다. 민지가 "집에서 쉬는 중"이라고 하면 철수는 "영화 볼래?" 하고 받는다.'),
+        para("p2", '철수는 "뭐해"도 자주 쓴다.'),
+      ];
+      const r = run(report([{ ...sec("철수 카드", body, [], "철수", "nag_cards"), persona: full({ quotes: [] }) } as Section]));
+      expect(r.content!.sections[0].paragraphs.map((p) => p.text)).toEqual(body.map((p) => p.text));
+      expect(r.content!.sections[0].persona!.quotes).toEqual([
+        { msg_id: "m0", quote: "오늘 뭐해?", sender: "철수", at: "2026-10-01T20:00:00+09:00" },
+        { msg_id: "m2", quote: "영화 볼래?", sender: "철수", at: "2026-10-01T20:06:00+09:00" },
+      ]);
+      expect(r.content?.checks?.persona_filled).toBe(2);
+
+      // 근거로 하나(m0) 채운 뒤 본문에서 긴 말부터 3개까지: 주말에 등산 가자(m2) → 오늘 뭐해(이미 있다)·등산 가자(이미 있는 말 안에 든다) 건너뜀
+      // → 영화 볼래(m4). 배고파는 네 글자가 안 되고, 출근 싫어는 3개가 차서 못 들어간다
+      const lines: [string, string][] = [
+        ["철수", "오늘 뭐해?"],
+        ["민지", "집에서 쉬는 중"],
+        ["철수", "주말에 등산 가자"],
+        ["철수", "배고파 죽겠다"],
+        ["철수", "영화 볼래?"],
+        ["철수", "출근 싫어"],
+        ["민지", "좋아!"],
+      ];
+      const messages: ChatMessage[] = lines.map(([sender, text], id) => ({ id, ts: kst(1, 20, id), sender, kind: "text", text, line: id + 1 }));
+      const p = buildPayload({ messages, tone: "fact", concept: "couple", kind: "pair", tokenBudget: 1_000_000, tokensPerChar: 1 });
+      const card = {
+        ...sec(
+          "철수 카드",
+          [
+            para("p1", '철수는 "오늘 뭐해?"로 연다. "등산 가자"를 입에 달고 "주말에 등산 가자"도 던진다.', ["e1"]),
+            para("p2", '"영화 볼래?" 하고 묻고 "배고파"를 붙인다. "출근 싫어"도 한다. "오늘 뭐해"는 또 나온다.'),
+          ],
+          [ev("e1", "m0", "오늘 뭐해?")],
+          "철수",
+          "nag_cards",
+        ),
+        persona: full({ quotes: [] }),
+      } as Section;
+      const filled = validateReport(report([card]), payloadIndex(p), p.stats, { truncated: false, tone: "fact", members: p.members });
+      expect(filled.content!.sections[0].paragraphs.map((x) => x.text)).toEqual(card.paragraphs.map((x) => x.text));
+      expect(filled.content!.sections[0].persona!.quotes.map((q) => [q.msg_id, q.quote, q.sender])).toEqual([
+        ["m0", "오늘 뭐해?", "철수"],
+        ["m2", "주말에 등산 가자", "철수"],
+        ["m4", "영화 볼래?", "철수"],
+      ]);
+      expect(filled.content?.checks?.persona_filled).toBe(3);
+    });
+
     it("v3.7.1 명대사: 정규화해 두 글자가 안 되는 말(야·응 같은 한 글자 대답)은 빼고 persona_quote_short로 센다", () => {
       const quotes = [
         { msg_id: "m0", quote: "뭐" }, // 철수의 말 '오늘 뭐해?'의 한 글자

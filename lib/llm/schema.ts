@@ -125,7 +125,8 @@ export type DropReason = (typeof DROP_REASONS)[number];
  * - off_stage(v2.5): 다른 호출 몫의 구성이거나 앞 호출과 같은 사람이라 뺀 섹션 수(삭제율에 넣지 않는다)
  * - repeats(v3.3, 측정용·화면 없음, 모델 글의 구라 문자열이 든다): 리포트 문단(모델 글)에서 가장 많이 되풀이된 짧은 구(어절 1~3개, 공백 빼고 2~6자) 상위 3개와 횟수.
  *   따옴표 속 원문 인용·자리표시자·멤버 이름과 호칭이 든 구는 세지 않는다(2번 이상인 것만). 지우지 않고 세기만 한다
- * - persona_filled(report-28): 명대사가 3개가 안 돼 그 섹션의 원문 확인을 거친 근거(그 사람의 말)로 채운 수
+ * - persona_filled(report-28·v3.8.1): 명대사가 3개가 안 돼 그 섹션의 원문 확인을 거친 근거(그 사람의 말)나, v3.8.1부터는 본문에 따옴표로 남은
+ *   그 사람의 말로 채운 수
  */
 export type ValidationChecks = {
   relinked: number;

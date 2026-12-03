@@ -36,6 +36,8 @@
 // report-28(report-26·27 실측: 따옴표 뗀 인용 4·11개, 명대사 2·1·1 → 0·0·1): 사람 섹션 문장이 '<다른 멤버>가 …하면/하자/할 때 "…" 하고'처럼
 //   이름 뒤에 다른 사람이 움직인 장면을 닫는 이음이 있고 그 뒤로 이름이 없으면 인용은 섹션 주인의 말도 된다(afterClause).
 //   명대사가 3개가 안 되면 그 섹션의 원문 확인을 거친 근거 가운데 그 사람이 보낸 말로 3개까지 채운다(checks.persona_filled)
+// v3.8.1(report-28 실측: 명대사 3·1·1, 근거가 1개뿐인 섹션은 채울 것이 없었다): 근거로도 모자라면 그 섹션 본문에 따옴표로 남은 인용 중
+//   그 사람이 보낸 메시지 하나에 든 말(정규화 4자 이상, 긴 말부터, 이미 있는 명대사와 겹치는 말은 빼고)로 채운다(checks.persona_filled에 함께 센다)
 // v3.6(2026-12 report-21 실측: 연달아 보낸 두 메시지를 한 인용으로 옮기며 경계까지 썼다): 모델이 묶음 줄의 경계(BUNDLE_SEP " ¦ ")를 글에 옮겨 쓰면 빈칸 하나로 바꾼다.
 //   payload 본문의 "¦"는 모두 전각 "￤"로 바꿔 보내므로 모델 글의 "¦"는 늘 경계다. 따옴표 대조는 정규화가 기호를 지워 그대로 맞는다
 // v3.7.1(report-23 실측): 사람 섹션에서 앞 인용을 받아치는(…하면·…하자) 뒤 인용은 둘레에 이름이 없으면 섹션 주인의 말도 대 본다(speakersFor).
@@ -122,6 +124,8 @@ export const PERSONA_LIMITS = { interests: 5, values: 5, quotes: 5, insideJokes:
 const PERSONA_QUOTE_MIN = 2;
 /** report-28: 명대사가 이만큼 안 되면 그 섹션 근거 중 그 사람의 말로 채운다(지시는 3~5개) */
 export const PERSONA_QUOTE_FILL = 3;
+/** v3.8.1: 본문 인용으로 명대사를 채울 때의 글자 수 하한(정규화한 글자). 미안·운동 같은 짧은 말은 명대사로 약하다 */
+const PERSONA_FILL_BODY_MIN = 4;
 const length = (text: string) => Array.from(text).length;
 
 /** 마지막 구성(마무리) 섹션 몫으로 따로 남겨 두는 근거 수. 그 섹션이 쓰는 만큼만(많아야 이만큼) 남긴다 */
@@ -303,6 +307,25 @@ function unquoteUnmatched(text: string, corpus: Corpus, members: string[], owner
     out = out.slice(0, q.start) + out.slice(q.start + 1, q.end - 1) + out.slice(q.end);
   }
   return { text: out, unquoted: wrong.length };
+}
+
+/**
+ * v3.8.1: 검사를 마친 문단들에 따옴표로 남은 인용(원문과 맞은 것). 정규화해 PERSONA_FILL_BODY_MIN자 이상인 것만, 같은 말은 처음 것 하나,
+ * 긴 말부터(길이가 같으면 나온 차례). 명대사 채우기(personaOf)가 그 사람의 메시지에서 다시 찾는다
+ */
+function bodyQuotes(paragraphs: readonly Paragraph[]): { quote: string; nq: string }[] {
+  const seen = new Set<string>();
+  const out: { quote: string; nq: string }[] = [];
+  for (const p of paragraphs) {
+    for (const q of findQuotes(p.text).quotes.sort((a, b) => a.start - b.start)) {
+      const quote = toNewlines(q.quote).trim();
+      const nq = normalizeQuote(quote);
+      if (length(nq) < PERSONA_FILL_BODY_MIN || seen.has(nq)) continue;
+      seen.add(nq);
+      out.push({ quote, nq });
+    }
+  }
+  return out.sort((a, b) => length(b.nq) - length(a.nq));
 }
 
 /**
@@ -742,6 +765,7 @@ export function validateReport(
     raw: NonNullable<Report["sections"][number]["persona"]>,
     person: string,
     sectionEvidence: StoredSection["evidence"],
+    paragraphs: Paragraph[],
   ): StoredPersona | null => {
     const quotes: StoredQuote[] = [];
     for (const q of raw.quotes) {
@@ -765,6 +789,20 @@ export function validateReport(
       if (e.sender !== person || length(normalizeQuote(e.quote)) < PERSONA_QUOTE_MIN || quotes.some((x) => x.msg_id === e.msg_id)) continue;
       quotes.push({ msg_id: e.msg_id, quote: e.quote, sender: e.sender, at: e.at });
       checks.persona_filled = (checks.persona_filled ?? 0) + 1;
+    }
+    // v3.8.1: 그래도 모자라면 이 섹션 본문에 따옴표로 남은 인용 가운데 그 사람이 보낸 메시지 하나에 든 말로 채운다(report-28 실측: 근거가
+    // 1개뿐인 섹션은 1개에 그쳤다). 긴 말부터, 이미 있는 명대사와 같거나 그 안에 든 말은 건너뛰고, 그 말이 든 그 사람의 가장 이른 메시지를 단다
+    if (quotes.length < PERSONA_QUOTE_FILL) {
+      const own = lines().filter((x) => x.line.sender === person);
+      for (const { quote, nq } of bodyQuotes(paragraphs)) {
+        if (quotes.length >= PERSONA_QUOTE_FILL) break;
+        if (quotes.some((x) => normalizeQuote(x.quote).includes(nq) || nq.includes(normalizeQuote(x.quote)))) continue;
+        const hit = own.find((x) => !quotes.some((y) => y.msg_id === x.ref) && x.norm().includes(nq));
+        if (hit === undefined) continue;
+        const text = toNewlines(hit.line.text);
+        quotes.push({ msg_id: hit.ref, quote: text.includes(quote) ? quote : (originalSpan(text, nq) ?? quote), sender: person, at: hit.line.at });
+        checks.persona_filled = (checks.persona_filled ?? 0) + 1;
+      }
     }
     const title = personaTitle(raw.title);
     const persona: StoredPersona = {
@@ -799,7 +837,7 @@ export function validateReport(
     paragraphsOut += j.paragraphs.length;
     evidenceOut += evidence.length;
     const { persona: rawPersona, ...section } = j.section;
-    const persona = j.aboutPerson && rawPersona ? personaOf(rawPersona, section.about, j.wanted) : null;
+    const persona = j.aboutPerson && rawPersona ? personaOf(rawPersona, section.about, j.wanted, j.paragraphs) : null;
     return {
       ...section,
       part: parts.has(section.part) ? section.part : "",
