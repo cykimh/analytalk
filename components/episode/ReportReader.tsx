@@ -10,11 +10,12 @@ import { KpiPolaroids } from "@/components/stats/KpiPolaroids";
 import { buttonVariants } from "@/components/ui/button";
 import { CoverStickers } from "./CoverStickers";
 import { ImageSave } from "./ImageSave";
-import { AI_NOTICE, type ConversationView, memberTargets, personSections, reportPhase, SAFETY_HELP, SERIES_TITLE } from "./model";
+import { AI_NOTICE, type ConversationView, isActive, memberTargets, personSections, reportPhase, SAFETY_HELP, SERIES_TITLE } from "./model";
 import { blocking, PageFrame, PageState, ReportCapture } from "./PageState";
 import { ReportView } from "./ReportView";
 import { ShareButton } from "./SharePanel";
 import { useConversation } from "./useConversation";
+import { WritingIndicator } from "./WritingIndicator";
 
 /** 불러온 대화로 그린 리포트 화면(데이터는 ReportReader·dev 미리보기가 넣는다) */
 export function ReportReaderView({
@@ -67,6 +68,7 @@ export function ReportReaderView({
       ) : (
         <Paper tilt="left" tape={tapeAt(0)} className="grid gap-3 pt-6 text-base">
           <p className="text-base font-bold">리포트 · {reportPhase(status, false)}</p>
+          {isActive(status) && <WritingIndicator />}
           {status === "safety" && <p>{SAFETY_HELP}</p>}
           <Link href={`/c/${id}`} className={buttonVariants({ variant: "outline", className: "justify-self-start" })}>
             대화 홈에서 진행 보기

@@ -268,6 +268,49 @@
     background-position: 0 var(--lined-offset, 0.5rem);
   }
 
+  /* v3.8 리포트를 쓰는 동안(WritingIndicator): 파스텔 줄이 왼쪽부터 차례로 그어지고(0.6초 간격), 셋 다 그은 뒤 같은 차례로 흐려지며 되풀이한다.
+     연필은 쓰는 것처럼 살짝 까딱인다. 움직임을 줄이는 설정이면 다 그은 줄과 멈춘 연필만 */
+  .writing-stroke {
+    transform-origin: left center;
+    animation: writing-stroke 3.6s ease-in-out infinite both;
+  }
+  .writing-pen {
+    transform-origin: 20% 80%;
+    animation: writing-pen 0.5s ease-in-out infinite alternate;
+  }
+  @keyframes writing-stroke {
+    0% {
+      transform: scaleX(0);
+      opacity: 1;
+    }
+    22% {
+      transform: scaleX(1);
+      opacity: 1;
+    }
+    80% {
+      transform: scaleX(1);
+      opacity: 1;
+    }
+    100% {
+      transform: scaleX(1);
+      opacity: 0;
+    }
+  }
+  @keyframes writing-pen {
+    from {
+      rotate: -8deg;
+    }
+    to {
+      rotate: 6deg;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .writing-stroke,
+    .writing-pen {
+      animation: none;
+    }
+  }
+
   /* 크레파스 막대: 단색 위에 밀랍 같은 흰 결(SVG 노이즈)을 얹고, 모서리는 고르지 않게 */
   .crayon {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.6 0 0 0 -0.92'/%3E%3C/filter%3E%3Crect width='96' height='96' filter='url(%23n)'/%3E%3C/svg%3E");

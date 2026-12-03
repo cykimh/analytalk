@@ -1,6 +1,6 @@
 "use client";
 
-// /c/[id] 대화 홈: 표지(제목·스티커·읽은 범위·삭제 예정일) + 폴라로이드 → AI 리포트 카드(상태·진행 메모·[리포트 읽기]·[다시 쓰기]) → 공유 → 통계 → [지금 삭제].
+// /c/[id] 대화 홈: 표지(제목·스티커·읽은 범위·삭제 예정일) + 폴라로이드 → AI 리포트 카드(상태·쓰는 중 움직임·진행 메모·[리포트 읽기]·[다시 쓰기]) → 공유 → 통계 → [지금 삭제].
 // 표지와 폴라로이드만 #report-capture 안이다. 버튼이 든 리포트 카드·공유·삭제는 그 바깥 아래에 둔다(DESIGN.md).
 // 만들면 바로 이 화면으로 온다. 탭을 다시 열어도 API에서 상태를 불러오고, 쓰는 동안 폴링해 끝나면 [리포트 읽기]를 연다.
 import Link from "next/link";
@@ -38,6 +38,7 @@ import { blocking, PageFrame, PageState, ReportCapture } from "./PageState";
 import { SharePanel } from "./SharePanel";
 import { StatText } from "./StatText";
 import { useConversation } from "./useConversation";
+import { WritingIndicator } from "./WritingIndicator";
 
 /** 가장 최근 읽기 메모 한 줄(채운 뒤 빈 것은 건너뛴다). 인용·본문은 이 화면에 나오지 않는다 */
 function latestNote(notes: Note[], stats: ChatStats): Note | null {
@@ -86,6 +87,7 @@ function ReportCard({
       <p className="text-base leading-tight text-ink-soft">{reportPhase(status, note !== null)}</p>
       {isActive(status) && (
         <>
+          <WritingIndicator />
           {note && (
             <p className="text-base leading-relaxed wrap-anywhere">
               <StatText text={note.note} stats={c.stats} />

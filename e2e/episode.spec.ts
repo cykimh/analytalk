@@ -489,6 +489,10 @@ test.describe("AI 리포트", () => {
     await expect(reportCard(page)).toContainText("AI가 대화를 읽는 중");
     await expect(reportCard(page)).toContainText("창을 닫아도 서버에서 계속 써요.");
     await expect(page.getByRole("link", { name: "리포트 읽기" })).toHaveCount(0);
+    // v3.8 쓰는 동안 움직임(장식이라 읽기 트리에는 없다)
+    const writing = reportCard(page).getByTestId("writing-indicator");
+    await expect(writing).toBeVisible();
+    await expect(writing).toHaveAttribute("aria-hidden", "true");
 
     api.progress = [{ range: "10-01~10-03", note: "저녁마다 이야기했다" }];
     await expect(reportCard(page)).toContainText("쓰는 중", { timeout: 10_000 });
@@ -502,6 +506,7 @@ test.describe("AI 리포트", () => {
     api.status = "done";
     await expect(reportCard(page)).toContainText("다 썼어요", { timeout: 10_000 });
     await expect(reportCard(page)).not.toContainText("창을 닫아도");
+    await expect(writing).toHaveCount(0);
     await reportCard(page).getByRole("link", { name: "리포트 읽기" }).click();
     await expect(page).toHaveURL(`/c/${ID}/report`);
     await expect(page.getByRole("heading", { level: 1, name: "리포트 헤드라인" })).toBeVisible();
@@ -622,6 +627,7 @@ test.describe("AI 리포트", () => {
     await fakeApi(context, "running");
     await page.goto(`/c/${ID}/report`);
     await expect(page.getByText("리포트 · AI가 대화를 읽는 중").or(page.getByText("리포트 · 쓰는 중"))).toBeVisible();
+    await expect(page.getByTestId("writing-indicator")).toBeVisible();
     await page.getByRole("link", { name: "대화 홈에서 진행 보기" }).click();
     await expect(page).toHaveURL(`/c/${ID}`);
   });
