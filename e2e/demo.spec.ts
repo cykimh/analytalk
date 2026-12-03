@@ -3,10 +3,16 @@ import { expectNoHorizontalScroll } from "./helpers";
 
 // v2.8 /demo: 초대 코드 없이(쿠키 없음) 보는 데모 리포트. 가짜 단톡방으로 만든 정적 리포트라 API를 부르지 않는다
 
-test("안내 페이지의 [데모 리포트 보기]로 초대 코드 없이 /demo를 연다. 처음 화면에는 그 버튼이 없다(v3.6)", async ({ page }) => {
+test("안내 페이지의 [데모 리포트 보기]와 처음 화면의 작은 [샘플 리포트 보기](v3.11)로 초대 코드 없이 /demo를 연다. 처음 화면에 큰 데모 버튼은 없다(v3.6)", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByLabel("초대 코드")).toBeVisible();
   await expect(page.getByRole("link", { name: "데모 리포트 보기" })).toHaveCount(0);
+  // v3.11: 소개 아래 안심 한 줄(/about의 요약)
+  await expect(page.getByText("🔒 대화 파일은 브라우저 밖으로 나가지 않아요. 리포트를 만들 때 보내는 본문은 전화번호·계좌 같은 걸 가리고, 서버에 저장하지 않아요.")).toBeVisible();
+  const sample = page.getByRole("link", { name: "샘플 리포트 보기" });
+  await expect(sample).not.toHaveClass(/bg-primary/);
+  await sample.click();
+  await expect(page).toHaveURL("/demo");
   await page.goto("/about");
   await page.getByRole("link", { name: "데모 리포트 보기" }).click();
   await expect(page).toHaveURL("/demo");
