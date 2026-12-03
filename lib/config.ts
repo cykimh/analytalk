@@ -28,7 +28,7 @@ export function inputTokenBudgetFor(model: string): number {
   const hit = INPUT_TOKEN_BUDGET_BY_MODEL.find(([id]) => model === id || model.startsWith(`${id}-`));
   return hit ? hit[1] : FALLBACK_INPUT_TOKEN_BUDGET;
 }
-export const PROMPT_RESERVE_TOKENS = 12_500; // system 프롬프트·리포트 지시 몫(토큰 어림, v2.2 말투별 구성으로 6000 → 7000, v2.3 문단 길이 예시로 7000 → 8000, v2.4 판정 지시·세 부분 구성으로 8000 → 9000, v2.7 묶음 줄·접은 표시 데이터 계약으로 9000 → 9500, v2.8·v2.9 케미 온도·페르소나·관계 카드 출력 설명으로 9500 → 10500, v3.3 반복 줄이기·말버릇 몫·별명 칩·호칭 지도 설명과 그 밖의 멤버 12명 기호 목록으로 10500 → 12000, v3.7.1 공통 줄(판정만 틀려도 됨·예시는 모양만)·명대사 기준으로 12000 → 12500. 가장 긴 것(감독 개인별 호출)은 약 12,250자). <stats>(호칭 지도 포함)는 promptStatsTokens가 따로 센다. 정확한 값은 countTokens로 확인한다
+export const PROMPT_RESERVE_TOKENS = 13_000; // system 프롬프트·리포트 지시 몫(토큰 어림, v2.2 말투별 구성으로 6000 → 7000, v2.3 문단 길이 예시로 7000 → 8000, v2.4 판정 지시·세 부분 구성으로 8000 → 9000, v2.7 묶음 줄·접은 표시 데이터 계약으로 9000 → 9500, v2.8·v2.9 케미 온도·페르소나·관계 카드 출력 설명으로 9500 → 10500, v3.3 반복 줄이기·말버릇 몫·별명 칩·호칭 지도 설명과 그 밖의 멤버 12명 기호 목록으로 10500 → 12000, v3.7.1 공통 줄(판정만 틀려도 됨·예시는 모양만)·명대사 기준으로 12000 → 12500, report-29 반복 줄이기의 최상급·'먼저' 한도로 12500 → 13000. 가장 긴 것(감독 개인별 호출)은 약 12,650자). <stats>(호칭 지도 포함)는 promptStatsTokens가 따로 센다. 정확한 값은 countTokens로 확인한다
 
 // 모델에게 보여 주는 통계 요약(statsForPrompt). 서버의 자리표시자 해석은 전체 stats를 쓴다
 export const PROMPT_STATS_MAX_PEOPLE = 12;

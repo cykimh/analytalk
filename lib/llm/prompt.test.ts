@@ -335,7 +335,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-28");
+    expect(PROMPT_VERSION).toBe("2026-12-report-29");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -432,6 +432,8 @@ describe("buildRequest", () => {
         expect(habit).toContain("같은 맺음말·리액션 한 줄을 섹션·문단마다 되풀이하지 않는다.");
         if (isPeoplePart(c.part)) expect(habit).toContain("하나·둘·셋 번호 틀로 사람마다 같은 모양을 찍어 내지 않는다. 번호를 붙이면 순서대로 쓴다.");
         else expect(habit).not.toContain("번호 틀");
+        // report-29: 지시(말투 인물·예시·구성 줄)가 '제일 먼저'·'가장 먼저'를 견본으로 보이지 않는다(system이 막는 말)
+        expect(body, `${t} ${c.part}`).not.toMatch(/제일 먼저|가장 먼저/);
       });
       for (const [phrase, n] of used) expect(n, `${t} ${phrase}`).toBeLessThanOrEqual(2);
     }
@@ -442,6 +444,10 @@ describe("buildRequest", () => {
     expect(s).toContain("## 반복 줄이기");
     expect(s).toContain("문단 앞에 번호(첫째·둘째, 첫 번째·두 번째)를 붙이면 그 순서대로 쓴다.");
     expect(s).toContain("모든 사람을 같은 번호 틀(하나·둘·셋)로 찍어 내지 않는다.");
+    // report-29(v3.8.1 보통맛 실측: '제일'·'가장' 24번, '먼저' 14번, 제목 '제일 먼저 사과한다'): 최상급·'먼저'는 섹션마다 한도
+    expect(s).toContain("최상급 '제일'·'가장'은 섹션 하나(제목·문단·페르소나 합쳐)에 한 번까지, 헤드라인·dek·케미 온도 한 줄·관계 카드에는 안 쓴다.");
+    expect(s).toContain("판정을 '이 방에서 제일 ~한 사람' 틀로 대신하지 않고 장면·비교·별명·비유로 내린다");
+    expect(s).toContain("'먼저'는 섹션 하나에 두 번까지, '제일 먼저'·'가장 먼저'는 안 쓴다.");
     // 잔소리 카드는 '잔소리 하나·둘·셋 + 인정' 틀을 시키지 않는다
     const cards = ins(hugePayload("fact"), "people").split("\n").find((l) => l.startsWith("- nag_cards "))!;
     expect(cards).not.toContain("+ 인정 1");
