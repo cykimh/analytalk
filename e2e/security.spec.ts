@@ -33,11 +33,11 @@ async function watchCsp(page: Page): Promise<string[]> {
 
 const next = (page: Page) => page.getByRole("button", { name: "다음", exact: true });
 
-/** 읽은 내용·이름 정리(한 화면, 기본 이름) → 방 종류·맵기 → 보낼 내용 확인 */
+/** 읽은 내용·이름 정리(한 화면, 기본 이름) → 방 종류·말투 → 보낼 내용 확인 */
 async function toReview(page: Page) {
   await expect(page.getByRole("heading", { name: "이름 정리" })).toBeVisible();
   await next(page).click();
-  await expect(page.getByRole("heading", { name: "방 종류와 맵기" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "방 종류와 말투" })).toBeVisible();
   await next(page).click();
   await expect(page.getByRole("heading", { name: "보낼 내용 확인" })).toBeVisible({ timeout: 15_000 });
 }

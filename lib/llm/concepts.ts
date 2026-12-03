@@ -9,6 +9,9 @@
 // v3.7(2026-12-02 사용자: "위로부터 쌍욕까지 매운맛 강도로 선택"): 고르기 화면은 말투 대신 맵기 5단계(SPICE_LADDER)다.
 //   단계마다 말투 하나: 위로=warm, 순한맛=show, 보통맛=fact(기본), 매운맛=spicy(새로, 팩폭하는 친구), 쌍욕=roast.
 //   docu·detective는 고르기 화면에서만 빠지고 서버는 계속 받는다(PICKABLE_TONES: 배포 사이 예전 화면·재시도 페이로드·평가 스크립트)
+// v3.10(2026-12-03 사용자: "맵기 말고 위로·중계·잔소리·매운맛·쌍욕으로, 추가로 애정"): 고르기 화면은 말투 6단계(TONE_LADDER)다.
+//   단계 이름을 맛에서 말투 이름으로 바꾸고(순한맛 → 중계, 보통맛 → 잔소리), 맨 위에 애정=love(팬클럽 회장)를 더했다.
+//   고르기·확인 화면 줄의 인물은 단계 이름과 겹치지 않게 줄인 LADDER_WHO, 표지·공유·OG는 그대로 TONES[tone].label
 
 export type Concept = "group" | "couple";
 
@@ -21,23 +24,33 @@ export const CONCEPTS: Record<Concept, { title: string }> = {
  * 저장된 리포트가 가질 수 있는 말투 전부. 모두 방 밖의 제3자가 바라본 컨셉이다(v2.1).
  * fact·warm·show는 예전 행·최근 목록과 호환하려고 키를 그대로 두고 뜻만 바꿨다. DB check·최근 목록 검사가 이 목록을 쓴다
  */
-export const TONE_KEYS = ["fact", "warm", "show", "docu", "detective", "record", "roast", "spicy"] as const;
+export const TONE_KEYS = ["fact", "warm", "show", "docu", "detective", "record", "roast", "spicy", "love"] as const;
 export type Tone = (typeof TONE_KEYS)[number];
 /**
- * 새 리포트로 받는 말투(v2.3, v3.4 roast, v3.7 spicy). 페이로드 검사(zod)·지시(TONE_GUIDES)·시그니처가 이 목록을 쓰고,
- * 새 요청에 record가 오면 400으로 거절한다. 고르기 화면에 보이는 것은 SPICE_LADDER 다섯뿐이다(docu·detective는 받기만 한다)
+ * 새 리포트로 받는 말투(v2.3, v3.4 roast, v3.7 spicy, v3.10 love). 페이로드 검사(zod)·지시(TONE_GUIDES)·시그니처가 이 목록을 쓰고,
+ * 새 요청에 record가 오면 400으로 거절한다. 고르기 화면에 보이는 것은 TONE_LADDER 여섯뿐이다(docu·detective는 받기만 한다)
  */
-export const PICKABLE_TONES = ["fact", "roast", "warm", "show", "docu", "detective", "spicy"] as const;
+export const PICKABLE_TONES = ["fact", "roast", "warm", "show", "docu", "detective", "spicy", "love"] as const;
 export type PickableTone = (typeof PICKABLE_TONES)[number];
 export const DEFAULT_TONE: PickableTone = "fact";
 
 /**
- * 고르기 화면의 맵기 5단계(v3.7). 순서가 화면 순서(순한 것 → 매운 것)이고, 단계 이름(SPICE_NAME)은 고르기·확인 화면에서만 쓴다.
- * 표지·공유 제목·OG·내 연재는 인물 이름(TONES[tone].label)을 그대로 보인다(공유 미리보기에 '쌍욕'만 덩그러니 보이지 않게)
+ * 고르기 화면의 말투 6단계(v3.7 맵기 5단계 → v3.10). 순서가 화면 순서(사랑스러운 것 → 센 것)이고, 단계 이름(LADDER_NAME)과
+ * 줄의 짧은 인물(LADDER_WHO)은 고르기·확인 화면에서만 쓴다. 표지·공유 제목·OG·내 연재는 인물 이름(TONES[tone].label)을 그대로 보인다
+ * (공유 미리보기에 '쌍욕'만 덩그러니 보이지 않게)
  */
-export const SPICE_LADDER = ["warm", "show", "fact", "spicy", "roast"] as const satisfies readonly PickableTone[];
-export type SpiceTone = (typeof SPICE_LADDER)[number];
-export const SPICE_NAME: Record<SpiceTone, string> = { warm: "위로", show: "순한맛", fact: "보통맛", spicy: "매운맛", roast: "쌍욕" };
+export const TONE_LADDER = ["love", "warm", "show", "fact", "spicy", "roast"] as const satisfies readonly PickableTone[];
+export type LadderTone = (typeof TONE_LADDER)[number];
+export const LADDER_NAME: Record<LadderTone, string> = { love: "애정", warm: "위로", show: "중계", fact: "잔소리", spicy: "매운맛", roast: "쌍욕" };
+/** 고르기·확인 화면 줄의 인물(단계 이름과 겹치는 말은 뺀다: '중계 · 예능 MC 중계' → '중계 · 예능 MC') */
+export const LADDER_WHO: Record<LadderTone, string> = {
+  love: "팬클럽 회장",
+  warm: "담임 선생님",
+  show: "예능 MC",
+  fact: "오랜 친구",
+  spicy: "팩폭하는 친구",
+  roast: "감독",
+};
 
 /**
  * 구성의 자리(v2.4). 모든 말투가 같은 뼈대를 쓴다: 인트로 종합(intro, 섹션 1~2개) → 개인별(people: 상위 멤버마다 섹션 하나,
@@ -73,6 +86,14 @@ const PARTS = {
     { key: "spicy_cards", title: "사람별 팩폭 카드", stage: "people" },
     { key: "spicy_others", title: "그 밖의 멤버 한 줄 팩폭", stage: "others" },
     { key: "spicy_last", title: "마지막 팩폭", stage: "outro" },
+  ],
+  // v3.10 팬클럽 회장(애정): 이 방의 1호 팬이 멤버를 최애처럼 덕질한다. 놀림·조언 없이 사랑스러운 순간만
+  love: [
+    { key: "love_open", title: "팬카페 개설 공지", stage: "intro" },
+    { key: "love_room", title: "이 방 입덕 포인트", stage: "intro" },
+    { key: "love_cards", title: "멤버별 최애 카드", stage: "people" },
+    { key: "love_others", title: "그 밖의 멤버 한 줄 영업", stage: "others" },
+    { key: "love_letter", title: "팬레터", stage: "outro" },
   ],
   // 담임 선생님: 예전 warm 행과 평가 기록이 이어지게 키(care_*)는 그대로 둔다
   warm: [
@@ -126,6 +147,7 @@ export const TONES: Record<Tone, { label: string; parts: readonly Part[] }> = {
   fact: { label: "잔소리하는 친구", parts: PARTS.fact },
   roast: { label: "쌍욕하는 감독", parts: PARTS.roast },
   spicy: { label: "팩폭하는 친구", parts: PARTS.spicy },
+  love: { label: "팬클럽 회장", parts: PARTS.love },
   warm: { label: "담임 선생님", parts: PARTS.warm },
   show: { label: "예능 MC 중계", parts: PARTS.show },
   docu: { label: "자연 다큐 내레이터", parts: PARTS.docu },

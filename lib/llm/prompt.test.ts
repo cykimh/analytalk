@@ -6,7 +6,7 @@ import { buildPayload, legendText, type Payload } from "@/lib/payload/build";
 import { STAT_PATHS } from "@/lib/stats/paths";
 import { statsForPrompt } from "@/lib/stats/view";
 import { syntheticGroupChat } from "@/test/syntheticChat";
-import { CONCEPTS, DEFAULT_TONE, PICKABLE_TONES, type PickableTone, SPICE_LADDER, SPICE_NAME, TONE_KEYS, TONES, type Tone } from "./concepts";
+import { CONCEPTS, DEFAULT_TONE, LADDER_NAME, LADDER_WHO, PICKABLE_TONES, type PickableTone, TONE_KEYS, TONE_LADDER, TONES, type Tone } from "./concepts";
 import { memberCodes, readBlock } from "@/lib/payload/build";
 import { isBanned } from "@/lib/payload/banned";
 /** transcript에 한 줄이라도 쓴 범례 기호 */
@@ -89,14 +89,14 @@ const eightPayload = (tone: PickableTone = "show") =>
   buildPayload({ messages: syntheticGroupChat(8, 60), tone, concept: "group", kind: "group", tokenBudget: 200_000, tokensPerChar: 1 });
 
 describe("CONCEPTS·TONES", () => {
-  it("컨셉 제목 2개, 받는 제3자 말투 7개(v2.3: 담임 선생님으로 합침, v3.4 쌍욕하는 감독, v3.7 팩폭하는 친구, 기본 fact)", () => {
+  it("컨셉 제목 2개, 받는 제3자 말투 8개(v2.3: 담임 선생님으로 합침, v3.4 쌍욕하는 감독, v3.7 팩폭하는 친구, v3.10 팬클럽 회장, 기본 fact)", () => {
     expect(CONCEPTS.group.title).toBe("친구·가족 단톡방");
     expect(CONCEPTS.couple.title).toBe("연애·썸");
-    expect(PICKABLE_TONES).toEqual(["fact", "roast", "warm", "show", "docu", "detective", "spicy"]);
-    expect(PICKABLE_TONES.map((t) => TONES[t].label)).toEqual(["잔소리하는 친구", "쌍욕하는 감독", "담임 선생님", "예능 MC 중계", "자연 다큐 내레이터", "탐정 사건 보고서", "팩폭하는 친구"]);
+    expect(PICKABLE_TONES).toEqual(["fact", "roast", "warm", "show", "docu", "detective", "spicy", "love"]);
+    expect(PICKABLE_TONES.map((t) => TONES[t].label)).toEqual(["잔소리하는 친구", "쌍욕하는 감독", "담임 선생님", "예능 MC 중계", "자연 다큐 내레이터", "탐정 사건 보고서", "팩폭하는 친구", "팬클럽 회장"]);
     expect(DEFAULT_TONE).toBe("fact");
-    // 저장된 행이 가질 수 있는 키 8개(DB check·최근 목록, v3.4 roast, v3.7 spicy). 예전 record 리포트도 '담임 선생님'으로 보인다
-    expect(TONE_KEYS).toEqual(["fact", "warm", "show", "docu", "detective", "record", "roast", "spicy"]);
+    // 저장된 행이 가질 수 있는 키 9개(DB check·최근 목록, v3.4 roast, v3.7 spicy, v3.10 love). 예전 record 리포트도 '담임 선생님'으로 보인다
+    expect(TONE_KEYS).toEqual(["fact", "warm", "show", "docu", "detective", "record", "roast", "spicy", "love"]);
     expect(TONES.record.label).toBe("담임 선생님");
   });
 
@@ -240,18 +240,47 @@ describe("CONCEPTS·TONES", () => {
     }
   });
 
-  it("v3.7 맵기 5단계: 고르기 화면 순서(순한 것 → 매운 것)와 단계 이름. 사다리 ⊂ 받는 말투 ⊂ 저장 키, 기본(보통맛)은 사다리 안", () => {
-    expect(SPICE_LADDER).toEqual(["warm", "show", "fact", "spicy", "roast"]);
-    expect(SPICE_LADDER.map((t) => `${SPICE_NAME[t]} · ${TONES[t].label}`)).toEqual([
+  it("v3.10 말투 6단계(맵기 5단계에서): 고르기 화면 순서(사랑스러운 것 → 센 것)와 단계 이름·짧은 인물. 사다리 ⊂ 받는 말투 ⊂ 저장 키, 기본(잔소리)은 사다리 안", () => {
+    expect(TONE_LADDER).toEqual(["love", "warm", "show", "fact", "spicy", "roast"]);
+    expect(TONE_LADDER.map((t) => `${LADDER_NAME[t]} · ${LADDER_WHO[t]}`)).toEqual([
+      "애정 · 팬클럽 회장",
       "위로 · 담임 선생님",
-      "순한맛 · 예능 MC 중계",
-      "보통맛 · 잔소리하는 친구",
+      "중계 · 예능 MC",
+      "잔소리 · 오랜 친구",
       "매운맛 · 팩폭하는 친구",
-      "쌍욕 · 쌍욕하는 감독",
+      "쌍욕 · 감독",
     ]);
-    for (const t of SPICE_LADDER) expect(PICKABLE_TONES).toContain(t);
+    // 표지·공유·OG의 인물 이름은 그대로다(고르기 화면만 바뀐다)
+    expect(TONE_LADDER.map((t) => TONES[t].label)).toEqual(["팬클럽 회장", "담임 선생님", "예능 MC 중계", "잔소리하는 친구", "팩폭하는 친구", "쌍욕하는 감독"]);
+    for (const t of TONE_LADDER) expect(PICKABLE_TONES).toContain(t);
     for (const t of PICKABLE_TONES) expect(TONE_KEYS).toContain(t);
-    expect(SPICE_LADDER).toContain(DEFAULT_TONE);
+    expect(TONE_LADDER).toContain(DEFAULT_TONE);
+    expect(DEFAULT_TONE).toBe("fact");
+  });
+
+  it("v3.10 애정(팬클럽 회장): 들뜬 해요체로 덕질, 욕·놀림·조언 없음, 친구·가족은 연애 감정으로 몰지 않음, 구성은 공지 → 입덕 포인트 → 최애 카드 → 한 줄 영업 → 팬레터", () => {
+    expect(TONES.love.parts.map((x) => [x.key, x.title, x.stage])).toEqual([
+      ["love_open", "팬카페 개설 공지", "intro"],
+      ["love_room", "이 방 입덕 포인트", "intro"],
+      ["love_cards", "멤버별 최애 카드", "people"],
+      ["love_others", "그 밖의 멤버 한 줄 영업", "others"],
+      ["love_letter", "팬레터", "outro"],
+    ]);
+    const style = ins(payload("group", "love"), "intro").split("\n")[1];
+    expect(style.startsWith("팬클럽 회장.")).toBe(true);
+    for (const w of ["최애처럼 덕질한다", "들뜬 해요체", "멤버는 늘 이름으로 부르는 3인칭이다(팬레터 말고는 멤버에게 말을 걸지 않는다)", "조언·당부·잔소리는 하지 않는다", "놀림·디스는 없고", "연애 감정으로 몰지 않는다(연애·썸 방은 둘의 설레는 순간을 마음껏 덕질한다)"]) {
+      expect(style).toContain(w);
+    }
+    expect(style).toContain("욕: 이 말투는 욕·비속어·낮춤말을 한 마디도 쓰지 않고, 놀림·디스도 하지 않는다.");
+    // 잔소리·팩폭 전용 줄(반말 말끝·3인칭 잔소리)은 붙지 않는다
+    expect(style).not.toContain("잔소리·팩폭은 방 밖에서");
+    const people = ins(hugePayload("love"), "people");
+    expect(people).toContain("제목은 그 사람 이름을 주어로 쓴 사랑스러운 한 줄");
+    expect(people).toContain("아쉬운 점·조언·당부는 쓰지 않는다.");
+    const outro = ins(hugePayload("love"), "outro");
+    expect(outro).toContain("회장이 이 방 멤버 모두에게 쓰는 팬레터.");
+    expect(outro).toContain("이 섹션만 방 밖의 관찰자가 멤버들을 이름으로 불러 모두에게 직접 말을 건네도 된다");
+    expect(SIGNATURES.love).toEqual(["심쿵", "입덕 포인트", "사랑둥이", "귀여워요"]);
   });
 
   it("report-20 감독: 세는 규칙 없이 돌려 쓸 욕 목록, 문장마다 쌍욕, 끝에 정을 남기는 반전 금지, 제목에 이름. 생각은 low", () => {
@@ -335,7 +364,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-30");
+    expect(PROMPT_VERSION).toBe("2026-12-report-31");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -881,12 +910,12 @@ describe("buildRequest", () => {
   });
 
   it("분량·숫자 줄(v2.5, 호출마다): 그 호출의 섹션 수, 문단마다 4~7문장 250~400자(적어도 250자), 본문 하한·상한, 인용 섹션마다·이번 응답 몫, 마무리 몫", () => {
-    const closing = { fact: "nag_last", roast: "roast_outro", warm: "care_letter", show: "show_close", docu: "docu_outro", detective: "case_verdict", spicy: "spicy_last" };
+    const closing = { fact: "nag_last", roast: "roast_outro", warm: "care_letter", show: "show_close", docu: "docu_outro", detective: "case_verdict", spicy: "spicy_last", love: "love_letter" };
     const paragraphRule =
       "섹션마다 문단 수는 구성 줄에 적힌 대로다. 문단 하나는 4~7문장, 250~400자다. 문단마다 적어도 250자를 쓴다: 한두 문장으로 짧게 끝내지 말고 장면 → 근거(인용) → 그 말투의 판정·리액션 → 앞뒤 흐름이나 다른 멤버의 반응을 이어서 한 문단을 채운다(예시가 문단 하나의 길이다).";
     for (const t of PICKABLE_TONES) {
       const p = longPair(t);
-      const outro = t === "fact" || t === "roast" || t === "spicy" ? 1 : 2;
+      const outro = t === "fact" || t === "roast" || t === "spicy" || t === "love" ? 1 : 2;
       const [s1, s2, s3] = quoteShares([2, 2, outro], VOLUMES.full);
       expect(ins(p, "intro")).toContain(`분량: 이번 응답은 인트로 섹션 2개다. ${paragraphRule} 이번 응답의 본문(문단 글)은 적어도 2,000자, 많아야 4,000자다. 근거 인용은 섹션마다 1~3개, 이번 응답 전체 ${s1}개 이하.`);
       expect(ins(p, "people")).toContain(`분량: 이번 응답은 개인별 섹션 2개다(사람 2명). ${paragraphRule} 이번 응답의 본문(문단 글)은 적어도 2,500자, 많아야 5,600자다. 근거 인용은 섹션마다 1~3개, 이번 응답 전체 ${s2}개 이하.`);

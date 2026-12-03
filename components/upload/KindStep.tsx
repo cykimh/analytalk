@@ -7,7 +7,9 @@
 // v3.7(2026-12-02 사용자 "위로부터 쌍욕까지 매운맛 강도로 선택"): 말투 대신 맵기 5단계(SPICE_LADDER)를 한 줄에 하나씩 순한 것 → 매운 것 순서로.
 // 줄은 이름만: 이모지 + 단계 이름(굵게) · 인물 이름(예: 🌶️ 매운맛 · 팩폭하는 친구). 기본은 보통맛(잔소리하는 친구).
 // 2열이면 다섯이 1|2 / 3|4 / 5로 지그재그가 되어 순서가 안 읽혀서 한 열로 둔다
-import { type PickableTone, SPICE_LADDER, SPICE_NAME, TONES } from "@/lib/llm/concepts";
+// v3.10(2026-12-03 사용자 "맵기 말고 위로·중계·잔소리·매운맛·쌍욕으로, 추가로 애정"): 제목 "방 종류와 말투", 묶음 이름 "말투", 6단계(TONE_LADDER).
+// 줄은 이모지 + 단계 이름(굵게) · 짧은 인물(LADDER_WHO, 예: 🙄 잔소리 · 오랜 친구). 기본은 잔소리 그대로
+import { LADDER_NAME, LADDER_WHO, type PickableTone, TONE_LADDER } from "@/lib/llm/concepts";
 import { type Kind, KIND_LABEL, PICKABLE_KINDS, TONE_EMOJI } from "./flow";
 import { NextButton, StepFrame } from "./StepFrame";
 
@@ -30,7 +32,7 @@ export function KindStep({
 }) {
   const radio = "flex min-h-12 items-center gap-2.5 rounded-lg border bg-sheet px-3 py-2.5 text-base has-checked:border-foreground has-checked:bg-muted";
   return (
-    <StepFrame title="방 종류와 맵기" onBack={onBack} busy={busy} action={<NextButton onClick={onNext} disabled={busy} />}>
+    <StepFrame title="방 종류와 말투" onBack={onBack} busy={busy} action={<NextButton onClick={onNext} disabled={busy} />}>
       <fieldset className="grid gap-2" disabled={busy}>
         <legend className="mb-2 text-base font-bold">방 종류</legend>
         <div className="grid grid-cols-2 gap-2">
@@ -44,17 +46,17 @@ export function KindStep({
       </fieldset>
       {kind !== "work" && (
         <fieldset className="grid gap-2" disabled={busy}>
-          <legend className="mb-2 text-base font-bold">맵기</legend>
+          <legend className="mb-2 text-base font-bold">말투</legend>
           <div className="grid gap-2">
-            {SPICE_LADDER.map((t) => (
+            {TONE_LADDER.map((t) => (
               <label key={t} className={radio}>
                 <input type="radio" name="tone" value={t} checked={tone === t} onChange={() => onTone(t)} className="shrink-0" />
                 <span className="min-w-0">
                   <span aria-hidden="true" className="mr-1">
                     {TONE_EMOJI[t]}
                   </span>
-                  <span className="font-bold">{SPICE_NAME[t]}</span>
-                  <span className="text-ink-soft"> · {TONES[t].label}</span>
+                  <span className="font-bold">{LADDER_NAME[t]}</span>
+                  <span className="text-ink-soft"> · {LADDER_WHO[t]}</span>
                 </span>
               </label>
             ))}

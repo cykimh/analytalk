@@ -9,8 +9,8 @@ import { androidChat, excludeMember, expectNoHorizontalScroll, fakeTurnstile, lo
 // 페이지(서버 컴포넌트)의 초대 코드 확인만 진짜 세션을 쓴다.
 
 const ID = "0b6c3f1e-2a4d-4c5b-9e8f-7a6b5c4d3e2f";
-/** 413 응답의 maxTokens. 입력 예산 − 프롬프트 몫 − 통계·범례 몫이 1,000 이상 남는 값이다(v2.4: 프롬프트 몫 9,000이라 12,000 → 13,000, v2.9: 10,500이라 14,000, v3.3: 12,000이라 16,000) */
-const MAX_TOKENS_413 = 16_000;
+/** 413 응답의 maxTokens. 입력 예산 − 프롬프트 몫 − 통계·범례 몫이 1,000 이상 남는 값이다(v2.4: 프롬프트 몫 9,000이라 12,000 → 13,000, v2.9: 10,500이라 14,000, v3.3: 12,000이라 16,000, report-29: 13,000이라 17,000) */
+const MAX_TOKENS_413 = 17_000;
 /** 413 테스트용 긴 대화: 첫 페이로드가 재시도 예산(maxTokens × 0.95)을 넘도록 철수가 긴 메시지를 더 보낸다 */
 const LONG_BODIES = Array.from({ length: 12 }, (_, i) => `${i + 1}번째 긴 이야기 ${"오늘 저녁에 뭐 먹을지 한참 고민하다가 결국 집 앞 국밥집에 갔어요 ".repeat(12)}`);
 const XSS = "<img src=x onerror=alert(1)>";
@@ -292,11 +292,11 @@ async function toNames(page: Page, chat = androidChat(), exclude: string[] = [])
   for (const name of exclude) await excludeMember(page, name);
 }
 
-/** 방 종류·맵기 단계까지 간다 */
+/** 방 종류·말투 단계까지 간다 */
 async function toKind(page: Page, chat = androidChat(), exclude: string[] = []) {
   await toNames(page, chat, exclude);
   await next(page).click();
-  await expect(page.getByRole("heading", { name: "방 종류와 맵기" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "방 종류와 말투" })).toBeVisible();
 }
 
 /** android-ko 픽스처를 올려 기본 이름으로 '보낼 내용 확인'까지 가고 단톡방 동의를 체크한다 */
@@ -337,13 +337,14 @@ test.describe("AI 리포트", () => {
     expect(String(body.transcript).length).toBeGreaterThan(0);
   });
 
-  // v3.7 맵기 5단계: 단계 이름 · 인물 이름으로 고르고, 확인 화면에도 둘 다 보인다
+  // v3.7 맵기 5단계 → v3.10 말투 6단계: 단계 이름 · 짧은 인물로 고르고, 확인 화면에도 둘 다 보인다
   for (const [label, tone] of [
-    ["쌍욕 · 쌍욕하는 감독", "roast"],
+    ["쌍욕 · 감독", "roast"],
     ["매운맛 · 팩폭하는 친구", "spicy"],
-    ["순한맛 · 예능 MC 중계", "show"],
+    ["중계 · 예능 MC", "show"],
+    ["애정 · 팬클럽 회장", "love"],
   ] as const) {
-    test(`맵기로 ${label}를 고르면 보낼 내용 확인에 그 이름이 보이고 POST의 tone이 ${tone}다`, async ({ page, context }) => {
+    test(`말투로 ${label}를 고르면 보낼 내용 확인에 그 이름이 보이고 POST의 tone이 ${tone}다`, async ({ page, context }) => {
       await fakeApi(context, "running");
       const posts = await fakeCreate(page);
       await toReview(page, androidChat(), [], label);
