@@ -165,7 +165,7 @@ describe("CONCEPTS·TONES", () => {
       expect(persona, t).toContain(blunt);
       // report-24의 해설 틀로 운을 떼지 않고, 얼버무림·단서를 달지 않는다
       expect(persona, t).toContain("같은 해설 틀로 운을 떼지 않고, 판정부터 꽂은 뒤 장면과 인용을 들이민다.");
-      expect(persona, t).toContain("'~인 것 같다'·'아마'·'조금' 같은 얼버무림이나 '물론 ~지만' 같은 단서는 달지 않는다.");
+      expect(persona, t).toContain("'~인 것 같다'·'~에 가깝다'·'~하는 사람 같다'·'아마'·'조금' 같은 얼버무림이나 '물론 ~지만' 같은 단서는 달지 않는다.");
       expect(persona, t).toContain("dek·케미 온도 한 줄·관계 카드·페르소나 문장도 같은 말끝으로 쓴다.");
       // 멤버에게 시키는 '~해라'는 넣지 않는다(3인칭 관찰자와 부딪힌다)
       expect(persona, t).not.toContain("'~해라'");
@@ -188,6 +188,19 @@ describe("CONCEPTS·TONES", () => {
       expect(line, t).not.toContain(blunt);
       expect(line, t).not.toContain("거침없는 반말 평서문");
     }
+  });
+
+  it("report-27 보통맛·매운맛 방 전체 섹션은 습관에 번호를 붙이지 않고 판정 한 줄로 연다(report-24~26 실측: '첫 번째 습관은 ~거다')", () => {
+    const opening = "습관에 첫 번째·두 번째 같은 번호를 붙이지 않고 '~하는 습관은 ~거다'로 운을 떼지 않는다: 문단마다 그 습관을 꼬집는 판정 한 줄로 바로 연다.";
+    for (const t of ["fact", "spicy"] as const) {
+      const all = allIns(hugePayload(t)).join("\n");
+      expect(all, t).toContain(opening);
+      // 방 전체 줄 한 곳에만 붙는다(사람 섹션 줄에는 원래 번호 금지가 있다)
+      expect(all.split(opening).length - 1, t).toBe(1);
+      expect(all, t).toMatch(new RegExp(`방 전체에 하는 (?:잔소리로|팩폭으로) 쓴다\\.[^\\n]*${opening.slice(0, 20)}`));
+    }
+    // 다른 말투의 방 전체 줄은 그대로다
+    for (const t of ["roast", "warm", "show", "docu", "detective"] as const) expect(allIns(hugePayload(t)).join("\n"), t).not.toContain(opening);
   });
 
   it("report-24 예시 판정 문구를 구성 줄에 두지 않는다(매운맛·감독 헤드라인이 그 문구를 베꼈다). 마무리는 관계 카드도 정으로 맺지 않는다", () => {
@@ -304,7 +317,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-26");
+    expect(PROMPT_VERSION).toBe("2026-12-report-27");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
