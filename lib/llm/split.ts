@@ -27,6 +27,8 @@ export interface CallResult {
   call: ReportCall;
   /** 시작하지 않았으면 null(①이 응답을 시작하지 못했다) */
   r: RunResult | null;
+  /** report-34: 그 호출이 시작부터 끝날 때까지 걸린 시간(다시 한 번 한 시간 포함). 시작하지 않았으면 없다 */
+  elapsedMs?: number;
 }
 
 /**
@@ -48,6 +50,7 @@ export async function runReportCalls(
 ): Promise<CallResult[]> {
   const startedAt = opts.now();
   const run = async (call: ReportCall, hooks: { onStart?: () => void; onNotes?: (notes: Note[]) => void }): Promise<CallResult> => {
+    const callStartedAt = opts.now();
     const attempt = () =>
       runReport(client, call.req, {
         deadlineAt: opts.deadlineAt,
@@ -71,7 +74,7 @@ export async function runReportCalls(
         r = await safely();
       }
     }
-    return { call, r };
+    return { call, r, elapsedMs: opts.now() - callStartedAt };
   };
 
   const [first, ...rest] = calls;

@@ -284,6 +284,9 @@ describe("CONCEPTS·TONES", () => {
     expect(style).toContain("입덕 포인트는 다정함만이 아니다: 웃긴 말, 엉뚱한 말버릇, 뜬금없는 사진, 혼자 이어 가는 말 같은 그 사람만의 버릇도 입덕 포인트다.");
     // report-33(report-32 첫 실측 partial, 출력 6.5배): 대화를 뒤지게 하는 말(먼저 찾는다·오타)을 빼고 effort low
     expect(style).not.toMatch(/먼저 찾는다|오타/);
+    // report-34(report-33 실측: 269초·문장 평균 37자·'회장은' 16번·'첫 번째 입덕 포인트')
+    expect(style).toContain("문장은 짧게 끊는다(한 문장에 장면이나 감탄 하나). 회장은 자기를 섹션에 한 번까지만 부르고, 나머지 문장은 주어 없이 쓴다.");
+    expect(ins(hugePayload("love"), "intro")).toContain("포인트에 첫 번째·두 번째 같은 번호를 붙이지 않고");
     expect(style).toContain("판정: 회장은 멤버마다 입덕 포인트 하나와 팬덤 애칭 하나를 망설임 없이 정해 준다");
     expect(style).toContain("순위는 매기지 않는다: 모두가 최애다.");
     expect(style).toContain("친구·가족 방에서는 두 사람을 짝으로 엮거나 누가 누구를 좋아한다고 짐작하지 않고, 케미 온도 한 줄도 방 전체의 사이로 쓴다(연애·썸 방만 둘의 설렘을 덕질한다).");
@@ -387,7 +390,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-33");
+    expect(PROMPT_VERSION).toBe("2026-12-report-34");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {

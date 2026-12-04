@@ -77,6 +77,12 @@ export async function runReportJob(deps: HandlerDeps, a: { id: string; payload: 
         if (part !== calls[0].part && cacheRead === 0) console.warn(`[jobs] cache_miss(${part})`);
       },
     });
+    // report-34: 호출마다 걸린 시간·출력·생각 토큰을 남긴다(어느 호출이 마감에 닿는지 보려고). 몫 이름과 숫자만(글·이름 없음)
+    for (const { call, r, elapsedMs } of results) {
+      if (r === null) continue;
+      const out = r.usage?.output_tokens ?? 0;
+      console.info(`[jobs] call ${call.part} ${r.kind}/${r.stopReason ?? "-"} ${Math.round((elapsedMs ?? 0) / 1000)}s out=${out} think=${r.thinkingTokens ?? "-"}`);
+    }
     const merged = mergeReportCalls(a.payload, results);
     if (merged.limit) await repo.setPaused(limitLiftsAt(merged.limit, new Date(deps.now())));
     await repo.finishReport({
