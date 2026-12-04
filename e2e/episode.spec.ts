@@ -343,6 +343,7 @@ test.describe("AI 리포트", () => {
     ["매운맛 · 팩폭하는 친구", "spicy"],
     ["중계 · 예능 MC", "show"],
     ["애정 · 팬클럽 회장", "love"],
+    ["주책 · 옆집 아줌마", "nosy"],
   ] as const) {
     test(`말투로 ${label}를 고르면 보낼 내용 확인에 그 이름이 보이고 POST의 tone이 ${tone}다`, async ({ page, context }) => {
       await fakeApi(context, "running");

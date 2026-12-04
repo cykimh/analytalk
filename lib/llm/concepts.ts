@@ -15,6 +15,8 @@
 // v3.12(2026-12-04 사용자: "애정인데 연애 상담사는 없나?" → "A로 진행"): 애정은 방 종류마다 인물이 다르다. 개인톡(연애·썸)은 연애 상담사,
 //   단톡은 팬클럽 회장. 단톡에 연애 상담을 붙이면 멤버를 커플로 엮게 된다(같은 성별 친구면 성적 지향 추측 금지에 걸린다).
 //   말투 키(love)·구성 키(love_*)는 같고, 이름(toneLabelFor·ladderWho)과 지시(prompt.ts LOVE_COUPLE_GUIDE)만 방 종류로 갈린다
+// v3.13(2026-12-04 사용자: "주책맞은 아줌마 말투 스타일도 넣었으면 좋겠어"): 주책=nosy(주책맞은 옆집 아줌마)를 중계와 잔소리 사이에 더했다.
+//   이 방을 엿본 동네 아줌마가 감탄사·과장·오지랖으로 소문을 퍼뜨리듯 쓴다(욕 없음, 연애 엮기는 연애·썸 방에서만)
 
 export type Concept = "group" | "couple";
 
@@ -27,13 +29,13 @@ export const CONCEPTS: Record<Concept, { title: string }> = {
  * 저장된 리포트가 가질 수 있는 말투 전부. 모두 방 밖의 제3자가 바라본 컨셉이다(v2.1).
  * fact·warm·show는 예전 행·최근 목록과 호환하려고 키를 그대로 두고 뜻만 바꿨다. DB check·최근 목록 검사가 이 목록을 쓴다
  */
-export const TONE_KEYS = ["fact", "warm", "show", "docu", "detective", "record", "roast", "spicy", "love"] as const;
+export const TONE_KEYS = ["fact", "warm", "show", "docu", "detective", "record", "roast", "spicy", "love", "nosy"] as const;
 export type Tone = (typeof TONE_KEYS)[number];
 /**
  * 새 리포트로 받는 말투(v2.3, v3.4 roast, v3.7 spicy, v3.10 love). 페이로드 검사(zod)·지시(TONE_GUIDES)·시그니처가 이 목록을 쓰고,
  * 새 요청에 record가 오면 400으로 거절한다. 고르기 화면에 보이는 것은 TONE_LADDER 여섯뿐이다(docu·detective는 받기만 한다)
  */
-export const PICKABLE_TONES = ["fact", "roast", "warm", "show", "docu", "detective", "spicy", "love"] as const;
+export const PICKABLE_TONES = ["fact", "roast", "warm", "show", "docu", "detective", "spicy", "love", "nosy"] as const;
 export type PickableTone = (typeof PICKABLE_TONES)[number];
 export const DEFAULT_TONE: PickableTone = "fact";
 
@@ -42,14 +44,15 @@ export const DEFAULT_TONE: PickableTone = "fact";
  * 줄의 짧은 인물(LADDER_WHO)은 고르기·확인 화면에서만 쓴다. 표지·공유 제목·OG·내 연재는 인물 이름(TONES[tone].label)을 그대로 보인다
  * (공유 미리보기에 '쌍욕'만 덩그러니 보이지 않게)
  */
-export const TONE_LADDER = ["love", "warm", "show", "fact", "spicy", "roast"] as const satisfies readonly PickableTone[];
+export const TONE_LADDER = ["love", "warm", "show", "nosy", "fact", "spicy", "roast"] as const satisfies readonly PickableTone[];
 export type LadderTone = (typeof TONE_LADDER)[number];
-export const LADDER_NAME: Record<LadderTone, string> = { love: "애정", warm: "위로", show: "중계", fact: "잔소리", spicy: "매운맛", roast: "쌍욕" };
+export const LADDER_NAME: Record<LadderTone, string> = { love: "애정", warm: "위로", show: "중계", nosy: "주책", fact: "잔소리", spicy: "매운맛", roast: "쌍욕" };
 /** 고르기·확인 화면 줄의 인물(단계 이름과 겹치는 말은 뺀다: '중계 · 예능 MC 중계' → '중계 · 예능 MC') */
 export const LADDER_WHO: Record<LadderTone, string> = {
   love: "팬클럽 회장",
   warm: "담임 선생님",
   show: "예능 MC",
+  nosy: "옆집 아줌마",
   fact: "오랜 친구",
   spicy: "팩폭하는 친구",
   roast: "감독",
@@ -101,6 +104,14 @@ const PARTS = {
     { key: "love_cards", title: "멤버별 최애 카드", stage: "people" },
     { key: "love_others", title: "그 밖의 멤버 한 줄 영업", stage: "others" },
     { key: "love_letter", title: "팬레터", stage: "outro" },
+  ],
+  // v3.13 주책맞은 옆집 아줌마(주책): 이 방을 엿본 동네 아줌마가 감탄사·과장·오지랖으로 소문을 낸다
+  nosy: [
+    { key: "nosy_open", title: "동네에 퍼진 소문", stage: "intro" },
+    { key: "nosy_room", title: "이 방 사람들 사는 얘기", stage: "intro" },
+    { key: "nosy_cards", title: "사람별 소문", stage: "people" },
+    { key: "nosy_others", title: "그 밖의 사람들 한 줄 소문", stage: "others" },
+    { key: "nosy_last", title: "아줌마의 마지막 오지랖", stage: "outro" },
   ],
   // 담임 선생님: 예전 warm 행과 평가 기록이 이어지게 키(care_*)는 그대로 둔다
   warm: [
@@ -155,6 +166,7 @@ export const TONES: Record<Tone, { label: string; parts: readonly Part[] }> = {
   roast: { label: "쌍욕하는 감독", parts: PARTS.roast },
   spicy: { label: "팩폭하는 친구", parts: PARTS.spicy },
   love: { label: "팬클럽 회장", parts: PARTS.love },
+  nosy: { label: "주책맞은 옆집 아줌마", parts: PARTS.nosy },
   warm: { label: "담임 선생님", parts: PARTS.warm },
   show: { label: "예능 MC 중계", parts: PARTS.show },
   docu: { label: "자연 다큐 내레이터", parts: PARTS.docu },

@@ -32,6 +32,7 @@ import {
   requestMessages,
   SIGNATURES,
   signatureShare,
+  TONE_EFFORT,
   speakerCount,
   VOLUME_FULL_FROM,
   VOLUME_SMALL_BELOW,
@@ -89,14 +90,14 @@ const eightPayload = (tone: PickableTone = "show") =>
   buildPayload({ messages: syntheticGroupChat(8, 60), tone, concept: "group", kind: "group", tokenBudget: 200_000, tokensPerChar: 1 });
 
 describe("CONCEPTS·TONES", () => {
-  it("컨셉 제목 2개, 받는 제3자 말투 8개(v2.3: 담임 선생님으로 합침, v3.4 쌍욕하는 감독, v3.7 팩폭하는 친구, v3.10 팬클럽 회장, 기본 fact)", () => {
+  it("컨셉 제목 2개, 받는 제3자 말투 9개(v2.3: 담임 선생님으로 합침, v3.4 쌍욕하는 감독, v3.7 팩폭하는 친구, v3.10 팬클럽 회장, v3.13 주책맞은 옆집 아줌마, 기본 fact)", () => {
     expect(CONCEPTS.group.title).toBe("친구·가족 단톡방");
     expect(CONCEPTS.couple.title).toBe("연애·썸");
-    expect(PICKABLE_TONES).toEqual(["fact", "roast", "warm", "show", "docu", "detective", "spicy", "love"]);
-    expect(PICKABLE_TONES.map((t) => TONES[t].label)).toEqual(["잔소리하는 친구", "쌍욕하는 감독", "담임 선생님", "예능 MC 중계", "자연 다큐 내레이터", "탐정 사건 보고서", "팩폭하는 친구", "팬클럽 회장"]);
+    expect(PICKABLE_TONES).toEqual(["fact", "roast", "warm", "show", "docu", "detective", "spicy", "love", "nosy"]);
+    expect(PICKABLE_TONES.map((t) => TONES[t].label)).toEqual(["잔소리하는 친구", "쌍욕하는 감독", "담임 선생님", "예능 MC 중계", "자연 다큐 내레이터", "탐정 사건 보고서", "팩폭하는 친구", "팬클럽 회장", "주책맞은 옆집 아줌마"]);
     expect(DEFAULT_TONE).toBe("fact");
-    // 저장된 행이 가질 수 있는 키 9개(DB check·최근 목록, v3.4 roast, v3.7 spicy, v3.10 love). 예전 record 리포트도 '담임 선생님'으로 보인다
-    expect(TONE_KEYS).toEqual(["fact", "warm", "show", "docu", "detective", "record", "roast", "spicy", "love"]);
+    // 저장된 행이 가질 수 있는 키 10개(DB check·최근 목록, v3.4 roast, v3.7 spicy, v3.10 love, v3.13 nosy). 예전 record 리포트도 '담임 선생님'으로 보인다
+    expect(TONE_KEYS).toEqual(["fact", "warm", "show", "docu", "detective", "record", "roast", "spicy", "love", "nosy"]);
     expect(TONES.record.label).toBe("담임 선생님");
   });
 
@@ -252,17 +253,18 @@ describe("CONCEPTS·TONES", () => {
   });
 
   it("v3.10 말투 6단계(맵기 5단계에서): 고르기 화면 순서(사랑스러운 것 → 센 것)와 단계 이름·짧은 인물. 사다리 ⊂ 받는 말투 ⊂ 저장 키, 기본(잔소리)은 사다리 안", () => {
-    expect(TONE_LADDER).toEqual(["love", "warm", "show", "fact", "spicy", "roast"]);
+    expect(TONE_LADDER).toEqual(["love", "warm", "show", "nosy", "fact", "spicy", "roast"]);
     expect(TONE_LADDER.map((t) => `${LADDER_NAME[t]} · ${LADDER_WHO[t]}`)).toEqual([
       "애정 · 팬클럽 회장",
       "위로 · 담임 선생님",
       "중계 · 예능 MC",
+      "주책 · 옆집 아줌마",
       "잔소리 · 오랜 친구",
       "매운맛 · 팩폭하는 친구",
       "쌍욕 · 감독",
     ]);
     // 표지·공유·OG의 인물 이름은 그대로다(고르기 화면만 바뀐다)
-    expect(TONE_LADDER.map((t) => TONES[t].label)).toEqual(["팬클럽 회장", "담임 선생님", "예능 MC 중계", "잔소리하는 친구", "팩폭하는 친구", "쌍욕하는 감독"]);
+    expect(TONE_LADDER.map((t) => TONES[t].label)).toEqual(["팬클럽 회장", "담임 선생님", "예능 MC 중계", "주책맞은 옆집 아줌마", "잔소리하는 친구", "팩폭하는 친구", "쌍욕하는 감독"]);
     for (const t of TONE_LADDER) expect(PICKABLE_TONES).toContain(t);
     for (const t of PICKABLE_TONES) expect(TONE_KEYS).toContain(t);
     expect(TONE_LADDER).toContain(DEFAULT_TONE);
@@ -354,6 +356,35 @@ describe("CONCEPTS·TONES", () => {
     expect(group).not.toContain("연애 상담사");
   });
 
+  it("v3.13 주책(주책맞은 옆집 아줌마): 감탄사·아줌마 입말로 소문, 오지랖은 밥·잠·건강·연락만, 단톡에선 짝 엮기 없음, 욕 없음, 듣는 사람에게 말 걸지 않음", () => {
+    expect(TONES.nosy.parts.map((x) => [x.key, x.title, x.stage])).toEqual([
+      ["nosy_open", "동네에 퍼진 소문", "intro"],
+      ["nosy_room", "이 방 사람들 사는 얘기", "intro"],
+      ["nosy_cards", "사람별 소문", "people"],
+      ["nosy_others", "그 밖의 사람들 한 줄 소문", "others"],
+      ["nosy_last", "아줌마의 마지막 오지랖", "outro"],
+    ]);
+    const style = ins(hugePayload("nosy"), "intro").split("\n")[1];
+    expect(style.startsWith("주책맞은 옆집 아줌마.")).toBe(true);
+    for (const w of [
+      "동네에 소문을 내듯 수다를 떤다",
+      "'~했다니까'·'~하더라고'·'~라잖아' 같은 아줌마 입말",
+      "감탄사는 문단에 하나까지",
+      "수다를 듣는 사람에게 '얘'·'너'로 말을 걸지 않는다",
+      "밥·잠·건강·연락 걱정만. 결혼·출산·외모·돈은 건드리지 않는다",
+      "친구·가족 방에서는 멤버를 짝으로 엮지 않는다",
+    ]) {
+      expect(style).toContain(w);
+    }
+    expect(style).toContain("욕: 이 말투는 욕을 쓰지 않는다.");
+    expect(ins(hugePayload("nosy"), "people")).toContain("제목은 그 사람 이름을 주어로 쓴 소문 한 줄");
+    expect(ins(hugePayload("nosy"), "outro")).toContain("아줌마가 멤버들 이름을 부르며 늘어놓는 마지막 오지랖.");
+    expect(SIGNATURES.nosy).toEqual(["어머어머", "세상에", "내가 다 봤다니까", "소문 다 났어"]);
+    // 생각을 길게 하는 말('찾는다'·'훑어')은 없고 effort는 기본(medium)
+    expect(style).not.toMatch(/찾는다|훑어/);
+    expect(TONE_EFFORT.nosy).toBeUndefined();
+  });
+
   it("report-20 감독: 세는 규칙 없이 돌려 쓸 욕 목록, 문장마다 쌍욕, 끝에 정을 남기는 반전 금지, 제목에 이름. 생각은 low", () => {
     const p = payload("group", "roast");
     const style = ins(p, "intro").split("\n")[1];
@@ -435,7 +466,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-37");
+    expect(PROMPT_VERSION).toBe("2026-12-report-38");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -613,7 +644,7 @@ describe("buildRequest", () => {
     expect(instructionOf(countRequest(p)).length).toBe(longest);
   });
 
-  it("말투 8종 요청은 system·messages[0]이 같고 마지막 지시만 다르다(effort는 감독·매운맛만 low, v3.4.5·v3.7. 애정은 report-33에 low였다가 report-37에 되돌렸다). 지시는 말투 라벨로 시작한다", () => {
+  it("말투 9종 요청은 system·messages[0]이 같고 마지막 지시만 다르다(effort는 감독·매운맛만 low, v3.4.5·v3.7. 애정은 report-33에 low였다가 report-37에 되돌렸다). 지시는 말투 라벨로 시작한다", () => {
     const reqs = PICKABLE_TONES.map((t) => buildRequest(payload("couple", t)));
     // 캐시는 한 리포트의 호출끼리만 읽는다(호출들은 말투가 같다). 말투끼리는 effort만 다를 수 있다
     expect(reqs.map((r) => r.output_config?.effort)).toEqual(PICKABLE_TONES.map((t) => (t === "roast" || t === "spicy" ? "low" : "medium")));
@@ -991,12 +1022,12 @@ describe("buildRequest", () => {
   });
 
   it("분량·숫자 줄(v2.5, 호출마다): 그 호출의 섹션 수, 문단마다 4~7문장 250~400자(적어도 250자), 본문 하한·상한, 인용 섹션마다·이번 응답 몫, 마무리 몫", () => {
-    const closing = { fact: "nag_last", roast: "roast_outro", warm: "care_letter", show: "show_close", docu: "docu_outro", detective: "case_verdict", spicy: "spicy_last", love: "love_letter" };
+    const closing = { fact: "nag_last", roast: "roast_outro", warm: "care_letter", show: "show_close", docu: "docu_outro", detective: "case_verdict", spicy: "spicy_last", love: "love_letter", nosy: "nosy_last" };
     const paragraphRule =
       "섹션마다 문단 수는 구성 줄에 적힌 대로다. 문단 하나는 4~7문장, 250~400자다. 문단마다 적어도 250자를 쓴다: 한두 문장으로 짧게 끝내지 말고 장면 → 근거(인용) → 그 말투의 판정·리액션 → 앞뒤 흐름이나 다른 멤버의 반응을 이어서 한 문단을 채운다(예시가 문단 하나의 길이다).";
     for (const t of PICKABLE_TONES) {
       const p = longPair(t);
-      const outro = t === "fact" || t === "roast" || t === "spicy" || t === "love" ? 1 : 2;
+      const outro = t === "fact" || t === "roast" || t === "spicy" || t === "love" || t === "nosy" ? 1 : 2;
       const [s1, s2, s3] = quoteShares([2, 2, outro], VOLUMES.full);
       expect(ins(p, "intro")).toContain(`분량: 이번 응답은 인트로 섹션 2개다. ${paragraphRule} 이번 응답의 본문(문단 글)은 적어도 2,000자, 많아야 4,000자다. 근거 인용은 섹션마다 1~3개, 이번 응답 전체 ${s1}개 이하.`);
       expect(ins(p, "people")).toContain(`분량: 이번 응답은 개인별 섹션 2개다(사람 2명). ${paragraphRule} 이번 응답의 본문(문단 글)은 적어도 2,500자, 많아야 5,600자다. 근거 인용은 섹션마다 1~3개, 이번 응답 전체 ${s2}개 이하.`);

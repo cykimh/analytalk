@@ -22,6 +22,7 @@ export const TONE_EMOJI: Record<PickableTone, string> = {
   detective: "🕵️",
   spicy: "🌶️",
   love: "💕",
+  nosy: "🫢",
 };
 
 /**

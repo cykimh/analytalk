@@ -207,7 +207,7 @@ test.describe("업로드 흐름", () => {
     expect(p.transcript).toContain("괜찮아 이제");
   });
 
-  test("v3.10 방 종류·말투 단계: 개인톡·단톡 둘(직장·팀 없음), 말투 6단계가 한 줄씩 애정 → 쌍욕, 기본 잔소리, 설명 대신 샘플 링크", async ({ page }) => {
+  test("v3.10 방 종류·말투 단계: 개인톡·단톡 둘(직장·팀 없음), 말투 7단계(v3.13 주책)가 한 줄씩 애정 → 쌍욕, 기본 잔소리, 설명 대신 샘플 링크", async ({ page }) => {
     await upload(page, textUpload("KakaoTalkChats.txt", androidChat()));
     await next(page).click();
     await expect(page.getByRole("heading", { name: "방 종류와 말투" })).toBeVisible();
@@ -224,18 +224,19 @@ test.describe("업로드 흐름", () => {
     await expect(sample).toHaveAttribute("target", "_blank");
     const ladder = page.getByRole("group", { name: "말투" });
     const steps = ladder.getByRole("radio");
-    await expect(steps).toHaveCount(6);
-    expect(await steps.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(["love", "warm", "show", "fact", "spicy", "roast"]);
+    await expect(steps).toHaveCount(7);
+    expect(await steps.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).toEqual(["love", "warm", "show", "nosy", "fact", "spicy", "roast"]);
     // 줄 = 이모지 + 단계 이름 · 짧은 인물(이모지는 읽지 않는다). 맛 이름(순한맛·보통맛)과 '맵기'는 없다
-    const names = ["애정 · 팬클럽 회장", "위로 · 담임 선생님", "중계 · 예능 MC", "잔소리 · 오랜 친구", "매운맛 · 팩폭하는 친구", "쌍욕 · 감독"];
+    const names = ["애정 · 팬클럽 회장", "위로 · 담임 선생님", "중계 · 예능 MC", "주책 · 옆집 아줌마", "잔소리 · 오랜 친구", "매운맛 · 팩폭하는 친구", "쌍욕 · 감독"];
     for (const name of names) await expect(ladder.getByRole("radio", { name, exact: true })).toBeVisible();
     await expect(ladder).toContainText("💕애정 · 팬클럽 회장");
+    await expect(ladder).toContainText("🫢주책 · 옆집 아줌마");
     await expect(ladder).toContainText("🌶️매운맛 · 팩폭하는 친구");
     await expect(ladder.getByRole("radio", { name: "잔소리 · 오랜 친구" })).toBeChecked();
     for (const gone of ["순한맛", "보통맛", "맵기"]) await expect(page.getByText(gone)).toHaveCount(0);
     // 다큐·탐정은 고르기 화면에서 빠졌다(서버는 계속 받는다)
     for (const gone of ["자연 다큐 내레이터", "탐정 사건 보고서", "상담 선생님", "생활기록부"]) await expect(page.getByRole("radio", { name: new RegExp(gone) })).toHaveCount(0);
-    // 한 열: 여섯 줄의 왼쪽 끝이 같고 위에서 아래로 내려간다
+    // 한 열: 일곱 줄의 왼쪽 끝이 같고 위에서 아래로 내려간다
     const boxes = await steps.evaluateAll((els) => els.map((e) => e.closest("label")!.getBoundingClientRect()).map((r) => ({ x: Math.round(r.left), y: r.top })));
     expect(new Set(boxes.map((b) => b.x)).size).toBe(1);
     for (let i = 1; i < boxes.length; i++) expect(boxes[i].y).toBeGreaterThan(boxes[i - 1].y);

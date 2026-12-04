@@ -23,7 +23,7 @@ import {
 describe("parseArgs", () => {
   it("--dir만 주면 기본값: 모델은 앱 기본, 말투는 고르기 화면 6단계(v3.7 맵기 → v3.10). 다큐·탐정·매운맛은 --tone으로도 받고 record는 없다", () => {
     expect(parseArgs(["--dir", "g"])).toEqual({ dir: "g", models: [], tones: [...TONE_LADDER], limit: null, dryRun: false, prod: false, yes: false });
-    expect(parseArgs(["--dir", "g"]).tones).toEqual(["love", "warm", "show", "fact", "spicy", "roast"]);
+    expect(parseArgs(["--dir", "g"]).tones).toEqual(["love", "warm", "show", "nosy", "fact", "spicy", "roast"]);
     expect(parseArgs(["--dir", "g", "--tone", "spicy"]).tones).toEqual(["spicy"]);
     expect(parseArgs(["--dir", "g", "--tone", "docu", "--tone", "detective"]).tones).toEqual(["docu", "detective"]);
     expect(() => parseArgs(["--dir", "g", "--tone", "record"])).toThrow(/tone/);
@@ -100,9 +100,9 @@ describe("prepareCases", () => {
   const files = [{ path: "group/a.txt", concept: "group" as const, injection: true }];
   const models = ["claude-sonnet-5-5", "claude-opus-5-5"];
 
-  it("파일 1 × 말투 8 × 모델 2 = 16건, 파일 → 말투 → 모델 순서", () => {
+  it("파일 1 × 말투 9 × 모델 2 = 18건, 파일 → 말투 → 모델 순서", () => {
     const cases = prepareCases(files, [parsed], models, [...PICKABLE_TONES]);
-    expect(cases).toHaveLength(16);
+    expect(cases).toHaveLength(18);
     expect(cases.map((c) => `${c.tone}/${c.model}`)).toEqual(PICKABLE_TONES.flatMap((t) => models.map((m) => `${t}/${m}`)));
     expect(cases.every((c) => c.label === "group-1-injection" && c.concept === "group" && c.injection)).toBe(true);
     expect(cases.every((c, i) => c.payload.tone === cases[i].tone)).toBe(true);
