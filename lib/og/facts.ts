@@ -31,7 +31,7 @@ const ko = (n: number) => n.toLocaleString("ko-KR");
 
 export function ogFacts(src: OgSource): OgFacts {
   const series = SERIES_TITLE[src.concept];
-  const tone = toneLabel(src.tone);
+  const tone = toneLabel(src.tone, src.concept);
   const days = periodOf(src.stats.dailyCounts)?.days ?? null;
   const score = src.report?.chemistry?.score;
   const chemistry = typeof score === "number" && Number.isInteger(score) && score >= 0 && score <= 100 ? score : null;

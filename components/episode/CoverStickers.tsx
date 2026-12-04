@@ -10,11 +10,14 @@ const MAX_NAME_STICKERS = 20;
 
 export function CoverStickers({
   tone,
+  concept,
   names,
   dailyCounts,
   targets,
 }: {
   tone: Tone;
+  /** v3.12: 애정은 방 종류마다 인물 이름이 다르다(개인톡이면 연애 상담사) */
+  concept?: "group" | "couple";
   names: string[];
   dailyCounts: Record<string, number>;
   /** 이름 → 그 사람 분석 카드 id(memberTargets). 없거나 그 이름이 없으면 그냥 칩 */
@@ -29,7 +32,7 @@ export function CoverStickers({
     <ul role="list" className={linked ? "flex min-w-0 flex-wrap items-center gap-x-1.5" : "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2"}>
       <li className="min-w-0">
         <Sticker index={i++}>
-          {toneLabel(tone)}
+          {toneLabel(tone, concept)}
         </Sticker>
       </li>
       {period && (

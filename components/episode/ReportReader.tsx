@@ -60,6 +60,7 @@ export function ReportReaderView({
               stickers={
                 <CoverStickers
                   tone={c.tone}
+                  concept={c.concept}
                   names={c.displayNames}
                   dailyCounts={c.stats.dailyCounts}
                   targets={memberTargets(content.sections, c.stats.byPerson)}

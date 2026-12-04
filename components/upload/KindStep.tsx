@@ -9,8 +9,9 @@
 // 2열이면 다섯이 1|2 / 3|4 / 5로 지그재그가 되어 순서가 안 읽혀서 한 열로 둔다
 // v3.10(2026-12-03 사용자 "맵기 말고 위로·중계·잔소리·매운맛·쌍욕으로, 추가로 애정"): 제목 "방 종류와 말투", 묶음 이름 "말투", 6단계(TONE_LADDER).
 // 줄은 이모지 + 단계 이름(굵게) · 짧은 인물(LADDER_WHO, 예: 🙄 잔소리 · 오랜 친구). 기본은 잔소리 그대로
-import { LADDER_NAME, LADDER_WHO, type PickableTone, TONE_LADDER } from "@/lib/llm/concepts";
-import { type Kind, KIND_LABEL, PICKABLE_KINDS, TONE_EMOJI } from "./flow";
+// v3.12: 애정 줄의 인물은 고른 방 종류를 따른다(개인톡 → 연애 상담사, 단톡 → 팬클럽 회장)
+import { LADDER_NAME, ladderWho, type PickableTone, TONE_LADDER } from "@/lib/llm/concepts";
+import { conceptFor, type Kind, KIND_LABEL, PICKABLE_KINDS, TONE_EMOJI } from "./flow";
 import { NextButton, StepFrame } from "./StepFrame";
 
 export function KindStep({
@@ -56,7 +57,7 @@ export function KindStep({
                     {TONE_EMOJI[t]}
                   </span>
                   <span className="font-bold">{LADDER_NAME[t]}</span>
-                  <span className="text-ink-soft"> · {LADDER_WHO[t]}</span>
+                  <span className="text-ink-soft"> · {ladderWho(t, conceptFor(kind))}</span>
                 </span>
               </label>
             ))}

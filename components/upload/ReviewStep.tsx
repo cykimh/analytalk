@@ -79,7 +79,7 @@ export function ReviewStep({
             <>
               {" · "}
               <span aria-hidden="true">{TONE_EMOJI[payload.tone as PickableTone] ?? ""} </span>
-              {ladderLabel(payload.tone)}
+              {ladderLabel(payload.tone, payload.concept)}
             </>
           )}
         </Row>

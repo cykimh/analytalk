@@ -202,7 +202,7 @@ export function ConversationHomeView({
           <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight">
             <Highlight>{SERIES_TITLE[c.concept]}</Highlight>
           </h1>
-          <CoverStickers tone={c.tone} names={c.displayNames} dailyCounts={c.stats.dailyCounts} />
+          <CoverStickers tone={c.tone} concept={c.concept} names={c.displayNames} dailyCounts={c.stats.dailyCounts} />
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 pt-1 text-base">
             <dt className="text-ink-soft">읽은 범위</dt>
             <dd className="tabular-nums">{readRange(c.msgSent)}</dd>

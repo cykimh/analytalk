@@ -241,6 +241,14 @@ test.describe("업로드 흐름", () => {
     for (let i = 1; i < boxes.length; i++) expect(boxes[i].y).toBeGreaterThan(boxes[i - 1].y);
     await ladder.getByRole("radio", { name: "애정 · 팬클럽 회장" }).check();
     await expect(ladder.getByRole("radio", { name: "애정 · 팬클럽 회장" })).toBeChecked();
+    // v3.12: 개인톡을 고르면 애정 줄의 인물이 연애 상담사로 바뀐다(고른 말투는 그대로). 다른 줄은 그대로다
+    await page.getByRole("radio", { name: "개인톡" }).check();
+    await expect(ladder.getByRole("radio", { name: "애정 · 연애 상담사", exact: true })).toBeChecked();
+    await expect(ladder.getByRole("radio", { name: "애정 · 팬클럽 회장" })).toHaveCount(0);
+    await expect(ladder.getByRole("radio", { name: "잔소리 · 오랜 친구", exact: true })).toBeVisible();
+    await next(page).click();
+    await expect(page.getByRole("heading", { name: "보낼 내용 확인" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("방", { exact: true }).locator("..")).toContainText("애정 · 연애 상담사");
   });
 
   test.describe("카카오톡 인앱 브라우저", () => {

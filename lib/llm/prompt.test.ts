@@ -6,7 +6,7 @@ import { buildPayload, legendText, type Payload } from "@/lib/payload/build";
 import { STAT_PATHS } from "@/lib/stats/paths";
 import { statsForPrompt } from "@/lib/stats/view";
 import { syntheticGroupChat } from "@/test/syntheticChat";
-import { CONCEPTS, DEFAULT_TONE, LADDER_NAME, LADDER_WHO, PICKABLE_TONES, type PickableTone, TONE_KEYS, TONE_LADDER, TONES, type Tone } from "./concepts";
+import { CONCEPTS, DEFAULT_TONE, LADDER_NAME, LADDER_WHO, ladderWho, PICKABLE_TONES, type PickableTone, TONE_KEYS, TONE_LADDER, TONES, type Tone, toneLabelFor } from "./concepts";
 import { memberCodes, readBlock } from "@/lib/payload/build";
 import { isBanned } from "@/lib/payload/banned";
 /** transcript에 한 줄이라도 쓴 범례 기호 */
@@ -309,6 +309,47 @@ describe("CONCEPTS·TONES", () => {
     expect(SIGNATURES.love).toEqual(["입덕 포인트", "사랑둥이", "귀여워요", "직캠감"]);
   });
 
+  it("v3.12 애정은 방 종류로 갈린다: 개인톡(연애·썸)은 연애 상담사(설렘 신호 → 처방전), 단톡은 팬클럽 회장. 키는 같고 제목·지시·시그니처·꼬리만 다르다", () => {
+    expect(toneLabelFor("love", "couple")).toBe("연애 상담사");
+    expect(toneLabelFor("love", "group")).toBe("팬클럽 회장");
+    expect(toneLabelFor("fact", "couple")).toBe("잔소리하는 친구");
+    expect(ladderWho("love", "couple")).toBe("연애 상담사");
+    expect(ladderWho("love", "group")).toBe("팬클럽 회장");
+    expect(ladderWho("show", "couple")).toBe("예능 MC");
+
+    const couple = payload("couple", "love");
+    const intro = ins(couple, "intro");
+    const style = intro.split("\n")[1];
+    expect(intro.startsWith("말투: 연애 상담사\n")).toBe(true);
+    for (const w of ["연애 상담사가 상담 기록을 정리하듯", "설렘 신호를 읽어 준다", "누가 먼저 말을 거는지, 답장이 얼마나 빨리 오는지, 새벽까지 이어진 대화, 서로 부르는 호칭", "두 사람이 가족이나 친구 사이로 분명히 보이면 연애로 몰지 않고 서로 아끼는 신호로 읽는다."]) {
+      expect(style).toContain(w);
+    }
+    // 팬클럽 말투·덕질 어휘는 개인톡 애정에 없다
+    for (const gone of ["팬클럽", "덕질", "입덕 포인트", "직캠"]) expect(style).not.toContain(gone);
+    // 대화를 뒤지게 하는 말은 없다(report-33)
+    expect(style).not.toMatch(/찾는다|훑어/);
+    expect(reportParts(couple).intro.map((x) => x.title)).toEqual(["상담 접수"]);
+    const big = longPair("love");
+    const parts = reportParts(big);
+    expect([...parts.intro, parts.people, ...parts.outro].map((x) => [x.key, x.title])).toEqual([
+      ["love_open", "상담 접수"],
+      ["love_room", "두 사람의 설렘 신호"],
+      ["love_cards", "사람별 연애 성향"],
+      ["love_letter", "상담 처방전"],
+    ]);
+    const outro = ins(big, "outro");
+    expect(outro).toContain("상담사가 두 사람에게 건네는 처방전.");
+    expect(outro).toContain("훈계나 잔소리가 되면 안 된다.");
+    const habit = intro.split("\n").find((l) => l.startsWith("말버릇: "))!;
+    expect(habit).toContain("('상담 기록에 적어 둘게요', '별표 세 개', '확률이 높아요')");
+
+    // 단톡 애정은 팬클럽 회장 그대로
+    const group = ins(hugePayload("love"), "intro");
+    expect(group.startsWith("말투: 팬클럽 회장\n")).toBe(true);
+    expect(group).toContain("입덕 포인트");
+    expect(group).not.toContain("연애 상담사");
+  });
+
   it("report-20 감독: 세는 규칙 없이 돌려 쓸 욕 목록, 문장마다 쌍욕, 끝에 정을 남기는 반전 금지, 제목에 이름. 생각은 low", () => {
     const p = payload("group", "roast");
     const style = ins(p, "intro").split("\n")[1];
@@ -390,7 +431,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-34");
+    expect(PROMPT_VERSION).toBe("2026-12-report-35");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -588,7 +629,8 @@ describe("buildRequest", () => {
     }
     expect(new Set(reqs.map((r) => JSON.stringify(r.messages[1]))).size).toBe(PICKABLE_TONES.length);
     expect(reqs[0].messages[1].role).toBe("system");
-    PICKABLE_TONES.forEach((t, i) => expect(instructionOf(reqs[i]).startsWith(`말투: ${TONES[t].label}\n`)).toBe(true));
+    // v3.12: 애정은 개인톡(couple)이면 연애 상담사
+    PICKABLE_TONES.forEach((t, i) => expect(instructionOf(reqs[i]).startsWith(`말투: ${toneLabelFor(t, "couple")}\n`)).toBe(true));
   });
 
   it("system과 다섯 지시 어디에도 업로더에게 넘기는 말·없어진 가림 표시가 없다", () => {
@@ -761,7 +803,7 @@ describe("buildRequest", () => {
     const style = (t: PickableTone) => instructionOf(buildRequest(payload("couple", t))).split("\n")[1];
     for (const t of PICKABLE_TONES) {
       const line = style(t);
-      expect(line.startsWith(`${TONES[t].label}.`)).toBe(true);
+      expect(line.startsWith(`${toneLabelFor(t, "couple")}.`)).toBe(true);
       expect(line).toContain("예: \"");
       expect(line).toContain("절반·두 배처럼 숫자를 말로 대신 쓰지 않는다");
       // 어느 말투든 제3자 관찰자·실명 3인칭·보이는 행동만, 행동에는 과감한 판정(틀려도 된다), 이용 정책 금지
@@ -769,7 +811,7 @@ describe("buildRequest", () => {
       // report-32: 애정·위로는 공통 꼬리 대신 제 꼬리(놀림·연애 감정 추측·순위 허용이 없다)
       const soft = t === "love" || t === "warm";
       if (soft) {
-        expect(line).toContain("순위·놀림·진단명은 쓰지 않는다");
+        expect(line).toMatch(/순위·놀림·(?:진단명은|성격 유형·병명 꼬리표는) 쓰지 않는다/);
         for (const ok of ["속마음·호감·연애 감정 추측", "호감·케미 점수와 순위", "놀림·별명도 된다(틀려도 좋다)"]) expect(line).not.toContain(ok);
       } else {
         expect(line).toContain("보인 장면을 근거로 그 인물의 관점에서 과감하게 판정한다");
@@ -803,7 +845,7 @@ describe("buildRequest", () => {
         // 예시에도 '우리'·'나'·'너'·'당신'이 없다
         expect(ex).not.toMatch(/우리|(?<![가-힣])나(?:는|도|가)|(?<![가-힣])너(?:는|도|가)|당신/);
         // v2.4: 예시마다 그 인물의 과감한 판정이 한 번 들어간다(실명 자리로). report-32: 애정의 판정은 입덕 포인트·애칭이다(반장·확정은 담임·MC의 말)
-        const verdict = t === "love" ? "입덕 포인트|애칭|웃음 버튼" : "주범|진행자|반장|확정|우두머리|범인";
+        const verdict = t === "love" ? "입덕 포인트|애칭|웃음 버튼|담당|신호" : "주범|진행자|반장|확정|우두머리|범인";
         expect(ex, `${t} 예시 판정`).toMatch(new RegExp(`(?:${verdict})[^.!]*<이름>|<이름>[^.!]*(?:${verdict})`));
       }
       // 따옴표로 묶은 말(인물이 쓰는 말투 예)에도 글자로 쓴 숫자가 없다
@@ -852,7 +894,7 @@ describe("buildRequest", () => {
         const { intro, people, others, outro } = reportParts(p);
         for (const c of buildRequests(p)) {
           const body = instructionOf(c.req);
-          expect(body).toContain(`리포트 구성(「${TONES[t].label}」의 형식이다. 리포트 한 편을 응답 ${buildRequests(p).length}개가 같은 대화를 보고 동시에 나눠 쓰고, 화면이 세 부분을 이 순서로 붙인다. 섹션의 part는 앞의 키다):`);
+          expect(body).toContain(`리포트 구성(「${toneLabelFor(t, p.concept)}」의 형식이다. 리포트 한 편을 응답 ${buildRequests(p).length}개가 같은 대화를 보고 동시에 나눠 쓰고, 화면이 세 부분을 이 순서로 붙인다. 섹션의 part는 앞의 키다):`);
           const heads = ["[1. 인트로 종합 리포트]", "[2. 개인별 특징 리포트]", "[3. 마무리 리포트]"].map((h) => body.indexOf(`\n${h} `));
           expect(heads.every((i) => i >= 0), `${t} ${c.part}`).toBe(true);
           expect(heads).toEqual([...heads].sort((a, b) => a - b));
@@ -867,11 +909,11 @@ describe("buildRequest", () => {
           for (const x of theirs) expect(at(x), `${t} ${c.part} ${x.key}`).toBe(-1);
           expect((body.match(/\n- [a-z_]+ 「[^」]+」: 사람마다 섹션 하나\(about은 그 사람\)/g) ?? []).length).toBe(isPeople ? 1 : 0);
           expect(body).toContain(`의 목소리와 형식으로 쓴다.`);
-          expect(body).toContain(`사실을 설명하는 데서 멈추지 말고 ${TONES[t].label}의 관점에서 판정·해석을 내린다.`);
+          expect(body).toContain(`사실을 설명하는 데서 멈추지 말고 ${toneLabelFor(t, p.concept)}의 관점에서 판정·해석을 내린다.`);
           expect(body).toContain("사람마다 별명·역할 규정 같은 그 인물의 판정이 하나 이상 들어간다");
         }
-        expect(ins(p, "intro")).toContain(`목소리: 헤드라인과 첫 섹션 제목부터 마지막 문단까지 ${TONES[t].label}의 목소리와 형식으로 쓴다.`);
-        expect(ins(p, "outro")).toContain(`목소리: 첫 섹션 제목부터 마지막 문단까지 ${TONES[t].label}의 목소리와 형식으로 쓴다.`);
+        expect(ins(p, "intro")).toContain(`목소리: 헤드라인과 첫 섹션 제목부터 마지막 문단까지 ${toneLabelFor(t, p.concept)}의 목소리와 형식으로 쓴다.`);
+        expect(ins(p, "outro")).toContain(`목소리: 첫 섹션 제목부터 마지막 문단까지 ${toneLabelFor(t, p.concept)}의 목소리와 형식으로 쓴다.`);
       }
     }
     // 개인별(v2.5, v3.3): 단톡 full은 문단 4~6개(적어도 4개, 잔소리 거리 3~5개와 봐줄 점 하나), 1:1 full은 5~7개, medium 단톡은 3~5개, small 1:1은 3~4개

@@ -12,6 +12,9 @@
 // v3.10(2026-12-03 사용자: "맵기 말고 위로·중계·잔소리·매운맛·쌍욕으로, 추가로 애정"): 고르기 화면은 말투 6단계(TONE_LADDER)다.
 //   단계 이름을 맛에서 말투 이름으로 바꾸고(순한맛 → 중계, 보통맛 → 잔소리), 맨 위에 애정=love(팬클럽 회장)를 더했다.
 //   고르기·확인 화면 줄의 인물은 단계 이름과 겹치지 않게 줄인 LADDER_WHO, 표지·공유·OG는 그대로 TONES[tone].label
+// v3.12(2026-12-04 사용자: "애정인데 연애 상담사는 없나?" → "A로 진행"): 애정은 방 종류마다 인물이 다르다. 개인톡(연애·썸)은 연애 상담사,
+//   단톡은 팬클럽 회장. 단톡에 연애 상담을 붙이면 멤버를 커플로 엮게 된다(같은 성별 친구면 성적 지향 추측 금지에 걸린다).
+//   말투 키(love)·구성 키(love_*)는 같고, 이름(toneLabelFor·ladderWho)과 지시(prompt.ts LOVE_COUPLE_GUIDE)만 방 종류로 갈린다
 
 export type Concept = "group" | "couple";
 
@@ -51,6 +54,10 @@ export const LADDER_WHO: Record<LadderTone, string> = {
   spicy: "팩폭하는 친구",
   roast: "감독",
 };
+/** v3.12 개인톡(연애·썸)의 애정 인물 */
+export const LOVE_COUPLE_LABEL = "연애 상담사";
+/** 고르기·확인 화면 줄의 짧은 인물(방 종류까지 본다: 애정은 개인톡이면 연애 상담사) */
+export const ladderWho = (tone: LadderTone, concept: Concept): string => (tone === "love" && concept === "couple" ? LOVE_COUPLE_LABEL : LADDER_WHO[tone]);
 
 /**
  * 구성의 자리(v2.4). 모든 말투가 같은 뼈대를 쓴다: 인트로 종합(intro, 섹션 1~2개) → 개인별(people: 상위 멤버마다 섹션 하나,
@@ -155,6 +162,9 @@ export const TONES: Record<Tone, { label: string; parts: readonly Part[] }> = {
   // 예전 record 리포트도 합친 말투 이름으로 보인다
   record: { label: "담임 선생님", parts: PARTS.record },
 };
+
+/** 표지·공유·OG·내 연재의 인물 이름(v3.12: 애정은 개인톡이면 연애 상담사) */
+export const toneLabelFor = (tone: Tone, concept: Concept): string => (tone === "love" && concept === "couple" ? LOVE_COUPLE_LABEL : TONES[tone].label);
 
 /**
  * 사람을 다루는 구성 키(개인별 자리: people·others). 리포트 화면이 저장된 섹션을 종합·멤버별·마무리로 나눌 때 쓴다.

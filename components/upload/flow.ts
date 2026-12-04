@@ -1,5 +1,5 @@
 // 업로드 흐름의 순수 로직(화면 상태 → 이름 맵·확인 문구). DOM 없이 테스트한다.
-import { LADDER_NAME, LADDER_WHO, type LadderTone, type PickableTone, TONE_LADDER } from "@/lib/llm/concepts";
+import { LADDER_NAME, type LadderTone, ladderWho, type PickableTone, TONE_LADDER } from "@/lib/llm/concepts";
 import { toneLabel } from "@/lib/llm/toneLabel";
 import { memberCodes, type Payload } from "@/lib/payload/build";
 import { checkNameMap, defaultNames, isBotOrUnknown, type NameError, type NameMap } from "@/lib/payload/names";
@@ -28,8 +28,8 @@ export const TONE_EMOJI: Record<PickableTone, string> = {
  * 고르기·확인 화면의 말투 이름(v3.7 맵기 → v3.10 말투 6단계): 사다리 말투는 "잔소리 · 오랜 친구", 사다리 밖(다큐·탐정·예전 record)은 인물 이름만.
  * 표지·공유·OG는 인물 이름만 쓴다(toneLabel)
  */
-export const ladderLabel = (tone: string): string =>
-  (TONE_LADDER as readonly string[]).includes(tone) ? `${LADDER_NAME[tone as LadderTone]} · ${LADDER_WHO[tone as LadderTone]}` : toneLabel(tone);
+export const ladderLabel = (tone: string, concept: Payload["concept"]): string =>
+  (TONE_LADDER as readonly string[]).includes(tone) ? `${LADDER_NAME[tone as LadderTone]} · ${ladderWho(tone as LadderTone, concept)}` : toneLabel(tone, concept);
 
 /** 방 종류 기본값: 발신자가 2명 이하면 1:1, 그 밖은 단톡 */
 export const defaultKind = (participants: number): Kind => (participants <= 2 ? "pair" : "group");

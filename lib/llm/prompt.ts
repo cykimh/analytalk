@@ -29,7 +29,7 @@ import { MAX_ANALYSIS_MONTHS, MAX_QUOTES_PER_REPORT, NOTE_MAX_CHARS } from "@/li
 import { legendText, memberCodes, type Payload, readBlock } from "@/lib/payload/build";
 import { STAT_PATHS } from "@/lib/stats/paths";
 import { type PromptStats, statsForPrompt } from "@/lib/stats/view";
-import { type Concept, type Part, type PartOf, type PickableTone, type Stage, type Tone, TONES } from "./concepts";
+import { type Concept, type Part, type PartOf, type PickableTone, type Stage, type Tone, TONES, toneLabelFor } from "./concepts";
 import { reportSchema } from "./schema";
 import { type Effort, type ModelSettings, modelSettings } from "./settings";
 import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS, PERSONA_TITLE_MIN } from "./validate";
@@ -69,7 +69,10 @@ import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS, PERSONA_TITLE_MIN } f
 //   애정 effort를 low로(TONE_EFFORT, 매운맛·감독과 같은 까닭). 남은 글(공지·팬레터)의 팬클럽 말투는 의도대로였다
 // report-34(report-33 애정 다시 쓰기: 끝까지 나왔지만 269초로 마감 턱밑(잔소리 103초), 본문 7,326자·문장 평균 37자(잔소리 26자), '회장은' 16번,
 //   love_room '첫 번째·두 번째 입덕 포인트'): 애정 문장을 짧게, 회장이 자기를 부르는 것은 섹션에 한 번, 번호 금지를 낱말로 적었다
-export const PROMPT_VERSION = "2026-12-report-34";
+// report-35(v3.12, 2026-12-04 사용자: "애정인데 연애 상담사는 없나?" → "A로 진행"): 애정을 방 종류로 가른다. 개인톡(연애·썸)은 연애 상담사
+//   (LOVE_COUPLE_GUIDE: 먼저 말 걸기·답장 속도·새벽 대화·호칭 같은 설렘 신호를 장면과 인용으로 읽고, 처방전으로 맺는다), 단톡은 팬클럽 회장 그대로.
+//   구성 키는 같고 제목·지시·시그니처·꼬리만 바꾼다(loveCouple). 가족·친구 1:1이 분명하면 연애로 몰지 않는다
+export const PROMPT_VERSION = "2026-12-report-35";
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /**
@@ -346,6 +349,8 @@ const SOFT_COMMON: Partial<Record<PickableTone, string>> = {
   love: `${SOFT_FACTS} 이 말투의 판정은 입덕 포인트와 애칭뿐이다: 순위·놀림·진단명은 쓰지 않는다. 친구·가족 방에서는 두 사람을 짝으로 엮거나 누가 누구를 좋아한다고 짐작하지 않고, 케미 온도 한 줄도 방 전체의 사이로 쓴다(연애·썸 방만 둘의 설렘을 덕질한다). ${SOFT_BANS}`,
   warm: `${SOFT_FACTS} 이 말투의 판정은 반에서 맡은 몫과 상 이름뿐이다: 순위·놀림·진단명은 쓰지 않는다(케미 온도 점수만 예외로 매긴다). ${SOFT_BANS}`,
 };
+/** v3.12 개인톡(연애·썸)의 애정(연애 상담사) 꼬리 */
+const SOFT_COMMON_LOVE_COUPLE = `${SOFT_FACTS} 이 말투의 판정은 설렘 신호의 해석과 관계에 붙이는 이름뿐이다: 순위·놀림·성격 유형·병명 꼬리표는 쓰지 않는다. 두 사람이 가족이나 친구 사이로 분명히 보이면 연애로 몰지 않고 서로 아끼는 신호로 읽는다. ${SOFT_BANS}`;
 /** 애정·위로의 마무리: 과감한 마지막 판정 대신 이 방이 어떤 방인지 한 줄로 맺는다(나머지는 CLOSING_ADDRESS와 같다) */
 const CLOSING_ADDRESS_SOFT =
   "이 섹션만 방 밖의 관찰자가 멤버들을 이름으로 불러 모두에게 직접 말을 건네도 된다('우리'로 쓰지 않는다). 한쪽 편을 들지 않고, 질문으로 끝내지 않는다. 이 방을 대표하는 장면 하나를 근거 인용으로 꺼내고, 이 방이 어떤 방인지 한 줄로 맺는다.";
@@ -368,6 +373,44 @@ type ToneGuide<T extends Tone> = {
 };
 
 /** 고를 수 있는 말투만 지시가 있다. record(예전 행 전용)는 새 리포트를 쓰지 않는다 */
+/**
+ * v3.12 애정 × 개인톡(연애·썸): 연애 상담사. 구성 키는 love_*와 같고(검증·화면은 키만 본다), 제목(LOVE_COUPLE_TITLES)·지시·시그니처만 다르다.
+ * 상담사의 조언은 위로(담임)와 겹치지 않게 맨 끝 처방전 한 줄씩만. 대화를 뒤지게 하는 말('찾는다')은 쓰지 않는다(report-33)
+ */
+const LOVE_COUPLE_GUIDE: ToneGuide<"love"> = {
+  persona:
+    "두 사람의 대화를 처음부터 끝까지 다 읽은 연애 상담사가 상담 기록을 정리하듯, 다정하고 들뜬 해요체로 두 사람의 설렘 신호를 읽어 준다. 문장은 짧게 끊는다(한 문장에 신호 하나). 상담사는 자기를 섹션에 한 번까지만 부르고, 나머지 문장은 주어 없이 쓴다. 두 사람은 늘 이름으로 부르는 3인칭이다(처방전 말고는 두 사람에게 말을 걸지 않는다). 분석은 늘 신호에서 시작한다: 누가 먼저 말을 거는지, 답장이 얼마나 빨리 오는지, 새벽까지 이어진 대화, 서로 부르는 호칭, 둘만 아는 농담 같은 신호를 장면과 인용으로 짚고, 그 신호가 어떤 마음인지 상담사의 눈으로 사랑스럽게 해석한다. 엇갈리는 신호(한쪽만 길게 쓴다, 답이 늦어진 구간)도 탓하지 않고 두 사람만의 리듬으로 읽어 준다. 놀림·디스는 없다. 마음은 과감하게 짐작해 단정한다(틀려도 좋다).",
+  judge:
+    "판정: 상담사는 두 사람의 관계에 망설임 없이 이름을 붙여 준다(가령 답장 경쟁 중인 썸). 사람마다 연애 성향 애칭 하나(가령 선톡 담당)와 두 사람의 설렘 온도를 정해 준다. 순위는 매기지 않는다. 틀려도 사랑스러우면 된다.",
+  examples: [
+    "<이름>의 설렘 신호는 답장 속도예요. 다른 일을 하다가도 메시지가 오면 몇 분 안에 꼭 답이 와요. 밤늦게 \"<원문 그대로>\" 한 줄이 올라오자 대화가 새벽까지 이어졌어요. 바쁘다던 날에도 잘 자라는 인사는 빠지지 않아요. 그냥 습관이 아니라 마음이 이미 가 있다는 신호예요. 상담 기록에 별표 세 개를 쳐 뒀어요. 이 관계의 선톡 담당은 <이름>이에요. 오늘 밤에도 말을 먼저 걸 확률이 높아요. 상대도 그 신호를 이미 눈치챘을 거예요. 답장이 점점 빨라지고 있거든요.",
+  ],
+  parts: {
+    love_open:
+      "상담사가 두 사람의 상담을 접수하며 쓰는 첫 기록: 두 사람이 주로 어느 시간에 무슨 이야기를 나누는지, 이 대화다운 첫 장면을 인용으로 보여 주고, 이 관계가 어떤 관계인지 상담사의 한 줄 진단을 이 대화에서 나온 장면이나 말로 지어 못 박는다.",
+    love_room:
+      "두 사람 사이에 오간 설렘 신호(먼저 말 걸기, 답장 속도, 새벽 대화, 서로 부르는 호칭, 둘만 아는 농담 같은 것)를 문단 하나에 신호 하나씩, 장면과 인용으로. 신호에 첫 번째·두 번째 같은 번호를 붙이지 않고 문단마다 그 신호를 짚는 장면으로 바로 연다. 숫자는 섹션에 한둘, 신호를 받칠 때만 쓴다.",
+    love_cards: () =>
+      `제목은 그 사람 이름을 주어로 쓴 사랑스러운 한 줄(사람마다 제목 모양을 바꾼다). 그 사람이 마음을 드러내는 방식이 보인 장면과 근거 인용, 상대가 돌려준 답 → 그 사람만의 연애 버릇(말버릇·이모티콘·시간대) → 연애 성향 애칭. 사람마다 순서를 바꾼다. 탓하거나 고치라고 하지 않는다.${MERGE_BEATS}`,
+    love_others: "문단마다 그 사람의 애칭 한 줄 소개, 사랑스러운 장면과 근거 인용, 짧은 한마디.",
+    love_letter: `상담사가 두 사람에게 건네는 처방전. 이 관계를 대표하는 장면 하나와 근거 인용으로 상담을 정리하고, 두 사람에게 사랑스러운 처방 한 줄씩(가령 오늘은 이모티콘 말고 한 문장 더)을 건넨다. 훈계나 잔소리가 되면 안 된다. 관계 카드(to_each_other·conflict)도 다툼은 귀여운 밀당으로 읽는다. ${CLOSING_ADDRESS_SOFT}`,
+  },
+};
+/** v3.12 연애 상담사의 구성 제목(키는 love_*와 같다) */
+const LOVE_COUPLE_TITLES: Record<string, string> = {
+  love_open: "상담 접수",
+  love_room: "두 사람의 설렘 신호",
+  love_cards: "사람별 연애 성향",
+  love_others: "그 밖의 사람",
+  love_letter: "상담 처방전",
+};
+/** v3.12 연애 상담사의 시그니처 문구(구성 제목에 든 말은 넣지 않는다: 말버릇 몫이 그 말을 막으면 구성 줄과 부딪힌다) */
+const LOVE_COUPLE_SIGNATURES = ["상담 기록에 적어 둘게요", "별표 세 개", "확률이 높아요"] as const;
+/** 애정 × 개인톡이면 연애 상담사 */
+const loveCouple = (p: Pick<Payload, "tone" | "concept">): boolean => p.tone === "love" && p.concept === "couple";
+/** 이 리포트의 시그니처 문구(v3.12: 연애 상담사는 따로) */
+const signaturesOf = (p: Pick<Payload, "tone" | "concept">): readonly string[] => (loveCouple(p) ? LOVE_COUPLE_SIGNATURES : SIGNATURES[p.tone as PickableTone]);
+
 const TONE_GUIDES: { [T in PickableTone]: ToneGuide<T> } = {
   fact: {
     persona:
@@ -694,7 +737,7 @@ const STAGE_HEAD = {
  * others 구성은 그다음 순위가 있을 때만
  */
 export function reportParts(p: Payload): { intro: Part[]; people: Part; others: Part | undefined; outro: Part[] } {
-  const parts = TONES[p.tone].parts;
+  const parts = loveCouple(p) ? TONES.love.parts.map((x) => ({ ...x, title: LOVE_COUPLE_TITLES[x.key] ?? x.title })) : TONES[p.tone].parts;
   const { blockParts } = VOLUMES[volumeTier(p.msgSent)];
   const of = (stage: Part["stage"]) => parts.filter((x) => x.stage === stage);
   const people = of("people")[0];
@@ -758,8 +801,8 @@ const comma = (n: number) => n.toLocaleString("en-US");
 
 /** 지시. 첫 줄(말투: 라벨)이 테스트 훅이고 둘째 줄이 그 컨셉의 인물이다. 참여자 이름은 싣지 않는다(데이터 블록의 범례에 있고, 기호로 가리킨다) */
 function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at: number): string {
-  const { label } = TONES[p.tone];
-  const guide = TONE_GUIDES[p.tone] as ToneGuide<Tone>;
+  const label = toneLabelFor(p.tone, p.concept);
+  const guide = (loveCouple(p) ? LOVE_COUPLE_GUIDE : TONE_GUIDES[p.tone]) as ToneGuide<Tone>;
   const examples = guide.examples.map((e) => `"${e}"`).join(" / ");
   const tier = volumeTier(p.msgSent);
   const vol = VOLUMES[tier];
@@ -819,8 +862,9 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
   const peopleMine = `이번 응답: [2. 개인별 특징 리포트]의 섹션 ${sections}개만 쓴다: ${peopleWhat}.${someone} 인트로·마무리 섹션은 쓰지 않는다.${personaNote} headline·dek는 빈 글(""), reading_notes는 빈 배열, chemistry는 null로 둔다.${noScore} relationship은 null로 둔다.`;
 
   // v3.3 말버릇: 호출마다 시그니처 문구 하나를 한 번까지만(리포트 전체에서 문구마다 2번까지)
-  const signatures = SIGNATURES[p.tone].map((x) => `'${x}'`).join(", ");
-  const habit = `말버릇: 이 말투의 시그니처 문구(${signatures})는 리포트 전체에서 문구마다 2번까지다. 응답 ${plans.length}개가 서로의 글을 못 보고 나눠 쓰므로 이번 응답은 '${signatureShare(p.tone, at)}'만 한 번까지 쓰고(안 써도 된다) 나머지 시그니처 문구는 쓰지 않는다. 같은 맺음말·리액션 한 줄을 섹션·문단마다 되풀이하지 않는다.${isPeople ? " 사람마다 섹션의 문단 구성과 첫 문장 모양을 다르게 쓰고, 하나·둘·셋 번호 틀로 사람마다 같은 모양을 찍어 내지 않는다. 번호를 붙이면 순서대로 쓴다." : ""}`;
+  const sigs = signaturesOf(p);
+  const signatures = sigs.map((x) => `'${x}'`).join(", ");
+  const habit = `말버릇: 이 말투의 시그니처 문구(${signatures})는 리포트 전체에서 문구마다 2번까지다. 응답 ${plans.length}개가 서로의 글을 못 보고 나눠 쓰므로 이번 응답은 '${sigs[at % sigs.length]}'만 한 번까지 쓰고(안 써도 된다) 나머지 시그니처 문구는 쓰지 않는다. 같은 맺음말·리액션 한 줄을 섹션·문단마다 되풀이하지 않는다.${isPeople ? " 사람마다 섹션의 문단 구성과 첫 문장 모양을 다르게 쓰고, 하나·둘·셋 번호 틀로 사람마다 같은 모양을 찍어 내지 않는다. 번호를 붙이면 순서대로 쓴다." : ""}`;
 
   // 재료가 적은 대화: 구성 설명의 개수는 상한이고, 되풀이·지어내기로 분량을 채우지 않는다
   const material =
@@ -831,7 +875,7 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
         ];
   return [
     `말투: ${label}`,
-    `${label}. ${guide.persona} ${guide.judge} 예: ${examples} ${SOFT_COMMON[p.tone] ?? TONE_COMMON} ${SWEAR[p.tone]} ${TONE_NUMBERS} ${EXAMPLE_NOTE}`,
+    `${label}. ${guide.persona} ${guide.judge} 예: ${examples} ${loveCouple(p) ? SOFT_COMMON_LOVE_COUPLE : (SOFT_COMMON[p.tone] ?? TONE_COMMON)} ${SWEAR[p.tone]} ${TONE_NUMBERS} ${EXAMPLE_NOTE}`,
     "",
     `방: ${KIND_LABEL[p.kind]} · 참여자 ${p.members.length}명(<members>의 범례)`,
     periodLine(p),

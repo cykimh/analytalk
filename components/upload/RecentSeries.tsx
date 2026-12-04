@@ -15,7 +15,7 @@ import { listSeries, type RecentSeries as Entry } from "@/lib/client/recent";
 import { DELETE_FAILED, DELETE_GONE, removeSeries } from "@/lib/client/removeSeries";
 import { toneLabel } from "@/lib/llm/toneLabel";
 
-const titleOf = (e: Entry) => `${SERIES_TITLE[e.concept]}${e.tone ? ` · ${toneLabel(e.tone)}` : ""}`;
+const titleOf = (e: Entry) => `${SERIES_TITLE[e.concept]}${e.tone ? ` · ${toneLabel(e.tone, e.concept)}` : ""}`;
 
 export function RecentSeries() {
   const [entries, setEntries] = useState<Entry[]>([]);

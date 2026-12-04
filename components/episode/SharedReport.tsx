@@ -30,7 +30,7 @@ export function SharedReport({ view, notice }: { view: SharedReportData; notice?
   const kicker = `${SERIES_TITLE[view.concept]} · ${AI_NOTICE}`;
   // 리포트가 있으면 이름 칩이 그 사람 분석 카드로 간다(v3.4)
   const targets = view.report ? memberTargets(view.report.sections, view.stats.byPerson) : undefined;
-  const stickers = <CoverStickers tone={view.tone} names={view.displayNames} dailyCounts={view.stats.dailyCounts} targets={targets} />;
+  const stickers = <CoverStickers tone={view.tone} concept={view.concept} names={view.displayNames} dailyCounts={view.stats.dailyCounts} targets={targets} />;
   const snapshot = <KpiPolaroids stats={view.stats} />;
   return (
     <PageFrame width="report">
