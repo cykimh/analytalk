@@ -289,7 +289,10 @@ describe("CONCEPTS·TONES", () => {
     // report-33(report-32 첫 실측 partial, 출력 6.5배): 대화를 뒤지게 하는 말(먼저 찾는다·오타)을 빼고 effort low
     expect(style).not.toMatch(/먼저 찾는다|오타/);
     // report-34(report-33 실측: 269초·문장 평균 37자·'회장은' 16번·'첫 번째 입덕 포인트')
-    expect(style).toContain("문장은 짧게 끊는다(한 문장에 장면이나 감탄 하나). 회장은 자기를 섹션에 한 번까지만 부르고, 나머지 문장은 주어 없이 쓴다.");
+    expect(style).toContain("회장은 자기를 섹션에 한 번까지만 부르고, 나머지 문장은 주어 없이 쓴다.");
+    // report-41(11명 단톡 실측: 문장 299개 중 296개가 '~요', '~이에요' 64번, 물음표 1·느낌표 0): 짧게 끊으라는 말 대신 길이·말끝을 섞는다
+    expect(style).not.toContain("문장은 짧게 끊는다");
+    expect(style).toContain("문장 길이를 섞는다: 장면을 풀어 쓴 문장 사이에 짧은 감탄을 끼운다. 해요체 안에서도 말끝을 돌려 쓰고, 같은 말끝을 세 문장 넘게 잇지 않는다.");
     // report-37: '첫 번째·두 번째 같은 번호를 붙이지 않고'를 그대로 따라 썼다('첫 번째 포인트라는 말 없이 바로 가요') → 낱말 없이 여는 법만
     expect(ins(hugePayload("love"), "intro")).toContain("문단마다 그 포인트를 짚는 감탄이나 장면으로 바로 연다.");
     expect(ins(hugePayload("love"), "intro")).not.toContain("첫 번째·두 번째");
@@ -298,6 +301,14 @@ describe("CONCEPTS·TONES", () => {
     expect(style).toContain("친구·가족 방에서는 두 사람을 짝으로 엮거나 누가 누구를 좋아한다고 짐작하지 않고, 케미 온도 한 줄도 방 전체의 사이로 쓴다(연애·썸 방만 둘의 설렘을 덕질한다).");
     const examples = style.split("예: ")[1].split(" 어느 말투든")[0];
     expect(examples).not.toMatch(/반장|확정|챙기|아끼/);
+    // report-41: 예시가 말끝을 가장 세게 끈다 — '~이에요'는 한 번, 말끝이 다섯 가지 이상, 물음표·느낌표가 하나씩은 있다
+    const exEnds = examples.replace(/"<원문 그대로>"/g, "").split(/(?<=[.?!])\s+/).map((x) => x.replace(/["\s/]+$/g, "")).filter((x) => x !== "");
+    expect(exEnds.filter((e) => /이에요[.?!]?$/.test(e))).toHaveLength(1);
+    expect(new Set(exEnds.map((e) => e.replace(/[.?!]$/, "").slice(-2))).size).toBeGreaterThanOrEqual(5);
+    expect(examples).toMatch(/\?/);
+    expect(examples).toMatch(/!/);
+    // system의 행동 패턴 목록이 '누가 먼저'를 견본으로 보이지 않는다
+    expect(systemOf(buildRequest(hugePayload("love")))).not.toContain("누가 먼저");
     // 공통 꼬리의 놀림·연애 감정 추측·순위 허용이 애정에는 없다
     for (const gone of ["속마음·호감·연애 감정 추측", "호감·케미 점수와 순위", "놀림·별명도 된다"]) expect(style).not.toContain(gone);
     expect(style).toContain("욕: 이 말투는 욕·비속어·낮춤말을 한 마디도 쓰지 않고, 놀림·디스도 하지 않는다.");
@@ -469,7 +480,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-40");
+    expect(PROMPT_VERSION).toBe("2026-12-report-41");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
