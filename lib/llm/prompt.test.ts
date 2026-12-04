@@ -242,10 +242,12 @@ describe("CONCEPTS·TONES", () => {
       );
       expect(line.endsWith("예시와 구성 줄의 (예: …)는 모양만 보여 준다: 그 문장·비유·판정 문구를 헤드라인·제목·문단에 그대로 옮기지 않고 이 방 대화의 장면과 말로 새로 짓는다."), t).toBe(true);
       // report-32: 명대사 고르는 법은 사람 호출의 따로 한 줄(줄 그대로·m번호, 기간 전체에서 되풀이한 말이나 방이 크게 반응한 말)
-      expect(ins(payload("group", t), "people"), t).toContain("명대사(persona.quotes): 그 사람다운 메시지를 줄에 적힌 그대로 그 줄의 m번호와 함께 옮긴다");
+      // report-36: 줄 그대로·m번호 대조 문구는 생각을 길게 했다(report-34 애정 개인별 호출 생각 19,590토큰) → report-31까지의 문구, 3개
+      expect(ins(payload("group", t), "people"), t).toContain("명대사(persona.quotes): 아래 분량 줄의 근거 인용 개수와 따로 사람마다 3개를 채운다");
+      expect(ins(payload("group", t), "people"), t).not.toMatch(/m번호와 함께|여덟 글자/);
       // report-33: '줄을 훑어'·'먼저 고른다'는 대화를 뒤지게 해 생각이 길어졌다(report-32 애정 실측)
       expect(ins(payload("group", t), "people"), t).not.toMatch(/줄을 훑어|먼저 고른다|줄을 못 찾은/);
-      expect(ins(payload("group", t), "people"), t).toContain("기간 전체에서 되풀이한 말이나 방이 크게 반응한 말. 첫머리 인사나 한두 글자 대답은 고르지 않는다");
+      expect(ins(payload("group", t), "people"), t).toContain("기간 전체에서 그 사람이 되풀이한 말이나 방이 크게 반응한 말을 고르고, 대화 첫머리의 인사나 한두 글자 대답(야·응 같은 것)은 고르지 않는다.");
     }
   });
 
@@ -431,7 +433,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-35");
+    expect(PROMPT_VERSION).toBe("2026-12-report-36");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -1211,9 +1213,7 @@ describe("buildRequest", () => {
   it("사람 호출: 명대사는 근거 인용 개수와 따로 사람마다 3개 이상 채우라고 한다", () => {
     const ins = allIns(payload()).join("\n");
     // report-32: 따로 한 줄(줄 그대로·m번호와 함께, 다듬지 않는다)
-    expect(ins).toContain("사람마다 3~5개, 메시지가 적은 멤버도 3개다. 문단 근거 인용 개수와는 따로 센다.");
-    expect(ins).toContain("그 사람다운 메시지를 줄에 적힌 그대로 그 줄의 m번호와 함께 옮긴다");
-    expect(ins).toContain("기억나는 대로 다듬어 쓰지 않는다.");
+    expect(ins).toContain("명대사(persona.quotes): 아래 분량 줄의 근거 인용 개수와 따로 사람마다 3개를 채운다(그 사람 글 가운데 그 사람다운 말, 문단 근거와 다른 말이면 더 좋다).");
   });
 
   it("전부 보낸 대화는 '대화 전체 N개', 일부만 보냈으면 전체 중 몇 개를 고르게 골랐다고 알린다", () => {

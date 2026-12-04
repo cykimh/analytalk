@@ -72,7 +72,8 @@ import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS, PERSONA_TITLE_MIN } f
 // report-35(v3.12, 2026-12-04 사용자: "애정인데 연애 상담사는 없나?" → "A로 진행"): 애정을 방 종류로 가른다. 개인톡(연애·썸)은 연애 상담사
 //   (LOVE_COUPLE_GUIDE: 먼저 말 걸기·답장 속도·새벽 대화·호칭 같은 설렘 신호를 장면과 인용으로 읽고, 처방전으로 맺는다), 단톡은 팬클럽 회장 그대로.
 //   구성 키는 같고 제목·지시·시그니처·꼬리만 바꾼다(loveCouple). 가족·친구 1:1이 분명하면 연애로 몰지 않는다
-export const PROMPT_VERSION = "2026-12-report-35";
+// report-36(report-34 애정 실측 219초, 호출별 로그로 개인별 호출의 생각 19,590토큰 확인): 명대사 줄을 report-31까지의 문구로 되돌리고 3개로
+export const PROMPT_VERSION = "2026-12-report-36";
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /**
@@ -853,10 +854,14 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
       ? ` 사람마다 그 섹션의 persona에 그 사람의 페르소나(title 별명 칩 포함)를 쓴다${call.others.length > 0 ? "(그 밖의 멤버 섹션은 빈 글·null)" : ""}.`
       : " 그 밖의 멤버 섹션의 persona는 null이다.";
   // report-32(Fable 검토): 명대사 지시가 '이번 응답' 줄 한가운데 묻혀 0~1개·짧은 조각이 나왔다(report-29 실측 한 사람 0개) → 따로 한 줄, 고르는 법(줄 그대로·m번호)
+  // report-36(report-34 애정 호출별 로그: 개인별 호출 180초, 출력 25,456토큰 중 생각 19,590 — 인트로 61초·생각 0, 마무리 15초·생각 0):
+  //   '줄에 적힌 그대로 m번호와 함께·여덟 글자가 넘는 말'이 사람마다 메시지를 대조하게 해 생각이 길어졌다(잔소리도 출력 1만 → 1.9만).
+  //   빠르던 report-31까지의 문구로 되돌리고, 개수는 3개(5개를 고르면 대조도 5번이다). 모자라면 검사기가 근거·본문 인용으로 채운다
   const quotePick =
     isPeople && call.persons.length > 0
       ? [
-          `명대사(persona.quotes): 그 사람다운 메시지를 줄에 적힌 그대로 그 줄의 m번호와 함께 옮긴다(여덟 글자가 넘는 말, 기간 전체에서 되풀이한 말이나 방이 크게 반응한 말. 첫머리 인사나 한두 글자 대답은 고르지 않는다). 기억나는 대로 다듬어 쓰지 않는다. 사람마다 3~${PERSONA_LIMITS.quotes}개, 메시지가 적은 멤버도 3개다. 문단 근거 인용 개수와는 따로 센다.`,
+          `명대사(persona.quotes): 아래 분량 줄의 근거 인용 개수와 따로 사람마다 3개를 채운다(그 사람 글 가운데 그 사람다운 말, 문단 근거와 다른 말이면 더 좋다). 기간 전체에서 그 사람이 되풀이한 말이나 방이 크게 반응한 말을 고르고, 대화 첫머리의 인사나 한두 글자 대답(야·응 같은 것)은 고르지 않는다.`,
+
         ]
       : [];
   const peopleMine = `이번 응답: [2. 개인별 특징 리포트]의 섹션 ${sections}개만 쓴다: ${peopleWhat}.${someone} 인트로·마무리 섹션은 쓰지 않는다.${personaNote} headline·dek는 빈 글(""), reading_notes는 빈 배열, chemistry는 null로 둔다.${noScore} relationship은 null로 둔다.`;
