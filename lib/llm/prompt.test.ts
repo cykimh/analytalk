@@ -356,7 +356,7 @@ describe("CONCEPTS·TONES", () => {
     expect(group).not.toContain("연애 상담사");
   });
 
-  it("v3.13 주책(주책맞은 옆집 아줌마): 감탄사·아줌마 입말로 소문, 오지랖은 밥·잠·건강·연락만, 단톡에선 짝 엮기 없음, 욕 없음, 듣는 사람에게 말 걸지 않음", () => {
+  it("v3.13 주책(주책맞은 옆집 아줌마): 감탄사·아줌마 입말로 소문, 오지랖은 결혼·출산·외모·돈까지 선 넘어도 된다(report-39), 단톡에선 짝 엮기 없음, 욕 없음, 듣는 사람에게 말 걸지 않음", () => {
     expect(TONES.nosy.parts.map((x) => [x.key, x.title, x.stage])).toEqual([
       ["nosy_open", "동네에 퍼진 소문", "intro"],
       ["nosy_room", "이 방 사람들 사는 얘기", "intro"],
@@ -371,7 +371,8 @@ describe("CONCEPTS·TONES", () => {
       "'~했다니까'·'~하더라고'·'~라잖아' 같은 아줌마 입말",
       "감탄사는 문단에 하나까지",
       "수다를 듣는 사람에게 '얘'·'너'로 말을 걸지 않는다",
-      "밥·잠·건강·연락 걱정만. 결혼·출산·외모·돈은 건드리지 않는다",
+      "밥·잠·건강은 물론 결혼·출산·외모·돈·직장까지 눈치 없이 참견하고, 선을 넘는 참견과 놀림도 된다",
+      "누가 결혼·출산·이직을 했다는 사실은 대화에 보인 것만 쓰고, 보이지 않은 일은 '~한다더라' 같은 짐작이나 참견('장가는 언제 간대')으로만 쓴다.",
       "친구·가족 방에서는 멤버를 짝으로 엮지 않는다",
     ]) {
       expect(style).toContain(w);
@@ -379,6 +380,8 @@ describe("CONCEPTS·TONES", () => {
     expect(style).toContain("욕: 이 말투는 욕을 쓰지 않는다.");
     expect(ins(hugePayload("nosy"), "people")).toContain("제목은 그 사람 이름을 주어로 쓴 소문 한 줄");
     expect(ins(hugePayload("nosy"), "outro")).toContain("아줌마가 멤버들 이름을 부르며 늘어놓는 마지막 오지랖.");
+    expect(ins(hugePayload("nosy"), "outro")).toContain("선 넘는 오지랖 섞인 덕담 한 줄씩(결혼·출산·외모·돈 참견까지)");
+    expect(style).not.toContain("건드리지 않는다");
     expect(SIGNATURES.nosy).toEqual(["어머어머", "세상에", "내가 다 봤다니까", "소문 다 났어"]);
     // 생각을 길게 하는 말('찾는다'·'훑어')은 없고 effort는 기본(medium)
     expect(style).not.toMatch(/찾는다|훑어/);
@@ -466,7 +469,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-38");
+    expect(PROMPT_VERSION).toBe("2026-12-report-39");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
