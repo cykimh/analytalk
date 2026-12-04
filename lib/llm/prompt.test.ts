@@ -288,13 +288,17 @@ describe("CONCEPTS·TONES", () => {
     expect(style).toContain("입덕 포인트는 다정함만이 아니다: 웃긴 말, 엉뚱한 말버릇, 뜬금없는 사진, 혼자 이어 가는 말 같은 그 사람만의 버릇도 입덕 포인트다.");
     // report-33(report-32 첫 실측 partial, 출력 6.5배): 대화를 뒤지게 하는 말(먼저 찾는다·오타)을 빼고 effort low
     expect(style).not.toMatch(/먼저 찾는다|오타/);
+    // report-42: '다른 데서 찾는다'로 실측한 인트로가 생각 25,914토큰(205초) → 말투 줄에 대화를 뒤지게 하는 '찾는다'·'찾으며'를 두지 않는다
+    expect(style.split(" 예: ")[0]).not.toMatch(/찾는다|찾으며|찾아/);
     // report-34(report-33 실측: 269초·문장 평균 37자·'회장은' 16번·'첫 번째 입덕 포인트')
     expect(style).toContain("회장은 자기를 섹션에 한 번까지만 부르고, 나머지 문장은 주어 없이 쓴다.");
     // report-41(11명 단톡 실측: 문장 299개 중 296개가 '~요', '~이에요' 64번, 물음표 1·느낌표 0): 짧게 끊으라는 말 대신 길이·말끝을 섞는다
     expect(style).not.toContain("문장은 짧게 끊는다");
     expect(style).toContain("문장 길이를 섞는다: 장면을 풀어 쓴 문장 사이에 짧은 감탄을 끼운다. 해요체 안에서도 말끝을 돌려 쓰고, 같은 말끝을 세 문장 넘게 잇지 않는다.");
     // report-37: '첫 번째·두 번째 같은 번호를 붙이지 않고'를 그대로 따라 썼다('첫 번째 포인트라는 말 없이 바로 가요') → 낱말 없이 여는 법만
-    expect(ins(hugePayload("love"), "intro")).toContain("문단마다 그 포인트를 짚는 감탄이나 장면으로 바로 연다.");
+    // report-42(report-41 실측: 방 섹션이 '첫 번째·두 번째·세 번째 포인트'로 셌다): '포인트를 문단 하나에 하나씩' 대신 문단마다 다른 장면
+    expect(ins(hugePayload("love"), "intro")).toContain("을 문단마다 다른 장면으로, 인용과 함께. 문단은 그 장면을 짚는 감탄이나 장면 묘사로 바로 연다.");
+    expect(ins(hugePayload("love"), "intro")).not.toMatch(/- love_room 「[^」]*」: [^\n]*(하나에 하나씩|포인트)/);
     expect(ins(hugePayload("love"), "intro")).not.toContain("첫 번째·두 번째");
     expect(style).toContain("판정: 회장은 멤버마다 입덕 포인트 하나와 팬덤 애칭 하나를 망설임 없이 정해 준다");
     expect(style).toContain("순위는 매기지 않는다: 모두가 최애다.");
@@ -307,6 +311,10 @@ describe("CONCEPTS·TONES", () => {
     expect(new Set(exEnds.map((e) => e.replace(/[.?!]$/, "").slice(-2))).size).toBeGreaterThanOrEqual(5);
     expect(examples).toMatch(/\?/);
     expect(examples).toMatch(/!/);
+    // report-42: 예시의 '이유랍니다'를 따라 '~답니다'가 16번 나왔다 → 예시에 두드러진 말끝(~답니다·~랍니다)을 두지 않는다
+    expect(examples).not.toMatch(/답니다|랍니다/);
+    // 사람마다 '먼저 챙긴다'로 부지런함만 칭찬했다(report-41 '먼저' 21번) → 사랑스러운 까닭을 사람마다 다른 데서
+    expect(style).toContain("사랑스러운 까닭은 사람마다 다르게 그린다: 부지런함이나 빠른 반응만 칭찬하지 않고 말투·웃음·엉뚱함·다정함도 칭찬하며, 같은 칭찬을 사람마다 되풀이하지 않는다.");
     // system의 행동 패턴 목록이 '누가 먼저'를 견본으로 보이지 않는다
     expect(systemOf(buildRequest(hugePayload("love")))).not.toContain("누가 먼저");
     // 공통 꼬리의 놀림·연애 감정 추측·순위 허용이 애정에는 없다
@@ -480,7 +488,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-41");
+    expect(PROMPT_VERSION).toBe("2026-12-report-42");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
