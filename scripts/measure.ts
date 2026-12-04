@@ -1,7 +1,7 @@
 // 실측(비용이 드는 실행, 사용자가 직접 돌린다). 리포트 한 번을 기준으로 잰다(v2.5: 앱과 같이 호출 3~6개로 나눠 쓴 한 편).
 //
-//   pnpm measure <파일> [--concept group|couple] [--tone fact|roast|warm|show|docu|detective|spicy] [--model id] [--budget n] [--runs n]
-//                       [--count-only | --check-limits] [--dry-run] [--prod] [--yes]
+//   pnpm measure <파일> [--concept group|couple] [--tone fact|roast|warm|show|docu|detective|spicy|love|nosy] [--model id] [--budget n] [--runs n]
+//                       [--count-only | --check-limits] [--dry-run] [--prod] [--yes] [--save-report]
 //
 // 파싱 → 표시 이름(카톡 이름) → buildPayloadForBudget → (실행 모드에 따라)
 //   --dry-run      추정 토큰과 줄 모양 비교(v2.7: 같은 예산에서 한 줄에 하나씩 vs 묶고 접은 모양의 보낸 원본 메시지 수)만 찍고 멈춘다
@@ -12,7 +12,9 @@
 // 유료 모드는 confirmSpend(추정 원가·남은 주간 한도·DB 호스트, y/N)를 통과해야 API를 부른다.
 // --prod는 .env.production.local의 DB로 원장·한도를 본다(API 키는 .env.local의 것을 우선 쓴다).
 // 출력은 숫자뿐이다: 대화 내용·이름·파일 이름·모델 원문은 찍지도 저장하지도 않는다.
-// 결과 JSON은 ~/Developer/analytalk-samples/measure-<ts>.json (저장소 밖)에 쓴다.
+// 결과 JSON은 ~/Developer/analytalk-samples/measure-<ts>.json (저장소 밖)에 쓴다. 호출마다 몫·결과·걸린 시간·출력·생각 토큰도 숫자로 남긴다(report-34).
+// --save-report(v3.14, 2026-12-04 사용자: "샘플 txt로 알아서 다시 만들어서 테스트"): 회차마다 검증을 거친 리포트 본문(모델 글·원문 인용이 든다)을
+//   같은 폴더의 report-<ts>-<말투>-<방 종류>-run<n>.json에만 저장한다. 말투를 읽어 보려는 것이라 화면에는 찍지 않고, 저장소에는 절대 두지 않는다
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import type { MessageCountTokensParams } from "@anthropic-ai/sdk/resources/messages";
@@ -54,6 +56,8 @@ export interface Args {
   dryRun: boolean;
   prod: boolean;
   yes: boolean;
+  /** 회차마다 검증된 리포트 본문을 저장소 밖 샘플 폴더에 저장한다(v3.14) */
+  saveReport: boolean;
 }
 
 export function parseArgs(argv: string[]): Args {
@@ -68,6 +72,7 @@ export function parseArgs(argv: string[]): Args {
     dryRun: false,
     prod: false,
     yes: false,
+    saveReport: false,
   };
   let countOnly = false;
   let checkLimits = false;
@@ -76,6 +81,7 @@ export function parseArgs(argv: string[]): Args {
     if (a === "--dry-run") args.dryRun = true;
     else if (a === "--prod") args.prod = true;
     else if (a === "--yes") args.yes = true;
+    else if (a === "--save-report") args.saveReport = true;
     else if (a === "--count-only") countOnly = true;
     else if (a === "--check-limits") checkLimits = true;
     else if (a === "--concept") {
@@ -165,7 +171,18 @@ export function percentile(values: number[], q: number): number {
   return s[Math.min(s.length - 1, Math.max(0, Math.ceil(q * s.length) - 1))];
 }
 
+/** 호출 하나의 시간·토큰(v3.14, 앱의 [jobs] call 로그와 같은 숫자) */
+export interface CallMeasure {
+  part: string;
+  kind: string;
+  ms: number | null;
+  outputTokens: number;
+  thinkingTokens: number | null;
+}
+
 export interface ReportMeasure {
+  /** 호출마다(v3.14) */
+  perCall: CallMeasure[];
   /** 요청부터 ①의 message_start까지. 응답 시작 전에 끝났으면 null */
   ttftMs: number | null;
   /** 요청부터 마지막 호출이 끝날 때까지 */
@@ -285,7 +302,7 @@ export async function measureReport(
   payload: Payload,
   s: ModelSettings,
   deps: { now?: () => number } = {},
-): Promise<ReportMeasure & { ledger: LedgerItem[] }> {
+): Promise<ReportMeasure & { ledger: LedgerItem[]; content: ReturnType<typeof mergeReportCalls>["content"] }> {
   const now = deps.now ?? Date.now;
   const t0 = now();
   let ttftMs: number | null = null;
@@ -305,6 +322,13 @@ export async function measureReport(
   const thinking = ran.flatMap((r) => (r.thinkingTokens === undefined ? [] : [r.thinkingTokens]));
   const ledger = ran.flatMap((r) => (r.usage ? [{ model: r.model, usage: r.usage, costUsd: round(estimateCostUsd(r.usage, r.model)) }] : []));
   return {
+    perCall: results.map(({ call, r, elapsedMs }) => ({
+      part: call.part,
+      kind: r?.kind ?? "not_started",
+      ms: elapsedMs ?? null,
+      outputTokens: r?.usage?.output_tokens ?? 0,
+      thinkingTokens: r?.thinkingTokens ?? null,
+    })),
     ttftMs,
     totalMs,
     calls: results.length,
@@ -322,6 +346,7 @@ export async function measureReport(
     status: merged.status,
     kind: merged.kind,
     ledger,
+    content: merged.content,
   };
 }
 
@@ -431,14 +456,21 @@ async function main(): Promise<void> {
       out.limits = r;
     } else {
       const reports: ReportMeasure[] = [];
+      const dir = join(homedir(), "Developer", "analytalk-samples");
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
       for (let i = 0; i < args.runs; i++) {
-        const { ledger, ...r } = await measureReport(client, payload, s);
+        const { ledger, content, ...r } = await measureReport(client, payload, s);
         reports.push(r);
         // 실행마다 바로 원장에 남긴다(중간에 죽어도 쓴 돈이 잡힌다)
         if (ledger.length > 0) await recordUsage(db, ledger);
         console.log(
-          `run ${i + 1} 호출 ${r.calls}(${r.callKinds.join(",")}) ttft ${r.ttftMs ?? "-"}ms 총 ${r.totalMs}ms 입력 ${r.inputTokens} 캐시 쓰기 ${r.cacheWriteTokens} 읽기 ${r.cacheReadTokens} 출력 ${r.outputTokens} 생각 ${r.thinkingTokens ?? "-"} 원가 $${r.costUsd} 모델 ${r.servedModel}${r.fallback ? "(fallback)" : ""} ${r.kind}/${r.status}${r.stopCategory ? ` 거절 ${r.stopCategory}` : ""}`,
+          `run ${i + 1} 호출 ${r.calls}(${r.perCall.map((c) => `${c.part} ${c.kind} ${c.ms === null ? "-" : Math.round(c.ms / 1000)}s 출력 ${c.outputTokens} 생각 ${c.thinkingTokens ?? "-"}`).join(" / ")}) ttft ${r.ttftMs ?? "-"}ms 총 ${r.totalMs}ms 입력 ${r.inputTokens} 캐시 쓰기 ${r.cacheWriteTokens} 읽기 ${r.cacheReadTokens} 출력 ${r.outputTokens} 생각 ${r.thinkingTokens ?? "-"} 원가 $${r.costUsd} 모델 ${r.servedModel}${r.fallback ? "(fallback)" : ""} ${r.kind}/${r.status}${r.stopCategory ? ` 거절 ${r.stopCategory}` : ""}`,
         );
+        if (args.saveReport && content) {
+          mkdirSync(dir, { recursive: true, mode: 0o700 });
+          writeFileSync(join(dir, `report-${stamp}-${args.tone}-${args.concept}-run${i + 1}.json`), JSON.stringify(content, null, 2), { mode: 0o600 });
+          console.log(`run ${i + 1} 리포트 본문 저장: 완료`);
+        }
       }
       const summary = summarize(reports);
       const verdict = judge(summary);

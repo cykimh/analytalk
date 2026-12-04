@@ -34,11 +34,12 @@ describe("parseArgs", () => {
       dryRun: false,
       prod: false,
       yes: false,
+      saveReport: false,
     });
   });
   it("옵션을 읽는다", () => {
     expect(
-      parseArgs(["a.txt", "--concept", "couple", "--tone", "show", "--model", "claude-opus-5-5", "--budget", "100000", "--runs", "2", "--check-limits", "--dry-run", "--prod", "--yes"]),
+      parseArgs(["a.txt", "--concept", "couple", "--tone", "show", "--model", "claude-opus-5-5", "--budget", "100000", "--runs", "2", "--check-limits", "--dry-run", "--prod", "--yes", "--save-report"]),
     ).toEqual({
       file: "a.txt",
       concept: "couple",
@@ -50,7 +51,10 @@ describe("parseArgs", () => {
       dryRun: true,
       prod: true,
       yes: true,
+      saveReport: true,
     });
+    // v3.10 애정·v3.13 주책도 받는다
+    for (const tone of ["love", "nosy"]) expect(parseArgs(["a.txt", "--tone", tone]).tone).toBe(tone);
     expect(parseArgs(["a.txt", "--count-only"]).mode).toBe("count");
     for (const tone of ["warm", "docu", "detective"]) expect(parseArgs(["a.txt", "--tone", tone]).tone).toBe(tone);
     // v2.3: record는 담임 선생님(warm)으로 합쳐 고를 수 없다
@@ -143,6 +147,7 @@ describe("percentile", () => {
 });
 
 const rep = (over: Partial<ReportMeasure> = {}): ReportMeasure => ({
+  perCall: [],
   ttftMs: 2000,
   totalMs: 100_000,
   calls: 3,
@@ -305,6 +310,14 @@ describe("measureReport", () => {
     expect(r.costUsd).toBeCloseTo((3 * (5000 * 4 + 1000 * 20)) / 1e6, 10);
     // 원장은 호출마다 한 항목(측정 스크립트의 record_script_usage)
     expect(r.ledger).toHaveLength(3);
+    // v3.14: 호출마다 몫·결과·시간·출력 토큰, 그리고 검증을 거친 리포트 본문(--save-report가 저장소 밖에만 쓴다)
+    expect(r.perCall.map((c) => [c.part, c.kind, c.outputTokens])).toEqual([
+      ["intro", "ok", 1000],
+      ["people", "ok", 1000],
+      ["outro", "ok", 1000],
+    ]);
+    for (const c of r.perCall) expect(c.ms).toBeGreaterThan(0);
+    expect(r.content).not.toBeNull();
   });
   it("요청한 모델이 그대로 답하면 fallback이 아니다", async () => {
     const { fetch } = fakeFetch();
