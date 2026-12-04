@@ -1,7 +1,7 @@
 // 실측(비용이 드는 실행, 사용자가 직접 돌린다). 리포트 한 번을 기준으로 잰다(v2.5: 앱과 같이 호출 3~6개로 나눠 쓴 한 편).
 //
 //   pnpm measure <파일> [--concept group|couple] [--tone fact|roast|warm|show|docu|detective|spicy|love|nosy] [--model id] [--budget n] [--runs n]
-//                       [--count-only | --check-limits] [--dry-run] [--prod] [--yes] [--save-report]
+//                       [--count-only | --check-limits] [--dry-run] [--prod] [--yes] [--save-report] [--deadline 초]
 //
 // 파싱 → 표시 이름(카톡 이름) → buildPayloadForBudget → (실행 모드에 따라)
 //   --dry-run      추정 토큰과 줄 모양 비교(v2.7: 같은 예산에서 한 줄에 하나씩 vs 묶고 접은 모양의 보낸 원본 메시지 수)만 찍고 멈춘다
@@ -58,6 +58,8 @@ export interface Args {
   yes: boolean;
   /** 회차마다 검증된 리포트 본문을 저장소 밖 샘플 폴더에 저장한다(v3.14) */
   saveReport: boolean;
+  /** 편당 마감(ms). 기본은 앱과 같은 EPISODE_DEADLINE_MS. 운영(Hobby, 함수 최대 300초)보다 길게 두면 마감이 없을 때 걸리는 시간을 잰다(v3.15) */
+  deadlineMs: number;
 }
 
 export function parseArgs(argv: string[]): Args {
@@ -73,6 +75,7 @@ export function parseArgs(argv: string[]): Args {
     prod: false,
     yes: false,
     saveReport: false,
+    deadlineMs: EPISODE_DEADLINE_MS,
   };
   let countOnly = false;
   let checkLimits = false;
@@ -100,6 +103,10 @@ export function parseArgs(argv: string[]): Args {
       const v = Number(argv[++i]);
       if (!Number.isInteger(v) || v < 1) throw new Error("--budget은 1 이상의 정수다");
       args.budget = v;
+    } else if (a === "--deadline") {
+      const v = Number(argv[++i]);
+      if (!Number.isInteger(v) || v < 30 || v > 1800) throw new Error("--deadline은 30~1800초 정수다");
+      args.deadlineMs = v * 1000;
     } else if (a === "--runs") {
       const v = Number(argv[++i]);
       if (!Number.isInteger(v) || v < 1) throw new Error("--runs는 1 이상의 정수다");
@@ -178,6 +185,10 @@ export interface CallMeasure {
   ms: number | null;
   outputTokens: number;
   thinkingTokens: number | null;
+  /** 응답의 stop_reason(끊긴 호출은 null, v3.15) */
+  stopReason: string | null;
+  /** 받은 본문(JSON) 글자 수. 생각만 하다 끊겼는지, 일찍 끝냈는지 본다(v3.15) */
+  textChars: number;
 }
 
 export interface ReportMeasure {
@@ -301,13 +312,13 @@ export async function measureReport(
   client: Anthropic,
   payload: Payload,
   s: ModelSettings,
-  deps: { now?: () => number } = {},
+  deps: { now?: () => number; deadlineMs?: number } = {},
 ): Promise<ReportMeasure & { ledger: LedgerItem[]; content: ReturnType<typeof mergeReportCalls>["content"] }> {
   const now = deps.now ?? Date.now;
   const t0 = now();
   let ttftMs: number | null = null;
   const results = await runReportCalls(client, buildRequests(payload, s), {
-    deadlineAt: Date.now() + EPISODE_DEADLINE_MS,
+    deadlineAt: Date.now() + (deps.deadlineMs ?? EPISODE_DEADLINE_MS),
     now,
     retryWindowMs: -1,
     onNotes: () => {},
@@ -328,6 +339,8 @@ export async function measureReport(
       ms: elapsedMs ?? null,
       outputTokens: r?.usage?.output_tokens ?? 0,
       thinkingTokens: r?.thinkingTokens ?? null,
+      stopReason: r?.stopReason ?? null,
+      textChars: r?.raw.length ?? 0,
     })),
     ttftMs,
     totalMs,
@@ -459,12 +472,12 @@ async function main(): Promise<void> {
       const dir = join(homedir(), "Developer", "analytalk-samples");
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
       for (let i = 0; i < args.runs; i++) {
-        const { ledger, content, ...r } = await measureReport(client, payload, s);
+        const { ledger, content, ...r } = await measureReport(client, payload, s, { deadlineMs: args.deadlineMs });
         reports.push(r);
         // 실행마다 바로 원장에 남긴다(중간에 죽어도 쓴 돈이 잡힌다)
         if (ledger.length > 0) await recordUsage(db, ledger);
         console.log(
-          `run ${i + 1} 호출 ${r.calls}(${r.perCall.map((c) => `${c.part} ${c.kind} ${c.ms === null ? "-" : Math.round(c.ms / 1000)}s 출력 ${c.outputTokens} 생각 ${c.thinkingTokens ?? "-"}`).join(" / ")}) ttft ${r.ttftMs ?? "-"}ms 총 ${r.totalMs}ms 입력 ${r.inputTokens} 캐시 쓰기 ${r.cacheWriteTokens} 읽기 ${r.cacheReadTokens} 출력 ${r.outputTokens} 생각 ${r.thinkingTokens ?? "-"} 원가 $${r.costUsd} 모델 ${r.servedModel}${r.fallback ? "(fallback)" : ""} ${r.kind}/${r.status}${r.stopCategory ? ` 거절 ${r.stopCategory}` : ""}`,
+          `run ${i + 1} 호출 ${r.calls}(${r.perCall.map((c) => `${c.part} ${c.kind} ${c.ms === null ? "-" : Math.round(c.ms / 1000)}s 출력 ${c.outputTokens} 생각 ${c.thinkingTokens ?? "-"} 종료 ${c.stopReason ?? "-"} 글 ${c.textChars}자`).join(" / ")}) ttft ${r.ttftMs ?? "-"}ms 총 ${r.totalMs}ms 입력 ${r.inputTokens} 캐시 쓰기 ${r.cacheWriteTokens} 읽기 ${r.cacheReadTokens} 출력 ${r.outputTokens} 생각 ${r.thinkingTokens ?? "-"} 원가 $${r.costUsd} 모델 ${r.servedModel}${r.fallback ? "(fallback)" : ""} ${r.kind}/${r.status}${r.stopCategory ? ` 거절 ${r.stopCategory}` : ""}`,
         );
         if (args.saveReport && content) {
           mkdirSync(dir, { recursive: true, mode: 0o700 });

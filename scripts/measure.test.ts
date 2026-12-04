@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_EST_COST_USD, DEFAULT_MODEL, inputTokenBudgetFor, PROMPT_RESERVE_TOKENS, TOKENS_PER_CHAR } from "@/lib/config";
+import { DEFAULT_EST_COST_USD, DEFAULT_MODEL, EPISODE_DEADLINE_MS, inputTokenBudgetFor, PROMPT_RESERVE_TOKENS, TOKENS_PER_CHAR } from "@/lib/config";
 import { modelSettings } from "@/lib/llm/settings";
 import { buildPayload, payloadTokens } from "@/lib/payload/build";
 import type { ChatMessage } from "@/lib/parse/parse";
@@ -35,11 +35,12 @@ describe("parseArgs", () => {
       prod: false,
       yes: false,
       saveReport: false,
+      deadlineMs: EPISODE_DEADLINE_MS,
     });
   });
   it("옵션을 읽는다", () => {
     expect(
-      parseArgs(["a.txt", "--concept", "couple", "--tone", "show", "--model", "claude-opus-5-5", "--budget", "100000", "--runs", "2", "--check-limits", "--dry-run", "--prod", "--yes", "--save-report"]),
+      parseArgs(["a.txt", "--concept", "couple", "--tone", "show", "--model", "claude-opus-5-5", "--budget", "100000", "--runs", "2", "--check-limits", "--dry-run", "--prod", "--yes", "--save-report", "--deadline", "780"]),
     ).toEqual({
       file: "a.txt",
       concept: "couple",
@@ -52,6 +53,7 @@ describe("parseArgs", () => {
       prod: true,
       yes: true,
       saveReport: true,
+      deadlineMs: 780_000,
     });
     // v3.10 애정·v3.13 주책도 받는다
     for (const tone of ["love", "nosy"]) expect(parseArgs(["a.txt", "--tone", tone]).tone).toBe(tone);
@@ -68,6 +70,9 @@ describe("parseArgs", () => {
     [["a.txt", "--budget", "0"], /budget/],
     [["a.txt", "--runs", "0"], /runs/],
     [["a.txt", "--runs", "x"], /runs/],
+    [["a.txt", "--deadline", "10"], /deadline/],
+    [["a.txt", "--deadline", "2000"], /deadline/],
+    [["a.txt", "--deadline", "1.5"], /deadline/],
     [["a.txt", "--count-only", "--check-limits"], /동시에/],
     [["a.txt", "--bogus"], /알 수 없는/],
     [["a.txt", "b.txt"], /하나/],
@@ -317,6 +322,11 @@ describe("measureReport", () => {
       ["outro", "ok", 1000],
     ]);
     for (const c of r.perCall) expect(c.ms).toBeGreaterThan(0);
+    // v3.15: 종료 이유와 받은 본문 글자 수(생각만 하다 끊겼는지, 일찍 끝냈는지 가른다)
+    for (const c of r.perCall) {
+      expect(c.stopReason).toBe("end_turn");
+      expect(c.textChars).toBeGreaterThan(0);
+    }
     expect(r.content).not.toBeNull();
   });
   it("요청한 모델이 그대로 답하면 fallback이 아니다", async () => {
