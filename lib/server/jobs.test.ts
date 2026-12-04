@@ -406,7 +406,7 @@ describe("runReportJob (v2.5 나눠 쓰기: ① 인트로 → ② 개인별 → 
     expect((await s.content()).reading_notes).toEqual([{ range: "10-01~10-03", note: "저녁마다 이야기했다" }]);
   });
 
-  it("v3.3: 사람이 4명 이상이면 개인별을 3명씩(상위 3명 / 나머지 2명) 나눠 네 번 부르고, 다른 개인별 호출이 맡은 사람 섹션은 뺀다", async () => {
+  it("v3.3(v3.15 2명씩): 사람이 3명 이상이면 개인별을 2명씩(2명 / 2명 / 1명) 나눠 다섯 번 부르고, 다른 개인별 호출이 맡은 사람 섹션은 뺀다", async () => {
     const payload = makeGroupPayload();
     const idx = payloadIndex(payload);
     const refOf = (name: string) => [...idx].find(([, line]) => line.sender === name)![0];
@@ -422,21 +422,22 @@ describe("runReportJob (v2.5 나눠 쓰기: ① 인트로 → ② 개인별 → 
     const s = await setup(
       (p) =>
         staged(p, {
-          // ②a는 맡은 셋에 더해 ②b가 맡은 지훈까지 썼다 → 지훈은 ②b의 것만 남는다
-          people: whole(JSON.stringify(reportJson({ ...blank, sections: ["민지", "철수", "영희", "지훈"].map(person) }))),
-          people_2: whole(JSON.stringify(reportJson({ ...blank, sections: ["지훈", "수아"].map(person) }))),
+          // ②a는 맡은 둘에 더해 ②b가 맡은 영희까지 썼다 → 영희는 ②b의 것만 남는다
+          people: whole(JSON.stringify(reportJson({ ...blank, sections: ["민지", "철수", "영희"].map(person) }))),
+          people_2: whole(JSON.stringify(reportJson({ ...blank, sections: ["영희", "지훈"].map(person) }))),
+          people_3: whole(JSON.stringify(reportJson({ ...blank, sections: ["수아"].map(person) }))),
         }),
       { payload },
     );
     await s.run();
-    expect([...s.sent()].sort()).toEqual(["intro", "outro", "people", "people_2"]);
+    expect([...s.sent()].sort()).toEqual(["intro", "outro", "people", "people_2", "people_3"]);
     expect(s.sent()[0]).toBe("intro");
     const c = await s.content();
     expect((await s.report()).status).toBe("done");
     expect(c.sections.map((x) => x.about)).toEqual(["group", ...GROUP_NAMES, "group"].map((a) => (a === "group" ? "pair" : a)));
-    expect(c.checks).toMatchObject({ calls: { intro: "ok", people: "ok", people_2: "ok", outro: "ok" }, off_stage: 1 });
-    // ②a·②b는 이 테스트에서 캐시 읽기 없이 답했다(마무리만 읽었다)
-    expect(lastFinish(s.finish).usage).toEqual({ ...times(4), cache_read_input_tokens: CACHE_READ });
+    expect(c.checks).toMatchObject({ calls: { intro: "ok", people: "ok", people_2: "ok", people_3: "ok", outro: "ok" }, off_stage: 1 });
+    // ②a·②b·②c는 이 테스트에서 캐시 읽기 없이 답했다(마무리만 읽었다)
+    expect(lastFinish(s.finish).usage).toEqual({ ...times(5), cache_read_input_tokens: CACHE_READ });
   });
 
   it("about에 범례 기호를 쓴 사람 섹션도 표시 이름으로 바꿔 합치고, 다른 개인별 호출이 맡은 사람이면 뺀다(리뷰 minor 6)", async () => {
@@ -456,8 +457,9 @@ describe("runReportJob (v2.5 나눠 쓰기: ① 인트로 → ② 개인별 → 
     const s = await setup(
       (p) =>
         staged(p, {
-          people: whole(JSON.stringify(reportJson({ ...blank, sections: [...["민지", "철수", "영희"].map((n) => person(n, n)), person("지훈", code("지훈"))] }))),
-          people_2: whole(JSON.stringify(reportJson({ ...blank, sections: ["지훈", "수아"].map((n) => person(n, code(n))) }))),
+          people: whole(JSON.stringify(reportJson({ ...blank, sections: [...["민지", "철수"].map((n) => person(n, n)), person("영희", code("영희"))] }))),
+          people_2: whole(JSON.stringify(reportJson({ ...blank, sections: ["영희", "지훈"].map((n) => person(n, code(n))) }))),
+          people_3: whole(JSON.stringify(reportJson({ ...blank, sections: ["수아"].map((n) => person(n, code(n))) }))),
         }),
       { payload },
     );

@@ -275,6 +275,8 @@ export function stageJson(part: CallPart, over: Record<string, unknown> = {}) {
     case "people_2":
     case "people_3":
     case "people_4":
+    case "people_5":
+    case "people_6":
       return reportJson({ ...blank, sections: [personSection("철수"), personSection("민지")], ...over });
     case "outro":
       return reportJson({ ...blank, sections: [section("nag_last", "마지막 한마디")], ...over });

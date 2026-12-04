@@ -1,4 +1,4 @@
-// 리포트 한 편을 호출 3~6개로 나눠 쓰고 합친다(v2.5, v3.3: 개인별 호출이 사람 3명씩 많아야 넷). 서버 전용. 생성 작업(lib/server/jobs.ts)과 측정·평가 스크립트가 같이 쓴다.
+// 리포트 한 편을 호출 3~8개로 나눠 쓰고 합친다(v2.5, v3.3, v3.15: 개인별 호출이 사람 2명씩 많아야 여섯). 서버 전용. 생성 작업(lib/server/jobs.ts)과 측정·평가 스크립트가 같이 쓴다.
 // 순서: ① 인트로를 먼저 시작하고, ①의 message_start(그때는 캐시가 써져 있다)에서 ②(개인별 1~4개)·③을 같은 함수 안에서 동시에 시작한다
 //   (별도 내부 라우트 없이 Promise로). 캐시는 첫 응답이 스트리밍을 시작한 뒤에야 읽을 수 있어서, 동시에 모두 보내면 셋 다 캐시를 쓴다.
 //   모든 호출이 같은 마감(① 시작 기준 deadlineAt)을 쓴다.
@@ -18,7 +18,7 @@ import type { CallPart, ReportCall } from "./prompt";
 import type { Report, StoredReport } from "./schema";
 import { type RunResult, runReport } from "./stream";
 import { parseReport, validateReport } from "./validate";
-import { memberCodes, type Payload, payloadIndex } from "@/lib/payload/build";
+import { memberOfAbout, type Payload, payloadIndex } from "@/lib/payload/build";
 import { TONES } from "./concepts";
 
 type Note = { range: string; note: string };
@@ -215,13 +215,17 @@ export function mergeReportCalls(payload: Payload, results: CallResult[]): Merge
   const assigned = new Map<string, ReportCall>();
   for (const x of pieces) for (const name of [...x.call.people, ...x.call.others]) assigned.set(name, x.call);
   const members = new Set(payload.members);
-  // 지시가 사람을 범례 기호로 부르므로 about에 기호(B, G…)를 그대로 쓸 수 있다. 맡은 사람 판정 전에 표시 이름으로 바꾼다(리뷰 minor 6)
-  const nameOfCode = new Map(memberCodes(payload.members).map((code, i) => [code, payload.members[i]]));
+  // 지시가 사람을 범례 기호로 부르므로 about에 기호(B, G…)를 그대로 쓸 수 있다. 맡은 사람 판정 전에 표시 이름으로 바꾼다(리뷰 minor 6).
+  // v3.15: 줄인 이름('길동')도 한 멤버에만 맞으면 그 사람으로 본다(memberOfAbout)
+  const aboutName = (about: string) => (about === "pair" || about === "group" ? null : memberOfAbout(about, payload.members));
   const writer = new Map<string, ReportCall>();
   let offStage = 0;
   let othersSeen = false;
   const sections = pieces.flatMap((x) => {
-    const named = (x.report?.sections ?? []).map((s) => (members.has(s.about) || !nameOfCode.has(s.about) ? s : { ...s, about: nameOfCode.get(s.about)! }));
+    const named = (x.report?.sections ?? []).map((s) => {
+      const name = aboutName(s.about);
+      return name === null || name === s.about ? s : { ...s, about: name };
+    });
     const kept = named.filter((s) => {
       const stage = stageOf.get(s.part);
       const person = x.call.stages.includes("people") && members.has(s.about);

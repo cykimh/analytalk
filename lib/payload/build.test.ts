@@ -15,6 +15,7 @@ import {
   isReaction,
   legendText,
   memberCodes,
+  memberOfAbout,
   payloadIndex,
   payloadTokens,
   REACTION_MAX_CHARS,
@@ -485,6 +486,25 @@ describe("memberCodes·legendText", () => {
   it("어떤 멤버의 표시 이름과 같은 기호는 대소문자 무시하고 건너뛴다", () => {
     expect(memberCodes(["민지", "B", "철수"])).toEqual(["A", "C", "D"]);
     expect(memberCodes(["민지", "b", "철수"])).toEqual(["A", "C", "D"]);
+  });
+
+  it("v3.15 memberOfAbout: 표시 이름·기호·기호=이름, 그리고 한 멤버에만 맞는 줄인 이름(2글자 이상)을 그 멤버로 본다", () => {
+    const members = ["클럽홍길동", "클럽김영희", "길동이", "ㅋ"];
+    expect(memberOfAbout("클럽홍길동", members)).toBe("클럽홍길동");
+    expect(memberOfAbout(" B ", members)).toBe("클럽김영희");
+    expect(memberOfAbout("A=클럽홍길동", members)).toBe("클럽홍길동");
+    // 줄인 이름: 한 멤버에만 들어 있으면 그 멤버
+    expect(memberOfAbout("홍길동", members)).toBe("클럽홍길동");
+    expect(memberOfAbout("영희", members)).toBe("클럽김영희");
+    // 덧붙인 이름도
+    expect(memberOfAbout("클럽김영희 님", members)).toBe("클럽김영희");
+    // 둘 이상에 맞거나(길동 → 클럽홍길동·길동이), 한 글자거나, 못 찾으면 null
+    expect(memberOfAbout("길동", members)).toBeNull();
+    expect(memberOfAbout("클럽", members)).toBeNull();
+    expect(memberOfAbout("동", members)).toBeNull();
+    expect(memberOfAbout("철수", members)).toBeNull();
+    // 한 글자 이름은 덧붙인 이름으로 맞추지 않는다
+    expect(memberOfAbout("ㅋㅋ", members)).toBeNull();
   });
 
   it("범례는 한 줄에 기호=표시 이름", () => {

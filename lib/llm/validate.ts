@@ -47,7 +47,7 @@
 import "server-only";
 import { MAX_QUOTES_PER_REPORT, PARTIAL_DROP_RATIO } from "@/lib/config";
 import { isBannedFor } from "@/lib/payload/banned";
-import { BUNDLE_SEP, memberCodes, type payloadIndex } from "@/lib/payload/build";
+import { BUNDLE_SEP, memberCodes, memberOfAbout, type payloadIndex } from "@/lib/payload/build";
 import { hasPII, maskPasswords } from "@/lib/payload/mask";
 import { nameForms } from "@/lib/payload/names";
 import type { ChatStats } from "@/lib/stats/compute";
@@ -635,9 +635,9 @@ export function validateReport(
   const { report } = parsed;
 
   const named = codesToNames(opts.members);
-  // about에 범례 기호(B, G…)를 그대로 쓴 섹션은 그 표시 이름으로 본다(v2.5 지시가 사람을 기호로 부른다, 리뷰 minor 6)
-  const codeNames = new Map(memberCodes(opts.members).map((code, i) => [code, opts.members[i]]));
-  const aboutOf = (about: string) => (opts.members.includes(about) ? about : (codeNames.get(about) ?? about));
+  // about에 범례 기호(B, G…)를 그대로 쓴 섹션은 그 표시 이름으로 본다(v2.5 지시가 사람을 기호로 부른다, 리뷰 minor 6).
+  // v3.15: 줄인 이름도 한 멤버에만 맞으면 그 사람(memberOfAbout)
+  const aboutOf = (about: string) => (ABOUT_FIXED.has(about) ? about : (memberOfAbout(about, opts.members) ?? about));
   const parts = new Set<string>(TONES[opts.tone].parts.map((p) => p.key));
   const closingPart = TONES[opts.tone].parts.at(-1)?.key;
   const people = Object.keys(stats.byPerson);

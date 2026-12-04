@@ -179,6 +179,25 @@ export function memberCodes(members: string[]): string[] {
   return codes;
 }
 
+/**
+ * 섹션 about이 가리키는 멤버(v3.15). 표시 이름 그대로 → 범례 기호(B, G…) → `기호=이름` 꼴 → 줄인 이름·덧붙인 이름
+ * (2글자 이상이고 한 멤버의 표시 이름에만 맞을 때). 못 찾거나 둘 이상이면 null.
+ * 2026-12-04 실측(11명 단톡, 2명씩 나눈 호출): 모델이 '클럽홍길동' 같은 표시 이름을 '길동'으로 적어
+ * 사람 카드가 방 섹션(group)으로 바뀌고 페르소나가 빠졌다(두 번 모두 같은 사람)
+ */
+export function memberOfAbout(about: string, members: string[]): string | null {
+  const a = about.trim();
+  if (members.includes(a)) return a;
+  const codes = memberCodes(members);
+  const byCode = codes.indexOf(a);
+  if (byCode >= 0) return members[byCode];
+  const legend = /^([A-Z]+)\s*=\s*(.+)$/.exec(a);
+  if (legend && members.includes(legend[2].trim())) return legend[2].trim();
+  if ([...a].length < 2) return null;
+  const hits = members.filter((n) => [...n].length >= 2 && (n.includes(a) || a.includes(n)));
+  return hits.length === 1 ? hits[0] : null;
+}
+
 /** 한 줄에 `기호=표시 이름`, members 순서, "\n"으로 잇는다 */
 export function legendText(members: string[]): string {
   const codes = memberCodes(members);
