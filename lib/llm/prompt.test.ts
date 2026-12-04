@@ -288,7 +288,9 @@ describe("CONCEPTS·TONES", () => {
     expect(style).not.toMatch(/먼저 찾는다|오타/);
     // report-34(report-33 실측: 269초·문장 평균 37자·'회장은' 16번·'첫 번째 입덕 포인트')
     expect(style).toContain("문장은 짧게 끊는다(한 문장에 장면이나 감탄 하나). 회장은 자기를 섹션에 한 번까지만 부르고, 나머지 문장은 주어 없이 쓴다.");
-    expect(ins(hugePayload("love"), "intro")).toContain("포인트에 첫 번째·두 번째 같은 번호를 붙이지 않고");
+    // report-37: '첫 번째·두 번째 같은 번호를 붙이지 않고'를 그대로 따라 썼다('첫 번째 포인트라는 말 없이 바로 가요') → 낱말 없이 여는 법만
+    expect(ins(hugePayload("love"), "intro")).toContain("문단마다 그 포인트를 짚는 감탄이나 장면으로 바로 연다.");
+    expect(ins(hugePayload("love"), "intro")).not.toContain("첫 번째·두 번째");
     expect(style).toContain("판정: 회장은 멤버마다 입덕 포인트 하나와 팬덤 애칭 하나를 망설임 없이 정해 준다");
     expect(style).toContain("순위는 매기지 않는다: 모두가 최애다.");
     expect(style).toContain("친구·가족 방에서는 두 사람을 짝으로 엮거나 누가 누구를 좋아한다고 짐작하지 않고, 케미 온도 한 줄도 방 전체의 사이로 쓴다(연애·썸 방만 둘의 설렘을 덕질한다).");
@@ -323,7 +325,7 @@ describe("CONCEPTS·TONES", () => {
     const intro = ins(couple, "intro");
     const style = intro.split("\n")[1];
     expect(intro.startsWith("말투: 연애 상담사\n")).toBe(true);
-    for (const w of ["연애 상담사가 상담 기록을 정리하듯", "설렘 신호를 읽어 준다", "누가 먼저 말을 거는지, 답장이 얼마나 빨리 오는지, 새벽까지 이어진 대화, 서로 부르는 호칭", "두 사람이 가족이나 친구 사이로 분명히 보이면 연애로 몰지 않고 서로 아끼는 신호로 읽는다."]) {
+    for (const w of ["연애 상담사가 상담 기록을 정리하듯", "설렘 신호를 읽어 준다", "누가 선톡을 하는지, 답장이 얼마나 빨리 오는지, 새벽까지 이어진 대화, 서로 부르는 호칭", "두 사람이 가족이나 친구 사이로 분명히 보이면 연애로 몰지 않고 서로 아끼는 신호로 읽는다."]) {
       expect(style).toContain(w);
     }
     // 팬클럽 말투·덕질 어휘는 개인톡 애정에 없다
@@ -433,7 +435,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-36");
+    expect(PROMPT_VERSION).toBe("2026-12-report-37");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -611,10 +613,10 @@ describe("buildRequest", () => {
     expect(instructionOf(countRequest(p)).length).toBe(longest);
   });
 
-  it("말투 8종 요청은 system·messages[0]이 같고 마지막 지시만 다르다(effort는 감독·매운맛·애정만 low, v3.4.5·v3.7·report-33). 지시는 말투 라벨로 시작한다", () => {
+  it("말투 8종 요청은 system·messages[0]이 같고 마지막 지시만 다르다(effort는 감독·매운맛만 low, v3.4.5·v3.7. 애정은 report-33에 low였다가 report-37에 되돌렸다). 지시는 말투 라벨로 시작한다", () => {
     const reqs = PICKABLE_TONES.map((t) => buildRequest(payload("couple", t)));
     // 캐시는 한 리포트의 호출끼리만 읽는다(호출들은 말투가 같다). 말투끼리는 effort만 다를 수 있다
-    expect(reqs.map((r) => r.output_config?.effort)).toEqual(PICKABLE_TONES.map((t) => (t === "roast" || t === "spicy" || t === "love" ? "low" : "medium")));
+    expect(reqs.map((r) => r.output_config?.effort)).toEqual(PICKABLE_TONES.map((t) => (t === "roast" || t === "spicy" ? "low" : "medium")));
     const shared = (r: BetaMessageStreamParams) => ({
       system: r.system,
       model: r.model,
