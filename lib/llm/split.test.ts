@@ -1,7 +1,7 @@
 // v3.3: 개인별 호출 n개(v3.15: 사람 2명씩, 많아야 6개)를 돌리고 합친다. 실제 API는 부르지 않는다(가짜 fetch).
 import { describe, expect, it } from "vitest";
 import { buildPayload, type Payload } from "@/lib/payload/build";
-import { fakeAnthropic, partsOf, reportJson, staged, whole } from "@/test/generation";
+import { blockStop, delta, fakeAnthropic, messageDelta, messageStart, messageStop, partsOf, type Reply, reportJson, staged, textStart, whole } from "@/test/generation";
 import { syntheticGroupChat } from "@/test/syntheticChat";
 import { buildRequests, type CallPart, isPeoplePart, peopleOrder } from "./prompt";
 import { mergeReportCalls, runReportCalls } from "./split";
@@ -173,5 +173,87 @@ describe("v3.3 개인별 호출 n개 돌리고 합치기", () => {
     const partOf = partsOf(payload);
     expect(streams.filter((s) => partOf(s.body) === "people_3")).toHaveLength(2);
     expect(results.find((r) => r.call.part === "people_3")?.r?.kind).toBe("ok");
+  });
+});
+
+describe("v3.16 대타 호출: 응답을 시작하고도 글이 늦으면(생각이 길어지면) 같은 호출을 하나 더 띄운다", () => {
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  /** message_start만 보내고 글 없이 열어 둔다(생각 폭주처럼). 끊길 때까지 끝나지 않는다 */
+  const thinking = (): Reply => ({ steps: [messageStart()], open: true });
+  /** message_start 뒤 ms만큼 생각하다 글을 다 쓰고 닫는다 */
+  const late = (text: string, ms: number): Reply => ({
+    steps: [messageStart(), () => sleep(ms), textStart, delta(text), blockStop, messageDelta("end_turn"), messageStop],
+  });
+  const calls = buildRequests(payload);
+  const second = calls[2];
+  const secondJson = () => JSON.stringify(reportJson({ ...blank, sections: second.people.map((n) => person(n)) }));
+  const partOf = partsOf(payload);
+  const run = (client: Parameters<typeof runReportCalls>[0], o: { deadlineMs?: number; hedgeAfterMs?: number; hedgeMinLeftMs?: number } = {}) =>
+    runReportCalls(client, calls, {
+      deadlineAt: Date.now() + (o.deadlineMs ?? 60_000),
+      now: Date.now,
+      retryWindowMs: 60_000,
+      onNotes: () => {},
+      hedgeAfterMs: o.hedgeAfterMs ?? 40,
+      hedgeMinLeftMs: o.hedgeMinLeftMs ?? 0,
+    });
+
+  it("글이 hedgeAfterMs 안에 오지 않으면 대타를 띄우고, 먼저 ok로 끝난 대타를 쓴다. 진 쪽은 끊고 쓴 것(usage)만 더한다", async () => {
+    const { client, streams } = fakeAnthropic(staged(payload, { [second.part]: (attempt: number) => (attempt === 1 ? thinking() : whole(secondJson())) }));
+    const results = await run(client);
+    expect(streams.filter((s) => partOf(s.body) === second.part)).toHaveLength(2);
+    // 다른 호출은 글이 바로 와서 대타가 없다
+    for (const c of calls.filter((c) => c !== second)) expect(streams.filter((s) => partOf(s.body) === c.part)).toHaveLength(1);
+    const res = results.find((x) => x.call === second)!;
+    expect(res.r?.kind).toBe("ok");
+    expect(res.hedge?.won).toBe(true);
+    expect(res.hedge?.loser.kind).toBe("partial");
+    expect(results.filter((x) => x.hedge)).toHaveLength(1);
+    const merged = mergeReportCalls(payload, results);
+    expect(merged.status).toBe("done");
+    expect(merged.content?.checks?.calls?.[second.part]).toBe("ok");
+    for (const n of second.people) expect(merged.content!.sections.map((s) => s.about)).toContain(n);
+    // 호출 여덟 + 끊긴 원래 호출 하나의 입력(원장에는 진 쪽도 남는다)
+    expect(merged.usage?.input_tokens).toBe(900);
+  });
+
+  it("원래 호출이 대타보다 먼저 ok로 끝나면 원래 것을 쓰고 대타를 끊는다", async () => {
+    const { client, streams } = fakeAnthropic(staged(payload, { [second.part]: (attempt: number) => (attempt === 1 ? late(secondJson(), 120) : thinking()) }));
+    const results = await run(client, { hedgeAfterMs: 30 });
+    expect(streams.filter((s) => partOf(s.body) === second.part)).toHaveLength(2);
+    const res = results.find((x) => x.call === second)!;
+    expect(res.r?.kind).toBe("ok");
+    expect(res.hedge?.won).toBe(false);
+    expect(res.hedge?.loser.kind).toBe("partial");
+  });
+
+  it("마감까지 hedgeMinLeftMs가 안 남았으면 대타를 띄우지 않는다(원래 호출은 마감에 끊긴다)", async () => {
+    const { client, streams } = fakeAnthropic(staged(payload, { [second.part]: () => thinking() }));
+    const results = await run(client, { deadlineMs: 300, hedgeAfterMs: 30, hedgeMinLeftMs: 10_000 });
+    expect(streams.filter((s) => partOf(s.body) === second.part)).toHaveLength(1);
+    const res = results.find((x) => x.call === second)!;
+    expect(res.r?.kind).toBe("partial");
+    expect(res.hedge).toBeUndefined();
+  });
+
+  it("대타가 실패하면 원래 호출을 기다려 그 결과를 쓴다(실패한 대타는 이기지 못한다)", async () => {
+    const { client, streams } = fakeAnthropic(
+      staged(payload, {
+        [second.part]: (attempt: number) => (attempt === 1 ? thinking() : { status: 400, error: { type: "invalid_request_error", message: "bad" } }),
+      }),
+    );
+    const results = await run(client, { deadlineMs: 400, hedgeAfterMs: 30 });
+    expect(streams.filter((s) => partOf(s.body) === second.part)).toHaveLength(2);
+    const res = results.find((x) => x.call === second)!;
+    expect(res.r?.kind).toBe("partial");
+    expect(res.hedge?.won).toBe(false);
+    expect(res.hedge?.loser.kind).toBe("error");
+  });
+
+  it("hedgeAfterMs를 주지 않으면 대타가 없다(지금까지와 같다)", async () => {
+    const { client, streams } = fakeAnthropic(staged(payload, { [second.part]: () => late(secondJson(), 80) }));
+    const results = await runReportCalls(client, calls, { deadlineAt: Date.now() + 60_000, now: Date.now, retryWindowMs: 60_000, onNotes: () => {} });
+    expect(streams.filter((s) => partOf(s.body) === second.part)).toHaveLength(1);
+    expect(results.find((x) => x.call === second)?.r?.kind).toBe("ok");
   });
 });

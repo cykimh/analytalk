@@ -258,6 +258,23 @@ describe("runReport", () => {
     expect(r.usageEstimated).toBeUndefined();
   });
 
+  it("v3.16 대타: 밖에서 signal로 끊으면 마감과 같이 partial(출력은 상한), onFirstText는 첫 글에서 1번만", async () => {
+    const s = sse([messageStart()], false);
+    const ctl = new AbortController();
+    const onFirstText = vi.fn();
+    const done = runReport(client(s.fetch), REQ, { ...opts(), signal: ctl.signal, onFirstText });
+    await sleep(30);
+    expect(onFirstText).not.toHaveBeenCalled();
+    s.push(textStart, delta('{"safety":'), delta('{"flag":'));
+    await until(() => onFirstText.mock.calls.length > 0);
+    ctl.abort();
+    const r = await done;
+    expect(s.state.aborted).toBe(true);
+    expect(onFirstText).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ kind: "partial", raw: '{"safety":{"flag":', usageEstimated: true, startedStream: true });
+    expect(r.usage?.output_tokens).toBe(12_000);
+  });
+
   it("HTTP 오류는 classifyError로 분류한 error (재시도 없음)", async () => {
     let calls = 0;
     const overloaded = failing(529, { type: "overloaded_error", message: "Overloaded" });

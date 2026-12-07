@@ -5,6 +5,9 @@
 // 재시도: 응답 전(message_start 전) 일시 오류는 실행 시작부터 retryWindowMs 안이면 그 호출만 1번 다시 한다(①은 v2.4까지와 같다.
 //   ②·③도 같은 규칙: 응답 전 실패는 원가가 없다). 429에 retry-after가 있으면 그만큼 기다린 뒤 다시 한다(리뷰 minor 2).
 //   기다린 뒤가 재시도 창이나 마감을 넘으면 다시 하지 않는다. ①이 끝내 응답을 시작하지 못하면 나머지는 시작하지 않는다(캐시 없이 셋이 쓰면 원가가 세 배).
+// 대타(v3.16): 응답(message_start)을 시작하고 hedgeAfterMs가 지나도 글이 한 자도 없으면(생각이 길어지면) 마감까지 hedgeMinLeftMs 이상 남았을 때
+//   같은 호출을 하나 더 띄운다. 먼저 ok로 끝난 쪽을 쓰고 다른 쪽은 끊는다. 둘 다 ok가 아니면 더 살릴 것이 많은 쪽(같으면 원래 호출).
+//   진 쪽도 쓴 돈이라 usage·원가에 더한다(끊긴 쪽 출력은 max_tokens 상한으로 센다). 측정(report-43 주책 11명): 개인별 4개 중 2개가 글 0자로 마감
 // 합치기: 호출마다 구조를 보고(끊긴 것은 완결 섹션만 살려) ①→②→③ 순서로 섹션을 붙이고 한 번 검증한다(인용 몫·마무리 몫·삭제율이 리포트 단위다).
 //   어느 호출이든 safety면 safety. 실패한 호출의 몫은 빠지고 partial이다. 다른 호출 몫의 섹션(다른 자리의 구성, 다른 개인별 호출이 맡은 사람)은 뺀다.
 //   headline·dek·reading_notes·chemistry(v2.8 케미 온도)는 ①의 것, relationship(v2.9 관계 카드)은 ③의 것이다. usage는 호출마다 더하고 원가는 호출마다 계산해 더한다(원장 한 행 = 실행 한 번).
@@ -23,13 +26,23 @@ import { TONES } from "./concepts";
 
 type Note = { range: string; note: string };
 
+/** v3.16 대타: 응답을 시작하고 이만큼 지나도 글이 없으면 같은 호출을 하나 더 띄운다(생각 0인 호출은 몇 초 안에 글이 온다. 생각이 길어지면 1.2만~2.6만 토큰, 170~300초) */
+export const HEDGE_AFTER_MS = 60_000;
+/** v3.16 대타: 마감까지 이만큼 안 남았으면 띄우지 않는다(개인별 호출은 보통 30~90초. 못 끝내도 완결된 섹션은 살린다) */
+export const HEDGE_MIN_LEFT_MS = 75_000;
+
 export interface CallResult {
   call: ReportCall;
   /** 시작하지 않았으면 null(①이 응답을 시작하지 못했다) */
   r: RunResult | null;
   /** report-34: 그 호출이 시작부터 끝날 때까지 걸린 시간(다시 한 번 한 시간 포함). 시작하지 않았으면 없다 */
   elapsedMs?: number;
+  /** v3.16 대타를 띄웠을 때: 진 쪽 결과(usage·원가만 더한다)와 이긴 쪽이 대타였는지 */
+  hedge?: { loser: RunResult; won: boolean };
 }
+
+/** 대타와 원래 호출이 둘 다 ok가 아닐 때 남길 쪽: ok > max_tokens로 잘림 > 끊겼어도 받은 글이 있음 > 글 없이 시작함 > 시작도 못 함 */
+const keepRank = (r: RunResult) => (r.kind === "ok" ? 4 : r.kind === "truncated" ? 3 : r.raw !== "" ? 2 : r.startedStream ? 1 : 0);
 
 /**
  * 호출들을 돌린다. calls[0](①)을 먼저 시작하고 그 message_start에서 나머지를 동시에 시작한다. 던지지 않는다.
@@ -46,35 +59,69 @@ export async function runReportCalls(
     onNotes: (notes: Note[]) => void;
     /** 호출마다 첫 message_start에서: 실제 응답 모델, 요청 모델, 그때 읽은 캐시 토큰 */
     onStreamStart?: (part: CallPart, model: string, requested: string, cacheRead: number) => void;
+    /** v3.16 대타: 응답 시작 뒤 글 없이 이만큼 지나면 같은 호출을 하나 더 띄운다. 없으면 띄우지 않는다 */
+    hedgeAfterMs?: number;
+    /** v3.16 대타: 마감까지 이만큼 남았을 때만 띄운다(기본 0) */
+    hedgeMinLeftMs?: number;
   },
 ): Promise<CallResult[]> {
   const startedAt = opts.now();
   const run = async (call: ReportCall, hooks: { onStart?: () => void; onNotes?: (notes: Note[]) => void }): Promise<CallResult> => {
     const callStartedAt = opts.now();
-    const attempt = () =>
+    type Attempt = { signal?: AbortSignal; onStarted?: () => void; onFirstText?: () => void };
+    const attempt = (a: Attempt) =>
       runReport(client, call.req, {
         deadlineAt: opts.deadlineAt,
+        signal: a.signal,
+        onFirstText: a.onFirstText,
         onStreamStart: (model, usage) => {
           opts.onStreamStart?.(call.part, model, call.req.model, usage.cache_read_input_tokens);
           hooks.onStart?.();
+          a.onStarted?.();
         },
         onNotes: hooks.onNotes ?? (() => {}),
       });
     // runReport는 응답 오류를 결과로 돌려준다. 그래도 던지면(요청을 만들다 실패) 그 호출만 fatal로 둔다:
     // ②·③의 Promise는 ①이 끝날 때까지 아무도 기다리지 않아서, 거절되면 처리되지 않은 거절로 함수가 죽을 수 있다
-    const safely = () =>
-      attempt().catch(
+    const safely = (a: Attempt = {}) =>
+      attempt(a).catch(
         (): RunResult => ({ kind: "error", error: "fatal", raw: "", stopReason: null, model: call.req.model, usage: null, stopCategory: null, startedStream: false }),
       );
-    let r = await safely();
-    if (r.kind === "error" && r.error === "retryable" && !r.startedStream) {
-      const wait = r.retryAfterMs ?? 0;
+    // v3.16 대타: 원래 호출이 응답을 시작하고 hedgeAfterMs 동안 글이 없으면 하나 더 띄워 먼저 ok로 끝난 쪽을 쓴다
+    const hedged = async (): Promise<{ r: RunResult; hedge?: CallResult["hedge"] }> => {
+      const after = opts.hedgeAfterMs;
+      if (after === undefined) return { r: await safely() };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let wantHedge = () => {};
+      const hedgeTime = new Promise<"hedge">((resolve) => (wantHedge = () => resolve("hedge")));
+      const firstCtl = new AbortController();
+      const first = safely({
+        signal: firstCtl.signal,
+        onStarted: () => (timer = setTimeout(wantHedge, after)),
+        onFirstText: () => clearTimeout(timer),
+      }).finally(() => clearTimeout(timer));
+      const early = await Promise.race([first, hedgeTime]);
+      if (early !== "hedge") return { r: early };
+      if (opts.deadlineAt - Date.now() < (opts.hedgeMinLeftMs ?? 0)) return { r: await first };
+      const secondCtl = new AbortController();
+      const second = safely({ signal: secondCtl.signal });
+      const done = await Promise.race([first.then((r) => ({ isHedge: false, r })), second.then((r) => ({ isHedge: true, r }))]);
+      if (done.r.kind === "ok") {
+        (done.isHedge ? firstCtl : secondCtl).abort();
+        return { r: done.r, hedge: { loser: await (done.isHedge ? first : second), won: done.isHedge } };
+      }
+      const [a, b] = [await first, await second];
+      return keepRank(b) > keepRank(a) ? { r: b, hedge: { loser: a, won: true } } : { r: a, hedge: { loser: b, won: false } };
+    };
+    let h = await hedged();
+    if (h.r.kind === "error" && h.r.error === "retryable" && !h.r.startedStream) {
+      const wait = h.r.retryAfterMs ?? 0;
       if (opts.now() + wait - startedAt <= opts.retryWindowMs && Date.now() + wait < opts.deadlineAt) {
         if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-        r = await safely();
+        h = await hedged();
       }
     }
-    return { call, r, elapsedMs: opts.now() - callStartedAt };
+    return { call, r: h.r, ...(h.hedge ? { hedge: h.hedge } : {}), elapsedMs: opts.now() - callStartedAt };
   };
 
   const [first, ...rest] = calls;
@@ -181,7 +228,8 @@ function sumUsage(items: Usage[]): Usage | null {
  * 합치기가 던져도 원장에 남길 수 있게 따로 둔다(리뷰 minor 4: jobs의 catch에서도 쓴다)
  */
 export function spentOf(results: CallResult[]): { usage: Usage | null; cost: number; model: string | null } {
-  const ran = results.flatMap(({ r }) => (r ? [r] : []));
+  // v3.16: 대타에서 진 쪽도 쓴 돈이다
+  const ran = results.flatMap(({ r, hedge }) => [...(r ? [r] : []), ...(hedge ? [hedge.loser] : [])]);
   const usages = ran.flatMap((r) => (r.usage ? [{ usage: r.usage, model: r.model }] : []));
   return {
     usage: sumUsage(usages.map((u) => u.usage)),

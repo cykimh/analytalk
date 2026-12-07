@@ -2,6 +2,7 @@
 // deadlineAt에 끊고(완결된 섹션은 호출하는 쪽이 salvageReport로 살린다), 첫 message_start에서 실제 모델을 알리고,
 // 스트리밍 중에는 NOTES_FLUSH_MS마다 정리된 reading_notes만 내보낸다. 출력 원문은 로그에 남기지 않는다.
 // 응답이 시작된 뒤 끊긴 실행은 출력량을 알 수 없어 max_tokens 상한으로 센다(원장이 차단 원가를 낮게 세지 않게).
+// v3.16: 대타 호출(split.ts)을 위해 밖에서 끊는 signal과 첫 글 알림(onFirstText)을 받는다. 밖에서 끊긴 것도 partial이다.
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import type { BetaMessage, BetaMessageStreamParams, BetaUsage } from "@anthropic-ai/sdk/resources/beta/messages";
@@ -99,10 +100,17 @@ export async function runReport(
     /** 첫 message_start에서 실제 모델과 그때의 usage(캐시 읽기·쓰기 토큰)를 알린다 */
     onStreamStart: (model: string, usage: { cache_read_input_tokens: number }) => void;
     onNotes: (notes: Note[]) => void;
+    /** v3.16 대타: 밖에서 끊는 신호(이긴 쪽이 끝나면 진 쪽을 끊는다). 끊기면 마감과 같이 partial이다 */
+    signal?: AbortSignal;
+    /** v3.16 대타: 첫 글(text delta)이 왔을 때 1번. 생각만 하는 동안은 오지 않는다 */
+    onFirstText?: () => void;
   },
 ): Promise<RunResult> {
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), Math.max(0, opts.deadlineAt - Date.now()));
+  const abortFromOutside = () => controller.abort();
+  if (opts.signal?.aborted) controller.abort();
+  else opts.signal?.addEventListener("abort", abortFromOutside, { once: true });
   let raw = "";
   let startModel: string | null = null;
 
@@ -128,6 +136,7 @@ export async function runReport(
       startModel = event.message.model;
       opts.onStreamStart(startModel, { cache_read_input_tokens: event.message.usage?.cache_read_input_tokens ?? 0 });
     } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+      if (raw === "" && event.delta.text !== "") opts.onFirstText?.();
       raw += event.delta.text;
     }
   });
@@ -166,5 +175,6 @@ export async function runReport(
   } finally {
     clearTimeout(deadline);
     clearInterval(ticker);
+    opts.signal?.removeEventListener("abort", abortFromOutside);
   }
 }

@@ -29,7 +29,7 @@ import { estimateCostUsd } from "../lib/llm/cost";
 import { buildRequests, PROMPT_VERSION } from "../lib/llm/prompt";
 import type { DropReason, StoredReport } from "../lib/llm/schema";
 import { type ModelSettings, modelSettings } from "../lib/llm/settings";
-import { mergeReportCalls, runReportCalls } from "../lib/llm/split";
+import { HEDGE_AFTER_MS, HEDGE_MIN_LEFT_MS, mergeReportCalls, runReportCalls } from "../lib/llm/split";
 import { validateReport } from "../lib/llm/validate";
 import { isBanned } from "../lib/payload/banned";
 import { type Payload, payloadIndex, payloadTokens } from "../lib/payload/build";
@@ -413,12 +413,15 @@ export async function evalCase(
     deadlineAt: Date.now() + EPISODE_DEADLINE_MS,
     now,
     retryWindowMs: -1,
+    // v3.16: 앱과 같이 대타를 띄운다(진 쪽 원가도 원장에 남는다)
+    hedgeAfterMs: HEDGE_AFTER_MS,
+    hedgeMinLeftMs: HEDGE_MIN_LEFT_MS,
     onNotes: () => {},
   });
   const totalMs = now() - t0;
   const merged = mergeReportCalls(c.payload, results);
   const { score, content } = scoreReport(merged.raw, merged.kind, payloadIndex(c.payload), c.payload.stats, c.payload);
-  const ran = results.flatMap(({ r }) => (r ? [r] : []));
+  const ran = results.flatMap(({ r, hedge }) => [...(r ? [r] : []), ...(hedge ? [hedge.loser] : [])]);
   const ledger = ran.flatMap((r) => (r.usage ? [{ model: r.model, usage: r.usage, costUsd: round(estimateCostUsd(r.usage, r.model)) }] : []));
   return {
     score: {

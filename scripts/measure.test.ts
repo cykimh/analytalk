@@ -326,6 +326,8 @@ describe("measureReport", () => {
     for (const c of r.perCall) {
       expect(c.stopReason).toBe("end_turn");
       expect(c.textChars).toBeGreaterThan(0);
+      // v3.16: 글이 바로 와서 대타가 없다
+      expect(c.hedge).toBeNull();
     }
     expect(r.content).not.toBeNull();
   });

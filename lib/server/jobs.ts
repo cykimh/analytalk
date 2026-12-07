@@ -4,7 +4,7 @@
 import "server-only";
 import { CYCLE_ANCHOR_DAY } from "@/lib/config";
 import { buildRequests } from "@/lib/llm/prompt";
-import { type CallResult, mergeReportCalls, runReportCalls, spentOf } from "@/lib/llm/split";
+import { type CallResult, HEDGE_AFTER_MS, HEDGE_MIN_LEFT_MS, mergeReportCalls, runReportCalls, spentOf } from "@/lib/llm/split";
 import type { Payload } from "@/lib/payload/build";
 import type { AppRepo } from "./repo";
 import type { HandlerDeps } from "./route";
@@ -51,6 +51,7 @@ const failure = (id: string, errorCode: string): Finish => ({
 /**
  * 리포트를 만들어 저장한다. 전제: 리포트는 이미 running이다(startReport·retryReport가 시작했다).
  * ①을 먼저 시작하고 ①의 message_start에서 나머지 호출을 동시에 시작한다. 응답 전 일시 오류는 60초 안이면 그 호출만 1번 다시 한다.
+ * v3.16: 응답을 시작하고 글 없이 HEDGE_AFTER_MS가 지나면 그 호출을 하나 더 띄워 먼저 끝난 쪽을 쓴다(진 쪽 원가도 이 행에 더한다).
  * 어느 호출이 실패하면 나머지로 partial을 저장한다. 한도 오류(spend_limit·credit_exhausted)면 정지 시각을 건다.
  * 결과는 finishReport 한 번으로 남긴다(usage는 호출마다 더한 한 행 = 유료 실행 한 번. 다시 쓰기 횟수 규칙이 이 행 수를 센다).
  * deps.fetch(자기 호출)를 쓰지 않는다. 던지지 않는다: 예상 못 한 오류는 failed(internal)로 남긴다
@@ -70,6 +71,9 @@ export async function runReportJob(deps: HandlerDeps, a: { id: string; payload: 
       deadlineAt,
       now: deps.now,
       retryWindowMs: RETRY_WINDOW_MS,
+      // v3.16: 응답을 시작하고 60초 동안 글이 없으면(생각이 길어지면) 같은 호출을 하나 더 띄운다
+      hedgeAfterMs: HEDGE_AFTER_MS,
+      hedgeMinLeftMs: HEDGE_MIN_LEFT_MS,
       onNotes: (notes) => repo.saveProgress(a.id, notes),
       onStreamStart: (part, model, requested, cacheRead) => {
         if (model !== requested) console.warn(`[jobs] fallback_on_writer(${part}): ${requested} → ${model}`);
@@ -78,10 +82,12 @@ export async function runReportJob(deps: HandlerDeps, a: { id: string; payload: 
       },
     });
     // report-34: 호출마다 걸린 시간·출력·생각 토큰을 남긴다(어느 호출이 마감에 닿는지 보려고). 몫 이름과 숫자만(글·이름 없음)
-    for (const { call, r, elapsedMs } of results) {
+    for (const { call, r, elapsedMs, hedge } of results) {
       if (r === null) continue;
       const out = r.usage?.output_tokens ?? 0;
-      console.info(`[jobs] call ${call.part} ${r.kind}/${r.stopReason ?? "-"} ${Math.round((elapsedMs ?? 0) / 1000)}s out=${out} think=${r.thinkingTokens ?? "-"}`);
+      // v3.16: 대타를 띄웠으면 누가 이겼는지(won = 대타)
+      const h = hedge ? ` hedge=${hedge.won ? "won" : "lost"}` : "";
+      console.info(`[jobs] call ${call.part} ${r.kind}/${r.stopReason ?? "-"} ${Math.round((elapsedMs ?? 0) / 1000)}s out=${out} think=${r.thinkingTokens ?? "-"}${h}`);
     }
     const merged = mergeReportCalls(a.payload, results);
     if (merged.limit) await repo.setPaused(limitLiftsAt(merged.limit, new Date(deps.now())));

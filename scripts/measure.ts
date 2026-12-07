@@ -31,7 +31,7 @@ import { DEFAULT_TONE, PICKABLE_TONES, type PickableTone } from "../lib/llm/conc
 import { estimateCostUsd } from "../lib/llm/cost";
 import { buildRequests, countRequest } from "../lib/llm/prompt";
 import { type ModelSettings, modelSettings } from "../lib/llm/settings";
-import { mergeReportCalls, runReportCalls } from "../lib/llm/split";
+import { HEDGE_AFTER_MS, HEDGE_MIN_LEFT_MS, mergeReportCalls, runReportCalls } from "../lib/llm/split";
 import { applyDisplayNames, defaultNames, isBotOrUnknown, type NameMap } from "../lib/payload/names";
 import { dropSafetyFlagged } from "../lib/payload/safety";
 import { buildPayloadForBudget, type Payload, payloadTokens } from "../lib/payload/build";
@@ -189,6 +189,8 @@ export interface CallMeasure {
   stopReason: string | null;
   /** 받은 본문(JSON) 글자 수. 생각만 하다 끊겼는지, 일찍 끝냈는지 본다(v3.15) */
   textChars: number;
+  /** v3.16 대타를 띄웠으면 이긴 쪽이 대타(won)인지 원래 호출(lost)인지. 안 띄웠으면 null */
+  hedge: "won" | "lost" | null;
 }
 
 export interface ReportMeasure {
@@ -321,6 +323,9 @@ export async function measureReport(
     deadlineAt: Date.now() + (deps.deadlineMs ?? EPISODE_DEADLINE_MS),
     now,
     retryWindowMs: -1,
+    // v3.16: 앱과 같이 대타를 띄운다(진 쪽 원가도 원장에 남는다)
+    hedgeAfterMs: HEDGE_AFTER_MS,
+    hedgeMinLeftMs: HEDGE_MIN_LEFT_MS,
     onNotes: () => {},
     onStreamStart: (part) => {
       if (part === "intro" && ttftMs === null) ttftMs = now() - t0;
@@ -328,12 +333,12 @@ export async function measureReport(
   });
   const totalMs = now() - t0;
   const merged = mergeReportCalls(payload, results);
-  const ran = results.flatMap(({ r }) => (r ? [r] : []));
+  const ran = results.flatMap(({ r, hedge }) => [...(r ? [r] : []), ...(hedge ? [hedge.loser] : [])]);
   const sum = (pick: (u: NonNullable<(typeof ran)[number]["usage"]>) => number) => ran.reduce((n, r) => n + (r.usage ? pick(r.usage) : 0), 0);
   const thinking = ran.flatMap((r) => (r.thinkingTokens === undefined ? [] : [r.thinkingTokens]));
   const ledger = ran.flatMap((r) => (r.usage ? [{ model: r.model, usage: r.usage, costUsd: round(estimateCostUsd(r.usage, r.model)) }] : []));
   return {
-    perCall: results.map(({ call, r, elapsedMs }) => ({
+    perCall: results.map(({ call, r, elapsedMs, hedge }) => ({
       part: call.part,
       kind: r?.kind ?? "not_started",
       ms: elapsedMs ?? null,
@@ -341,6 +346,7 @@ export async function measureReport(
       thinkingTokens: r?.thinkingTokens ?? null,
       stopReason: r?.stopReason ?? null,
       textChars: r?.raw.length ?? 0,
+      hedge: hedge ? (hedge.won ? "won" : "lost") : null,
     })),
     ttftMs,
     totalMs,
@@ -477,7 +483,7 @@ async function main(): Promise<void> {
         // 실행마다 바로 원장에 남긴다(중간에 죽어도 쓴 돈이 잡힌다)
         if (ledger.length > 0) await recordUsage(db, ledger);
         console.log(
-          `run ${i + 1} 호출 ${r.calls}(${r.perCall.map((c) => `${c.part} ${c.kind} ${c.ms === null ? "-" : Math.round(c.ms / 1000)}s 출력 ${c.outputTokens} 생각 ${c.thinkingTokens ?? "-"} 종료 ${c.stopReason ?? "-"} 글 ${c.textChars}자`).join(" / ")}) ttft ${r.ttftMs ?? "-"}ms 총 ${r.totalMs}ms 입력 ${r.inputTokens} 캐시 쓰기 ${r.cacheWriteTokens} 읽기 ${r.cacheReadTokens} 출력 ${r.outputTokens} 생각 ${r.thinkingTokens ?? "-"} 원가 $${r.costUsd} 모델 ${r.servedModel}${r.fallback ? "(fallback)" : ""} ${r.kind}/${r.status}${r.stopCategory ? ` 거절 ${r.stopCategory}` : ""}`,
+          `run ${i + 1} 호출 ${r.calls}(${r.perCall.map((c) => `${c.part} ${c.kind} ${c.ms === null ? "-" : Math.round(c.ms / 1000)}s 출력 ${c.outputTokens} 생각 ${c.thinkingTokens ?? "-"} 종료 ${c.stopReason ?? "-"} 글 ${c.textChars}자${c.hedge ? ` 대타 ${c.hedge === "won" ? "이김" : "짐"}` : ""}`).join(" / ")}) ttft ${r.ttftMs ?? "-"}ms 총 ${r.totalMs}ms 입력 ${r.inputTokens} 캐시 쓰기 ${r.cacheWriteTokens} 읽기 ${r.cacheReadTokens} 출력 ${r.outputTokens} 생각 ${r.thinkingTokens ?? "-"} 원가 $${r.costUsd} 모델 ${r.servedModel}${r.fallback ? "(fallback)" : ""} ${r.kind}/${r.status}${r.stopCategory ? ` 거절 ${r.stopCategory}` : ""}`,
         );
         if (args.saveReport && content) {
           mkdirSync(dir, { recursive: true, mode: 0o700 });
