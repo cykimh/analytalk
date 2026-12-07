@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { SharedReport } from "@/components/episode/SharedReport";
 import { ogFacts } from "@/lib/og/facts";
 import { ogMetadata, requestOrigin } from "@/lib/og/metadata";
+import { buildQuiz } from "@/lib/quiz/build";
 import { loadSharedView } from "@/lib/server/handlers/shares";
 import { getRepo } from "@/lib/server/repo";
 
@@ -24,5 +25,7 @@ export default async function SharedPage({ params }: Props) {
   const view = await loadSharedView(getRepo(), token);
   if (!view) notFound();
 
-  return <SharedReport view={view} />;
+  // v3.17: 리포트 속 인용으로 퀴즈를 낼 수 있으면 리포트 위에 [퀴즈 풀기] 안내
+  const count = view.report ? buildQuiz(view.report, view.stats.byPerson).length : 0;
+  return <SharedReport view={view} quiz={{ href: `/s/${token}/quiz`, count }} />;
 }

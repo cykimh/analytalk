@@ -878,6 +878,27 @@ test.describe("AI 리포트", () => {
         .toBe(2);
     });
 
+    test("v3.17 퀴즈로 낼 인용이 세 개 이상이면 [퀴즈 보내기]가 링크 뒤 /quiz를 '누가 한 말일까? · 연재 제목 · 말투'로 보낸다", async ({ page, context }) => {
+      await withNativeShare(page);
+      // 긴 리포트는 철수·민지의 인용이 세 개라 퀴즈가 있다
+      await fakeApi(context, "done", { shared: true, long: true });
+      await page.addInitScript(([id, url]) => localStorage.setItem(`analytalk:share:${id}`, url), [ID, SHARE_URL] as const);
+      await page.goto(`/c/${ID}`);
+      await panel(page).getByRole("button", { name: "퀴즈 보내기" }).click();
+      await expect(panel(page).getByText("공유했어요")).toBeVisible();
+      const shared = await page.evaluate(() => (window as unknown as { __shared?: ShareData[] }).__shared);
+      expect(shared).toEqual([{ title: "누가 한 말일까? · 둘의 대화 연재 · 잔소리하는 친구", url: `${SHARE_URL}/quiz` }]);
+    });
+
+    test("v3.17 퀴즈로 낼 인용이 모자라면(인용 하나) [퀴즈 보내기]가 없다", async ({ page, context }) => {
+      await withNativeShare(page);
+      await fakeApi(context, "done", { shared: true });
+      await page.addInitScript(([id, url]) => localStorage.setItem(`analytalk:share:${id}`, url), [ID, SHARE_URL] as const);
+      await page.goto(`/c/${ID}`);
+      await expect(panel(page).getByRole("button", { name: "링크 공유" })).toBeVisible();
+      await expect(panel(page).getByRole("button", { name: "퀴즈 보내기" })).toHaveCount(0);
+    });
+
     test("v3.6 리포트 화면: 왼쪽 위 [← 대화 홈], 오른쪽 위 [공유](링크 모양)가 안내 문구 든 팝업을 열고(아래 패널 없음), 거기서 만든 링크가 대화 홈에도 보인다", async ({
       page,
       context,

@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/s/\\[token\\]/opengraph-image": ["./lib/og/fonts/*.woff"],
     "/demo/opengraph-image": ["./lib/og/fonts/*.woff"],
+    "/s/\\[token\\]/quiz/opengraph-image": ["./lib/og/fonts/*.woff"],
+    "/demo/quiz/opengraph-image": ["./lib/og/fonts/*.woff"],
   },
   async headers() {
     return [

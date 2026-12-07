@@ -15,6 +15,13 @@ test("모르는 토큰은 초대 코드 없이도 404이고, noindex·no-referre
   expect(res!.headers()["cache-control"] ?? "").not.toMatch(/s-maxage|public/);
 });
 
+test("v3.17 모르는 토큰의 퀴즈(/s/<토큰>/quiz)와 그 미리보기 그림도 404", async ({ page, request }) => {
+  const res = await page.goto(`/s/${UNKNOWN_TOKEN}/quiz`);
+  expect(res!.status()).toBe(404);
+  expect(res!.headers()["x-robots-tag"]).toBe("noindex");
+  expect((await request.get(`/s/${UNKNOWN_TOKEN}/quiz/opengraph-image`)).status()).toBe(404);
+});
+
 test("모양이 틀린 토큰도 404", async ({ page }) => {
   const res = await page.goto("/s/short");
   expect(res!.status()).toBe(404);

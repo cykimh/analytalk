@@ -7,6 +7,7 @@ import { SharedReport, type SharedReportData } from "@/components/episode/Shared
 import { ogFacts } from "@/lib/og/facts";
 import { ogMetadata, requestOrigin } from "@/lib/og/metadata";
 import { demoNames, demoReport, demoStats } from "@/lib/demo/report";
+import { buildQuiz } from "@/lib/quiz/build";
 
 const view: SharedReportData = { concept: "group", tone: "fact", displayNames: demoNames, stats: demoStats, report: demoReport };
 
@@ -18,6 +19,7 @@ export default function DemoPage() {
   return (
     <SharedReport
       view={view}
+      quiz={{ href: "/demo/quiz", count: buildQuiz(demoReport, demoStats.byPerson).length }}
       notice={
         <div className="grid gap-1">
           <nav>

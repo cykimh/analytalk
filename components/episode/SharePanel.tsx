@@ -6,7 +6,8 @@
 // v3.6(2026-12-02 사용자): 리포트 화면은 아래 패널 대신 오른쪽 위 [공유]가 팝업(네이티브 <dialog>)을 연다(ShareButton).
 // [공유]는 [← 대화 홈]처럼 링크 모양(테두리 없음)이고, 팝업에는 패널과 같은 안내 문구가 있다.
 // 상태·동작(useShareLink)과 버튼 묶음(ShareControls)은 두 곳이 같이 쓴다
-import { useRef, useState } from "react";
+// v3.17: 리포트로 퀴즈를 낼 수 있으면 [퀴즈 보내기]가 같은 링크 뒤 /quiz('누가 한 말일까?')를 공유 시트로 보낸다(없으면 복사)
+import { useMemo, useRef, useState } from "react";
 import { Highlight } from "@/components/scrap/Highlight";
 import { Paper } from "@/components/scrap/Paper";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import {
 } from "@/lib/client/share";
 import { SUBMIT_TEXT } from "@/lib/client/submit";
 import { toneLabel } from "@/lib/llm/toneLabel";
+import { buildQuiz } from "@/lib/quiz/build";
 import { type ConversationView, kstDay, SERIES_TITLE } from "./model";
 
 const SHARE_TEXT = {
@@ -113,10 +115,15 @@ function useShareLink(id: string, c: ConversationView, onChanged: () => Promise<
     return r.ok ? { text: SHARE_TEXT.revoked, error: false } : null;
   }
 
+  // 퀴즈 링크(v3.17): 공유 링크 뒤 /quiz. 퀴즈로 낼 인용이 모자라면 버튼이 없다
+  const hasQuiz = useMemo(() => (c.report.content ? buildQuiz(c.report.content, c.stats.byPerson).length > 0 : false), [c.report.content, c.stats.byPerson]);
+  const quizLink = link && hasQuiz ? `${link.replace(/\/+$/, "")}/quiz` : null;
+
   const send = async () => (link ? RESULT_NOTICE[await shareOrCopy(link, title)] : null);
+  const sendQuiz = async () => (quizLink ? RESULT_NOTICE[await shareOrCopy(quizLink, `누가 한 말일까? · ${title}`)] : null);
   const copy = async () => (link ? RESULT_NOTICE[await copyLink(link)] : null);
 
-  return { shared: c.shared, visible, link, canShare, busy, asking, setAsking, notice, run, submit, revoke, send, copy };
+  return { shared: c.shared, visible, link, quizLink, canShare, busy, asking, setAsking, notice, run, submit, revoke, send, copy, sendQuiz };
 }
 
 /** [링크 만들기] 또는 링크 + [링크 공유](공유 시트, v3.6 사용자: "카톡으로 보내기"에서 바꿈)·[링크 복사] + [링크 폐기](한 번 더 묻는다) + 결과 한 줄 */
@@ -141,6 +148,11 @@ function ShareControls({ share: s }: { share: ShareLink }) {
                 <Button variant="outline" disabled={s.busy} onClick={() => s.run(s.copy)}>
                   링크 복사
                 </Button>
+                {s.quizLink && (
+                  <Button variant="outline" disabled={s.busy} onClick={() => s.run(s.sendQuiz)}>
+                    퀴즈 보내기
+                  </Button>
+                )}
               </div>
             </div>
           ) : (
