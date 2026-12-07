@@ -306,7 +306,7 @@ describe("CONCEPTS·TONES", () => {
     const examples = style.split("예: ")[1].split(" 어느 말투든")[0];
     expect(examples).not.toMatch(/반장|확정|챙기|아끼/);
     // report-41: 예시가 말끝을 가장 세게 끈다 — '~이에요'는 한 번, 말끝이 다섯 가지 이상, 물음표·느낌표가 하나씩은 있다
-    const exEnds = examples.replace(/"<원문 그대로>"/g, "").split(/(?<=[.?!])\s+/).map((x) => x.replace(/["\s/]+$/g, "")).filter((x) => x !== "");
+    const exEnds = examples.replace(/“<원문 그대로>”/g, "").split(/(?<=[.?!])\s+/).map((x) => x.replace(/["\s/]+$/g, "")).filter((x) => x !== "");
     expect(exEnds.filter((e) => /이에요[.?!]?$/.test(e))).toHaveLength(1);
     expect(new Set(exEnds.map((e) => e.replace(/[.?!]$/, "").slice(-2))).size).toBeGreaterThanOrEqual(5);
     expect(examples).toMatch(/\?/);
@@ -488,7 +488,7 @@ describe("CONCEPTS·TONES", () => {
 
 describe("buildRequest", () => {
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-42");
+    expect(PROMPT_VERSION).toBe("2026-12-report-43");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -743,7 +743,7 @@ describe("buildRequest", () => {
     expect(s).not.toContain("근거 인용도 자리표시자도 없는 사람 섹션은 저장 전에 지워진다");
     expect(s).toContain("원문과 맞지 않는 근거는 저장 전에 빠진다");
     // 문단 안 인용: 멤버의 말은 원문 그대로 큰따옴표로만. 작은따옴표는 별명·자막 등에만, 지어낸 대사는 어떤 모양으로도 안 된다(Fix 2)
-    expect(s).toContain('큰따옴표("…")로 짧게, 한 글자도 바꾸거나 줄이지 않고');
+    expect(s).toContain("둥근 큰따옴표(“…”)로 짧게, 한 글자도 바꾸거나 줄이지 않고");
     expect(s).toContain("멤버가 하지 않은 말을 그 사람의 말처럼(따옴표든 ~라고 했다든) 쓰지 않는다. 지어낸 말은 MC·내레이터 자신의 말뿐이다.");
     // Fix 3: 작은따옴표에 캐치프레이즈·자막은 없다(캐치프레이즈는 실제 말을 큰따옴표로, 자막은 (자막: …)). 말을 옮기는 말이 넓어졌고 말한 사람도 맞춘다
     expect(s).toContain("작은따옴표('…')는 별명·상 이름·사건명에만 쓰고, 바로 뒤에 말을 옮기는 말(라고·라는·란·고 했다·하고·했다·며)을 붙이지 않는다");
@@ -904,7 +904,9 @@ describe("buildRequest", () => {
         const len = Array.from(inner).length;
         expect(len, `${t} 예시 ${len}자`).toBeGreaterThanOrEqual(PARAGRAPH_MIN);
         expect(len, `${t} 예시 ${len}자`).toBeLessThanOrEqual(PARAGRAPH_MAX);
-        for (const [, q] of inner.matchAll(/"([^"]*)"/g)) expect(q).toBe("<원문 그대로>");
+        for (const [, q] of inner.matchAll(/“([^”]*)”/g)) expect(q).toBe("<원문 그대로>");
+        // report-43: 예시 안에 곧은 큰따옴표가 없다(JSON 응답에서 \" 이스케이프를 빠뜨리면 문자열이 닫혀 응답이 문장 중간에 끝난다)
+        expect(inner, `${t} 예시의 곧은 큰따옴표`).not.toContain('"');
         expect((ex.match(/\{\{stat:/g) ?? []).length).toBeLessThanOrEqual(1);
         expect(ex.replace(/\{\{stat:[^}]*\}\}/g, "")).not.toMatch(/\d/);
         // 예시에도 '우리'·'나'·'너'·'당신'이 없다
@@ -998,7 +1000,7 @@ describe("buildRequest", () => {
     const show = ins(payload("group", "show"), "people");
     expect(show).toMatch(/- show_cast 「출연자 소개」: [^\n]*별명\(보이는 행동으로 지은 것\)과 캐치프레이즈/);
     // 캐치프레이즈는 실제로 되풀이한 말(큰따옴표 + 근거)이나 MC 자막뿐, 멤버 입에 지어낸 말을 넣지 않는다(Fix 3)
-    expect(show).toMatch(/- show_cast [^\n]*캐치프레이즈는 그 사람이 실제로 되풀이한 말을 큰따옴표로 옮겨 근거로 달거나 MC 자막 \(자막: …\)으로 쓴다\. 안 한 말을 그 사람 입에 넣지 않는다\./);
+    expect(show).toMatch(/- show_cast [^\n]*캐치프레이즈는 그 사람이 실제로 되풀이한 말을 둥근 큰따옴표\(“…”\)로 옮겨 근거로 달거나 MC 자막 \(자막: …\)으로 쓴다\. 안 한 말을 그 사람 입에 넣지 않는다\./);
     expect(show).toContain("그 사람이 실제로 되풀이한 말을 캐치프레이즈로 소개하고");
     expect(show).not.toContain("캐치프레이즈 한 줄로 소개");
     // small: 인트로·마무리 하나씩(VCR·시상식은 빠진다)
