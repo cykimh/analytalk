@@ -26,6 +26,6 @@ export default async function SharedPage({ params }: Props) {
   if (!view) notFound();
 
   // v3.17: 리포트 속 인용으로 퀴즈를 낼 수 있으면 리포트 위에 [퀴즈 풀기] 안내
-  const count = view.report ? buildQuiz(view.report, view.stats.byPerson).length : 0;
+  const count = view.report ? buildQuiz(view.report, view.stats).length : 0;
   return <SharedReport view={view} quiz={{ href: `/s/${token}/quiz`, count }} />;
 }

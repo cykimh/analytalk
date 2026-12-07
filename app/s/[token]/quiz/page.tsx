@@ -26,6 +26,6 @@ export default async function SharedQuizPage({ params }: Props) {
   const { token } = await params;
   const view = await loadSharedView(getRepo(), token);
   if (!view) notFound();
-  const questions = view.report ? buildQuiz(view.report, view.stats.byPerson) : [];
+  const questions = view.report ? buildQuiz(view.report, view.stats) : [];
   return <QuizView concept={view.concept} questions={questions} reportHref={`/s/${token}`} />;
 }

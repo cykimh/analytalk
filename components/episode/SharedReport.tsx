@@ -37,7 +37,7 @@ function QuizInvite({ href, count }: { href: string; count: number }) {
       <p className="text-[1.125rem] font-bold">
         <span aria-hidden>🕵️ </span>누가 한 말일까?
       </p>
-      <p className="text-base">리포트에 나온 실제 메시지로 만든 {count}문제 퀴즈예요. 리포트를 읽으면 답이 보이니 먼저 풀어 보세요.</p>
+      <p className="text-base">리포트에 나온 실제 메시지와 방 기록으로 만든 {count}문제 퀴즈예요. 리포트를 읽으면 답이 보이니 먼저 풀어 보세요.</p>
       <Link href={href} className={buttonVariants({ className: "justify-self-start" })}>
         퀴즈 풀기
       </Link>

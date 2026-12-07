@@ -2,6 +2,7 @@
 
 // '누가 한 말일까?' 퀴즈 화면(v3.17): 공유 링크(/s/[token]/quiz)와 데모(/demo/quiz)가 쓴다. 문제는 서버가 lib/quiz/build로 만들어 넘긴다.
 // 한 번에 한 문제: 리포트 속 실제 메시지(보낸 사람 자리는 '?')를 보여 주고 보기 중 하나를 누르면 바로 정답을 알린다 → [다음 문제] → 결과.
+// v3.18: 사이사이 기록 문제(칭호·버릇 1위·단짝·대화 지분)는 말풍선 대신 기록 카드(이모지 + 이름 + 기준 한 줄)를 보이고, 고른 뒤 화면 카드와 같은 값 한 줄을 알린다.
 // 결과는 점수와 칭호(quizVerdict), [결과 공유](공유 시트, 없으면 링크 복사)·[리포트 보기]·[다시 풀기]. 점수는 어디에도 보내지 않는다.
 // 움직임은 넣지 않는다(DESIGN.md). 정답·오답은 색만이 아니라 글자(정답·내 답)로도 알린다. 문제가 바뀌면 그 문제 제목으로 포커스를 옮긴다
 import Link from "next/link";
@@ -15,10 +16,25 @@ import { formatAt, SERIES_TITLE } from "@/components/episode/model";
 import { PageFrame } from "@/components/episode/PageState";
 import { shareOrCopy } from "@/lib/client/share";
 import { maskPasswords } from "@/lib/payload/mask";
-import { type QuizQuestion, quizVerdict } from "@/lib/quiz/build";
+import { type QuizQuestion, quizVerdict, type StatQuestion } from "@/lib/quiz/build";
 import { cn } from "@/lib/utils";
 
 export const QUIZ_TITLE = "누가 한 말일까?";
+
+/** 기록 문제 카드: 이모지(장식) + 칭호·버릇 이름(굵게) + 무엇으로 정했는지 한 줄. 말풍선 자리에 둔다 */
+function StatCard({ q }: { q: StatQuestion }) {
+  return (
+    <div className="flex min-w-0 items-start gap-3 rounded-xl border border-ink/15 bg-sheet px-4 py-3.5">
+      <span aria-hidden className="shrink-0 text-[1.75rem] leading-none">
+        {q.emoji}
+      </span>
+      <div className="grid min-w-0 gap-0.5">
+        <p className="text-[1.125rem] leading-snug font-bold wrap-anywhere">{q.label}</p>
+        <p className="text-[0.875rem] text-ink-soft">{q.hint}</p>
+      </div>
+    </div>
+  );
+}
 
 const SHARE_NOTICE = {
   shared: "공유했어요.",
@@ -91,16 +107,16 @@ export function QuizView({
 
   const cover = (
     <Paper as="header" tape={tapeAt(0)} className="grid gap-3 px-5 pt-7 pb-5">
-      <p className="text-[0.8125rem] text-ink-soft">{SERIES_TITLE[concept]} · 리포트 속 실제 메시지</p>
+      <p className="text-[0.8125rem] text-ink-soft">{SERIES_TITLE[concept]} · 리포트로 만든 퀴즈</p>
       <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight">
         <Highlight>{QUIZ_TITLE}</Highlight>
       </h1>
       {total > 0 ? (
         <p className="text-base">
-          리포트에 나온 실제 메시지예요. 보낸 사람을 맞혀 보세요. {total}문제이고, 리포트를 읽으면 답이 보이니 먼저 풀어 보세요.
+          리포트에 나온 실제 메시지와 방 기록이에요. 누구인지 맞혀 보세요. {total}문제이고, 리포트를 읽으면 답이 보이니 먼저 풀어 보세요.
         </p>
       ) : (
-        <p className="text-base">이 리포트에는 퀴즈로 낼 만한 인용이 모자라요. 리포트를 바로 읽어 보세요.</p>
+        <p className="text-base">이 리포트에는 퀴즈로 낼 만한 내용이 모자라요. 리포트를 바로 읽어 보세요.</p>
       )}
     </Paper>
   );
@@ -159,7 +175,6 @@ export function QuizView({
   }
 
   const correct = picked !== null && picked === q.answer;
-  const time = formatAt(q.at).split(" ").filter(Boolean);
   return (
     <PageFrame width="page">
       {backLink}
@@ -170,15 +185,20 @@ export function QuizView({
             {at + 1} / {total} · 맞힌 문제 {score}개
           </p>
           <h2 id="quiz-question" ref={heading} tabIndex={-1} className="text-[1.25rem] leading-tight font-bold tracking-tight outline-none">
-            {at + 1}번. 누가 한 말일까요?
+            {at + 1}번. {q.kind === "quote" ? "누가 한 말일까요?" : q.ask}
           </h2>
         </div>
-        <ChatRoom>
-          <ChatBubble sender="?" time={time} dateTime={q.at}>
-            {maskPasswords(q.quote)}
-          </ChatBubble>
-        </ChatRoom>
-        <ul aria-label="보기" className="grid gap-2">
+        {q.kind === "quote" ? (
+          <ChatRoom>
+            <ChatBubble sender="?" time={formatAt(q.at).split(" ").filter(Boolean)} dateTime={q.at}>
+              {maskPasswords(q.quote)}
+            </ChatBubble>
+          </ChatRoom>
+        ) : (
+          <StatCard q={q} />
+        )}
+        {/* 문제마다 새 버튼(key): 같은 이름 버튼을 다음 문제에서 다시 쓰면 앞 문제의 빨간 테두리가 transition으로 흐려지며 남아 보인다 */}
+        <ul key={q.id} aria-label="보기" className="grid gap-2">
           {q.options.map((name) => {
             const isAnswer = picked !== null && name === q.answer;
             const isWrongPick = picked === name && name !== q.answer;
@@ -204,8 +224,13 @@ export function QuizView({
             );
           })}
         </ul>
-        <p role="status" className="min-h-6 text-base font-bold">
-          {picked === null ? "" : correct ? "⭕ 맞혔어요!" : `❌ 아쉬워요. 정답: ${q.answer}`}
+        <p role="status" className="grid min-h-6 gap-0.5 text-base">
+          {picked !== null && (
+            <>
+              <span className="font-bold">{correct ? "⭕ 맞혔어요!" : `❌ 아쉬워요. 정답: ${q.answer}`}</span>
+              {q.kind === "stat" && <span className="text-ink-soft tabular-nums wrap-anywhere">{q.detail}</span>}
+            </>
+          )}
         </p>
         {picked !== null && (
           <Button size="lg" className="justify-self-start" onClick={next}>

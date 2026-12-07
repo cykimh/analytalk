@@ -890,7 +890,7 @@ test.describe("AI 리포트", () => {
       expect(shared).toEqual([{ title: "누가 한 말일까? · 둘의 대화 연재 · 잔소리하는 친구", url: `${SHARE_URL}/quiz` }]);
     });
 
-    test("v3.17 퀴즈로 낼 인용이 모자라면(인용 하나) [퀴즈 보내기]가 없다", async ({ page, context }) => {
+    test("v3.17 퀴즈로 낼 문제가 모자라면(인용 하나, 작은 대화라 v3.18 기록 문제도 모자람) [퀴즈 보내기]가 없다", async ({ page, context }) => {
       await withNativeShare(page);
       await fakeApi(context, "done", { shared: true });
       await page.addInitScript(([id, url]) => localStorage.setItem(`analytalk:share:${id}`, url), [ID, SHARE_URL] as const);

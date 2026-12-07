@@ -12,5 +12,5 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function DemoQuizPage() {
-  return <QuizView concept="group" questions={buildQuiz(demoReport, demoStats.byPerson)} reportHref="/demo" />;
+  return <QuizView concept="group" questions={buildQuiz(demoReport, demoStats)} reportHref="/demo" />;
 }

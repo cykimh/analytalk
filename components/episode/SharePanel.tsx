@@ -115,8 +115,8 @@ function useShareLink(id: string, c: ConversationView, onChanged: () => Promise<
     return r.ok ? { text: SHARE_TEXT.revoked, error: false } : null;
   }
 
-  // 퀴즈 링크(v3.17): 공유 링크 뒤 /quiz. 퀴즈로 낼 인용이 모자라면 버튼이 없다
-  const hasQuiz = useMemo(() => (c.report.content ? buildQuiz(c.report.content, c.stats.byPerson).length > 0 : false), [c.report.content, c.stats.byPerson]);
+  // 퀴즈 링크(v3.17): 공유 링크 뒤 /quiz. 퀴즈로 낼 문제(인용 + v3.18 기록)가 모자라면 버튼이 없다
+  const hasQuiz = useMemo(() => (c.report.content ? buildQuiz(c.report.content, c.stats).length > 0 : false), [c.report.content, c.stats]);
   const quizLink = link && hasQuiz ? `${link.replace(/\/+$/, "")}/quiz` : null;
 
   const send = async () => (link ? RESULT_NOTICE[await shareOrCopy(link, title)] : null);

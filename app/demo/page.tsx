@@ -19,7 +19,7 @@ export default function DemoPage() {
   return (
     <SharedReport
       view={view}
-      quiz={{ href: "/demo/quiz", count: buildQuiz(demoReport, demoStats.byPerson).length }}
+      quiz={{ href: "/demo/quiz", count: buildQuiz(demoReport, demoStats).length }}
       notice={
         <div className="grid gap-1">
           <nav>

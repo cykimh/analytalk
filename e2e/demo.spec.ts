@@ -209,7 +209,7 @@ test("/demo HTML(RSC 페이로드 포함)에 화면에 없는 리포트 필드�
   expect(html).not.toContain("safety");
 });
 
-// v3.17 '누가 한 말일까?' 퀴즈: 리포트 위 바깥의 안내 → /demo/quiz. 문제는 리포트 속 인용으로 서버가 만들고, 점수는 어디에도 보내지 않는다
+// v3.17 '누가 한 말일까?' 퀴즈: 리포트 위 바깥의 안내 → /demo/quiz. 문제는 리포트 속 인용(v3.18: + 방 기록 4개)으로 서버가 만들고, 점수는 어디에도 보내지 않는다
 test("v3.17 /demo 맨 위 [퀴즈 풀기] → /demo/quiz: 한 문제씩 답하면 바로 정답을 알리고, 10문제 뒤 맞힌 수·칭호, [리포트 보기]로 돌아간다", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
@@ -230,18 +230,26 @@ test("v3.17 /demo 맨 위 [퀴즈 풀기] → /demo/quiz: 한 문제씩 답하�
   await expect(page.locator(".tape")).toHaveCount(1);
 
   let right = 0;
+  let statQuestions = 0;
   for (let i = 1; i <= 10; i++) {
-    const question = page.getByRole("region", { name: `${i}번. 누가 한 말일까요?` });
+    const question = page.getByRole("region", { name: new RegExp(`^${i}번\\. `) });
     await expect(question).toBeVisible();
-    // 보낸 사람 자리는 '?'이고 시각은 보인다
-    await expect(question.getByRole("figure").locator("figcaption")).toHaveText("?");
-    await expect(question.locator("time")).toHaveCount(1);
+    const name = await question.getByRole("heading", { level: 2 }).textContent();
+    if (name === `${i}번. 누가 한 말일까요?`) {
+      // 인용 문제: 보낸 사람 자리는 '?'이고 시각은 보인다
+      await expect(question.getByRole("figure").locator("figcaption")).toHaveText("?");
+      await expect(question.locator("time")).toHaveCount(1);
+    } else {
+      // v3.18 기록 문제: 말풍선 대신 기록 카드(칭호·버릇 이름 + 기준 한 줄)
+      statQuestions++;
+      await expect(question.getByRole("figure")).toHaveCount(0);
+    }
     const options = question.getByRole("list", { name: "보기" }).getByRole("button");
     await expect(options).toHaveCount(4);
     await expect(question.getByRole("button", { name: /다음 문제|결과 보기/ })).toHaveCount(0);
     await options.first().click();
     const status = question.getByRole("status");
-    await expect(status).toHaveText(/^(⭕ 맞혔어요!|❌ 아쉬워요\. 정답: .+)$/);
+    await expect(status).toHaveText(/^(⭕ 맞혔어요!|❌ 아쉬워요\. 정답: .+)/);
     if ((await status.textContent())!.includes("맞혔어요")) right++;
     // 정답 보기에는 글자로 '정답'이 붙는다(색만으로 알리지 않는다). 고른 뒤에는 보기가 모두 aria-disabled라 답이 바뀌지 않는다
     await expect(question.getByRole("list", { name: "보기" })).toContainText("정답");
@@ -249,6 +257,7 @@ test("v3.17 /demo 맨 위 [퀴즈 풀기] → /demo/quiz: 한 문제씩 답하�
     await question.getByRole("button", { name: i === 10 ? "결과 보기" : "다음 문제" }).click();
   }
 
+  expect(statQuestions).toBe(4);
   const result = page.getByRole("region", { name: "결과" });
   await expect(result).toContainText(`${right} / 10`);
   await expect(result.getByRole("heading", { level: 2 })).toBeFocused();
@@ -269,7 +278,7 @@ test("v3.17 /demo/quiz: noindex 헤더, 미리보기 메타에 이름이 없다"
   const html = await res.text();
   const meta = (key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`).exec(html)?.[1];
   expect(meta("og:title")).toContain("누가 한 말일까?");
-  expect(meta("og:description")).toBe("리포트에 나온 실제 메시지, 누가 보냈는지 맞혀 보세요");
+  expect(meta("og:description")).toBe("리포트에 나온 말과 기록, 누구인지 맞혀 보세요");
   expect(meta("og:image")).toMatch(/\/demo\/quiz\/opengraph-image/);
   for (const key of ["og:title", "og:description", "twitter:title", "twitter:description"]) {
     expect(meta(key) ?? "").not.toMatch(/민지|철수|영희|지훈|수아/);
