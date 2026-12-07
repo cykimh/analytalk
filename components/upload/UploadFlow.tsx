@@ -4,10 +4,12 @@
 // → (Worker) 이름 적용·위험 신호 메시지 빼기·페이로드 → 보낼 내용 확인 → [리포트 만들기](페이로드만 보낸다) → /c/[id](대화 홈).
 // 업로더 본인을 고르지 않는다: 리포트는 방 밖의 제3자가 본 이야기다.
 // 원본 파일·파싱 결과·뺀 멤버·봇·위험 신호 메시지는 이 컴포넌트와 Worker(브라우저 메모리)에만 있다.
+// v3.19: 안드로이드 공유 목록으로 들어오면(/new?shared=…) 서비스 워커가 이 기기에 잠깐 둔 파일을 꺼내(꺼내면서 지운다) 고른 파일처럼 바로 읽는다.
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { savePayload, sweepPayloads } from "@/lib/client/idb";
 import { rememberSeries } from "@/lib/client/recent";
+import { sharedProblem, takeSharedFiles } from "@/lib/client/sharedFiles";
 import { createSeries, postJson } from "@/lib/client/submit";
 import {
   buildInWorker,
@@ -78,6 +80,24 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
   // 24시간 지난 재시도용 페이로드를 지운다(다른 대화를 올리러 왔을 때도)
   useEffect(() => {
     void sweepPayloads().catch(() => undefined);
+  }, []);
+
+  // v3.19 공유로 받은 파일: 처음 한 번만(개발 모드의 effect 두 번 실행에도) 꺼내고, 주소의 ?shared는 지운다(새로 고침에 다시 뜨지 않게).
+  // 받은 파일이 없는데 공유로 왔으면 까닭을 보이고 파일 고르기에 남는다
+  const tookShared = useRef(false);
+  useEffect(() => {
+    if (tookShared.current) return;
+    tookShared.current = true;
+    const param = new URLSearchParams(window.location.search).get("shared");
+    if (param !== null) window.history.replaceState(null, "", window.location.pathname);
+    void takeSharedFiles()
+      .catch(() => [] as File[])
+      .then((files) => {
+        if (files.length > 0) void onFiles(files);
+        else setError(sharedProblem(param, 0));
+      });
+    // onFiles는 처음 그릴 때의 것으로 충분하다(상태 setter만 쓴다)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const targets = useMemo(() => (parse ? nameTargets(parse) : []), [parse]);

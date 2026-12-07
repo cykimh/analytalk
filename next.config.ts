@@ -25,6 +25,14 @@ const nextConfig: NextConfig = {
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
+        // 공유 받기 서비스 워커(v3.19): 늘 새로 받아 고친 판이 바로 돈다
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+        ],
+      },
+      {
         // 관리자 화면(v3.5): 관리자 코드로만 열리고 검색에 남기지 않는다(페이지 메타 robots와 같이)
         source: "/admin/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],

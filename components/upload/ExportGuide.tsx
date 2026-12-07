@@ -3,16 +3,28 @@
 // OS별 3컷 내보내기 가이드. 모바일은 '텍스트만 보내기'를 권하고, PC는 그 기기에 남은 범위만 나온다고 알린다.
 // v2.8: 파일로 바로 저장이 안 될 때(또는 PC에 오래된 대화가 없을 때) 메일로 나에게 보내 .txt 첨부를 받는 길을 OS마다 덧붙인다.
 // 메일로 받은 .txt를 그대로 올리면 된다(zip으로 묶지 않아도 된다). 서버로 메일을 받는 기능은 없다: 메일은 사용자 메일함 안에서만 오간다
-import { useState } from "react";
+// v3.19(2026-12-07 사용자: 안드로이드 '텍스트만 보내기'는 내 파일에 바로 저장이 안 되고, 사진까지 묶은 zip만 저장된다):
+//   안드로이드는 '모든 메시지 내부저장소에 저장' → 그 zip을 그대로 고르기(zip 안의 txt만 읽고 사진은 버린다). 홈 화면에 추가하면
+//   '텍스트만 보내기' → 공유 목록의 analytalk로 바로 열리는 길(share)을 덧붙인다. 처음 탭은 접속한 기기(lib/client/device)
+import { useEffect, useState } from "react";
+import { guideOs } from "@/lib/client/device";
 import { cn } from "@/lib/utils";
 
 const GUIDES = {
   android: {
     label: "Android",
-    steps: ["대화방 오른쪽 위 메뉴(≡) → 설정(톱니바퀴)", "'대화 내용 내보내기'", "'텍스트만 보내기' → 내 파일에 저장한 뒤 여기서 고르기"],
-    note: "사진·동영상까지 보내면 파일이 커져요. '텍스트만 보내기'를 권해요.",
+    steps: ["대화방 오른쪽 위 메뉴(≡) → 설정(톱니바퀴)", "'대화 내용 내보내기' → '모든 메시지 내부저장소에 저장'", "저장된 zip 파일을 여기서 그대로 고르기"],
+    note: "사진이 함께 묶여 zip이 커도 괜찮아요. zip 안의 대화(txt)만 이 휴대폰에서 읽고 사진은 읽지 않아요. 파일은 서버로 올라가지 않아요.",
+    share: {
+      title: "더 빠르게: 홈 화면에 추가하고 공유로 보내기",
+      steps: [
+        "이 화면에서 크롬 메뉴(⋮) → '홈 화면에 추가' 또는 '앱 설치'",
+        "카톡 '대화 내용 내보내기' → '텍스트만 보내기'",
+        "공유 목록에서 analytalk 고르기 → 이 화면이 열리며 바로 읽어요",
+      ],
+    },
     mail: {
-      title: "파일로 바로 저장이 안 되면: 메일로 나에게 보내기",
+      title: "zip 저장이 안 되면: 메일로 나에게 보내기",
       steps: ["'텍스트만 보내기' → 메일 앱(Gmail 등) 고르기", "받는 사람에 내 메일 주소를 넣어 나에게 보내기", "받은 메일의 .txt 첨부를 눌러 다운로드한 뒤 여기서 고르기"],
     },
   },
@@ -60,7 +72,9 @@ const MAIL_NOTE = "메일로 받은 .txt 파일을 그대로 올리면 돼요. z
 
 export function ExportGuide() {
   const [os, setOs] = useState<Os>("android");
-  const guide = GUIDES[os];
+  // 처음 탭은 접속한 기기(서버 렌더와 어긋나지 않게 그린 뒤 한 번 바꾼다)
+  useEffect(() => setOs(guideOs(navigator.userAgent, navigator.maxTouchPoints)), []);
+  const guide: (typeof GUIDES)[Os] & { share?: { title: string; steps: readonly string[] } } = GUIDES[os];
   return (
     <section aria-labelledby="guide-title" className="grid gap-3">
       <h3 id="guide-title" className="text-base font-bold">
@@ -91,6 +105,19 @@ export function ExportGuide() {
         ))}
       </ol>
       <p className="text-base text-muted-foreground">{guide.note}</p>
+      {guide.share && (
+        <section aria-labelledby="guide-share-title" className="grid gap-2 rounded-lg border border-border p-3">
+          <h4 id="guide-share-title" className="text-base font-bold">
+            {guide.share.title}
+          </h4>
+          <ol className="grid list-decimal gap-1.5 pl-5 text-base">
+            {guide.share.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          <p className="text-base text-muted-foreground">한 번 추가해 두면 다음부터는 저장할 필요가 없어요. 아이폰은 공유로 받을 수 없어요.</p>
+        </section>
+      )}
       <section aria-labelledby="guide-mail-title" className="grid gap-2 rounded-lg border border-dashed border-border p-3">
         <h4 id="guide-mail-title" className="text-base font-bold">
           {guide.mail.title}

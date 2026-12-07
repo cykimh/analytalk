@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import { NonceProvider } from "@/components/NonceProvider";
+import { ShareWorker } from "@/components/ShareWorker";
 import { APP_SCHEMA } from "@/lib/app";
 import { cn } from "@/lib/utils";
 import { pretendard, pretendardBold } from "./fonts";
@@ -19,6 +20,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="ko" className={cn("font-sans", pretendard.variable, pretendardBold.variable)}>
       <body>
         <NonceProvider nonce={nonce}>{children}</NonceProvider>
+        <ShareWorker />
       </body>
     </html>
   );

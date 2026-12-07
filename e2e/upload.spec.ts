@@ -386,3 +386,118 @@ test.describe("초대 코드", () => {
     await expect(page.getByLabel("초대 코드")).toBeVisible();
   });
 });
+
+// v3.19 안드로이드 공유 받기(Web Share Target): 카톡 '텍스트만 보내기' → 공유 목록의 analytalk → POST /share-target.
+// 서비스 워커(public/sw.js)가 브라우저 안에서 받아 /new로 넘기고, 서버에는 닿지 않는다. 서비스 워커는 안드로이드에서만 등록한다
+const ANDROID_UA =
+  "Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+
+/** 공유 시트가 하는 일: multipart POST로 /share-target에 파일을 보낸다(문서에 폼을 만들어 제출) */
+async function shareFromKakao(page: Page, file: Parameters<Page["setInputFiles"]>[1]) {
+  await page.evaluate(() => {
+    const form = document.createElement("form");
+    form.method = "post";
+    form.action = "/share-target";
+    form.enctype = "multipart/form-data";
+    const input = document.createElement("input");
+    input.type = "file";
+    input.name = "files";
+    input.id = "kakao-share";
+    form.append(input);
+    document.body.append(form);
+  });
+  await page.setInputFiles("#kakao-share", file);
+  await page.evaluate(() => document.querySelector<HTMLFormElement>("form[action='/share-target']")!.submit());
+}
+
+test.describe("v3.19 안드로이드 공유 받기", () => {
+  test.use({ userAgent: ANDROID_UA });
+
+  test.beforeEach(async ({ page }) => {
+    await fakeTurnstile(page);
+    await login(page);
+  });
+
+  test("카톡에서 공유한 파일을 서비스 워커가 브라우저 안에서 받아 /new에서 바로 읽고(서버에 닿지 않는다), 받아 둔 파일은 지운다", async ({ page, context }) => {
+    let reachedServer = false;
+    await context.route("**/share-target", (route) => {
+      reachedServer = true;
+      return route.abort();
+    });
+    await page.goto("/new");
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await shareFromKakao(page, textUpload("KakaoTalkChats.txt", androidChat()));
+    await expect(page.getByRole("heading", { name: "읽은 내용 · 이름 정리" })).toBeVisible();
+    await expect(page.getByText("메시지 11개")).toBeVisible();
+    // 주소의 ?shared는 지운다(새로 고침에 다시 뜨지 않게)
+    await expect(page).toHaveURL(/\/new$/);
+    expect(reachedServer).toBe(false);
+    expect(await page.evaluate(() => caches.has("analytalk-share"))).toBe(false);
+  });
+
+  test("공유한 zip(사진 포함)도 안의 txt만 읽는다", async ({ page }) => {
+    await page.goto("/new");
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await shareFromKakao(page, await zipUpload("KakaoTalk_Chat.zip", [["KakaoTalkChats.txt", androidChat()], ["photo/IMG_0001.jpg", "not really a jpeg"]]));
+    await expect(page.getByRole("heading", { name: "읽은 내용 · 이름 정리" })).toBeVisible();
+    await expect(page.getByText("메시지 11개")).toBeVisible();
+  });
+
+  test("내보내기 안내는 안드로이드 탭부터: '모든 메시지 내부저장소에 저장' → zip, 홈 화면에 추가하고 공유로 보내는 길", async ({ page }) => {
+    await page.goto("/new");
+    await expect(page.getByRole("button", { name: "Android" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText("'대화 내용 내보내기' → '모든 메시지 내부저장소에 저장'")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "더 빠르게: 홈 화면에 추가하고 공유로 보내기" })).toBeVisible();
+  });
+});
+
+test.describe("v3.19 공유 받기(서비스 워커 없음)", () => {
+  test.beforeEach(async ({ page }) => {
+    await fakeTurnstile(page);
+    await login(page);
+  });
+
+  test("서비스 워커 없이 서버로 온 공유는 본문을 읽지 않고 /new?shared=missing으로 돌려보내고, 화면은 직접 고르라고 한다", async ({ page }) => {
+    const res = await page.request.post("/share-target", {
+      multipart: { files: { name: "KakaoTalkChats.txt", mimeType: "text/plain", buffer: Buffer.from(androidChat()) } },
+      maxRedirects: 0,
+    });
+    expect(res.status()).toBe(303);
+    expect(new URL(res.headers().location).pathname + new URL(res.headers().location).search).toBe("/new?shared=missing");
+    await page.goto("/new?shared=missing");
+    await expect(page.getByRole("alert").filter({ hasText: "공유한 파일을 이 브라우저가 받지 못했어요" })).toBeVisible();
+    await expect(page).toHaveURL(/\/new$/);
+  });
+
+  test("데스크톱·아이폰에는 서비스 워커를 등록하지 않고, 아이폰은 iPhone 안내부터 보인다(공유로 보내는 길 없음)", async ({ page, browser }) => {
+    await page.goto("/new");
+    // 안내 탭이 기기에 맞춰 바뀌었으면(그린 뒤의 effect가 돌았으면) 등록 effect도 돌았다
+    await expect(page.getByRole("button", { name: "Windows" })).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((r) => r.length))).toBe(0);
+
+    const context = await browser.newContext({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1" });
+    const phone = await context.newPage();
+    await login(phone);
+    await phone.goto("/new");
+    await expect(phone.getByRole("button", { name: "iPhone" })).toHaveAttribute("aria-pressed", "true");
+    await expect(phone.getByRole("heading", { name: /홈 화면에 추가하고 공유로/ })).toHaveCount(0);
+    await context.close();
+  });
+
+  test("매니페스트: 공유 대상(POST /share-target, 파일 txt·csv·zip)과 아이콘 PNG, 서비스 워커는 캐시하지 않는다", async ({ request, page }) => {
+    await page.goto("/");
+    const href = await page.locator('link[rel="manifest"]').getAttribute("href");
+    expect(href).toBeTruthy();
+    const manifest = await (await request.get(href!)).json();
+    expect(manifest.share_target).toMatchObject({ action: "/share-target", method: "POST", enctype: "multipart/form-data" });
+    expect(manifest.share_target.params.files[0].accept).toEqual(expect.arrayContaining([".txt", ".csv", ".zip"]));
+    for (const icon of manifest.icons as { src: string }[]) {
+      const res = await request.get(icon.src);
+      expect(res.status(), icon.src).toBe(200);
+      expect(res.headers()["content-type"]).toBe("image/png");
+    }
+    const sw = await request.get("/sw.js");
+    expect(sw.status()).toBe(200);
+    expect(sw.headers()["cache-control"]).toContain("no-store");
+  });
+});

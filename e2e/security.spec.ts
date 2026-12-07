@@ -46,7 +46,8 @@ test("pnpm build 출력에서 페이지 라우트가 모두 ƒ(요청마다 렌�
   // Playwright가 webServer에 FORCE_COLOR를 넘겨 출력에 색 코드가 섞인다
   const log = readFileSync(BUILD_LOG, "utf8").replace(/\x1b\[[0-9;]*m/g, "");
   const routes = [...log.matchAll(/^[┌├└]\s+(\S+)\s+(\/\S*)/gm)].map(([, mark, route]) => ({ mark, route }));
-  const pages = routes.filter((r) => !r.route.startsWith("/api/"));
+  // v3.19 매니페스트(/manifest.webmanifest)는 HTML·스크립트가 없는 JSON이라 nonce가 필요 없어 정적(○)이어도 된다
+  const pages = routes.filter((r) => !r.route.startsWith("/api/") && !r.route.endsWith(".webmanifest"));
   expect(pages.map((r) => r.route)).toEqual(
     expect.arrayContaining(["/", "/_not-found", "/about", "/new", "/c/[id]", "/c/[id]/report", "/s/[token]"]),
   );
