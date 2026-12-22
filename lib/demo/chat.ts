@@ -131,6 +131,28 @@ export const SCENES: { at: number; sender: DemoName; text: string }[] = [
   { at: kst(2025, 8, 30, 20, 5), sender: "민지", text: "우리 다음 달에도 이렇게 떠들자" },
 ];
 
+/** 둘만 떠드는 아침(v4.2 최장 티키타카·은근 케미): 철수와 수아가 1분마다 번갈아 말한다. [월, 일, 줄 수] */
+const DUET_DAYS: [number, number, number][] = [[3, 18, 14], [4, 8, 18], [4, 29, 20], [5, 13, 22], [6, 3, 26], [6, 17, 32], [7, 1, 24], [7, 22, 28], [8, 5, 26], [8, 12, 20]];
+/** [철수, 수아] 차례로 */
+const DUET_LINES: [string, string][] = [
+  ["일어났어?", "방금"],
+  ["오늘 뛸 거야?", "비 안 오면"],
+  ["라면 먹고 자서 부었어", "뛰면 빠져"],
+  ["몇 분에 볼까", "십 분 뒤"],
+  ["물 챙겨", "챙겼어"],
+  ["어제보다 덥다", "그러게"],
+  ["다리 아직 아파?", "조금"],
+  ["그럼 천천히 뛰자", "좋아"],
+  ["끝나고 커피?", "당연하지"],
+  ["다른 애들은 자겠지", "점심쯤 일어날걸"],
+  ["깨울까", "그냥 두자"],
+  ["신발 끈 풀렸다", "네 거?"],
+  ["응 내 거", "빨리 묶어"],
+  ["다 왔어", "나도 보여"],
+  ["손 흔들어 봐", "이미 흔드는 중"],
+  ["출발", "출발"],
+];
+
 /** 2025-03-01부터 days일 동안의 가짜 단톡방(시간 순, id는 0부터) */
 export function demoChat(days = 184): ChatMessage[] {
   const rand = random(20250301);
@@ -182,6 +204,12 @@ export function demoChat(days = 184): ChatMessage[] {
         ts += Math.max(1, Math.round(between(STYLE[next].replyMin))) * MINUTE;
         who = next;
       }
+    }
+  }
+  for (const [month, day, lines] of DUET_DAYS) {
+    for (let i = 0; i < lines; i++) {
+      const pair = DUET_LINES[(day + (i >> 1)) % DUET_LINES.length];
+      rows.push({ ts: kst(2025, month, day, 6, 10 + i), sender: i % 2 === 0 ? "철수" : "수아", kind: "text", text: pair[i % 2] });
     }
   }
   for (const scene of SCENES) rows.push({ ts: scene.at, sender: scene.sender, kind: "text", text: scene.text });

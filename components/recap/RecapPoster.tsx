@@ -2,7 +2,7 @@
 // 다른 장면을 안 봐도 읽히게 값과 순위를 한 장에 담는다. 사람이 많으면 다섯 명과 '그 밖 N명'
 import { formatPercent } from "@/components/stats/format";
 import { type Recap, shortDay } from "@/lib/recap/build";
-import { deckRanking } from "@/lib/recap/deck";
+import { deckRanking, textUnits } from "@/lib/recap/deck";
 import s from "./deck.module.css";
 import { facts, personHex } from "./scenes";
 
@@ -22,7 +22,7 @@ export function RecapPoster({ recap: r, people, pair }: { recap: Recap; people: 
             {rest.map(([k, value]) => (
               <div key={k}>
                 <dt>{k}</dt>
-                <dd>{value}</dd>
+                <dd style={textUnits(value) > 9 ? { fontSize: 16, lineHeight: 1.25 } : undefined}>{value}</dd>
               </div>
             ))}
           </div>

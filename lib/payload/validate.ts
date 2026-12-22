@@ -4,6 +4,7 @@ import { z } from "zod";
 import { MAX_PAYLOAD_BYTES, TOP_WORDS } from "@/lib/config";
 import { PICKABLE_TONES } from "@/lib/llm/concepts";
 import type { ChatStats } from "@/lib/stats/compute";
+import { FUN_RULES, PHRASE_KEYS } from "@/lib/stats/fun";
 import { KEYWORD_RULES } from "@/lib/stats/keywords";
 import { NICKNAME_RULES } from "@/lib/stats/nicknames";
 import { WORD_MAX_CHARS } from "@/lib/stats/words";
@@ -21,6 +22,28 @@ const byPersonNullable = z.record(z.string(), z.number().nullable());
 const metric = z.enum(["replySpeed", "questionRate", "avgLen", "count"]);
 /** v2.9 자주 쓰는 단어: 한글 음절·영어 소문자만(숫자·기호가 없어 가릴 것이 들어올 수 없다) */
 const WORD = new RegExp(`^(?:[가-힣]{2,${WORD_MAX_CHARS}}|[a-z]{2,${WORD_MAX_CHARS}})$`);
+
+const style = z.record(z.string(), z.strictObject({ texts: count, chars: count, long: count, short: count }));
+const media = z.record(z.string(), z.strictObject({ photo: z.number(), emoticon: z.number(), link: z.number() }));
+const replyPairs = z.record(z.string(), z.record(z.string(), count));
+const counts = z.record(z.string(), count);
+const hourHistogram = z.array(z.number()).length(24);
+const pairCount = { a: z.string(), b: z.string(), n: count };
+
+/** v4.2 재미 순위(lib/stats/fun). 이름·횟수·날짜와 정해진 말의 키뿐이다 */
+const funSchema = z.strictObject({
+  pairs: z.array(z.strictObject({ ...pairCount, days: count, hour: count.max(23) })).max(FUN_RULES.pairs),
+  nightPair: z.strictObject({ ...pairCount, of: count }).nullable(),
+  hiddenPair: z.strictObject({ ...pairCount, times: z.number().nonnegative() }).nullable(),
+  arrows: z.record(z.string(), z.strictObject({ to: z.string(), n: count, times: z.number().nonnegative() })),
+  rally: z.strictObject({ a: z.string(), b: z.string(), turns: count, minutes: count, date: z.string().regex(DAY) }).nullable(),
+  laughs: z.record(z.string(), z.strictObject({ turns: count, hits: count })),
+  solo: counts,
+  firsts: counts,
+  days: counts,
+  cries: counts,
+  phrases: z.array(z.tuple([z.enum(PHRASE_KEYS), count, z.string().nullable(), count])).max(PHRASE_KEYS.length),
+});
 
 const statsSchema = z.strictObject({
   total: count,
@@ -41,7 +64,7 @@ const statsSchema = z.strictObject({
       avgLen: byPersonNullable,
     }),
   ),
-  hourHistogram: z.array(z.number()).length(24),
+  hourHistogram,
   weekdayHistogram: z.array(z.number()).length(7),
   nightRatio: z.number(),
   dailyCounts: z.record(z.string().regex(DAY), z.number()),
@@ -53,7 +76,7 @@ const statsSchema = z.strictObject({
   // v2.9 화면 전용 통계(통계 카드·읽씹 리포트·대화 버릇·자주 쓰는 단어). 예전 페이로드에는 없다
   nightByPerson: z.record(z.string(), count).optional(),
   replyMedianAll: z.number().nonnegative().nullable().optional(),
-  style: z.record(z.string(), z.strictObject({ texts: count, chars: count, long: count, short: count })).optional(),
+  style: style.optional(),
   habits: z
     .record(
       z.string(),
@@ -67,13 +90,15 @@ const statsSchema = z.strictObject({
   // v3.3 화면 전용: 호칭 지도·단짝 지도·월별 키워드. 호칭·키워드는 단어와 같은 모양만(숫자·기호가 없다). 예전 페이로드에는 없다
   nicknames: z.record(z.string(), z.record(z.string(), z.array(z.tuple([z.string().regex(WORD), count.min(1)])).max(NICKNAME_RULES.maxTerms))).optional(),
   called: z.record(z.string(), count).optional(),
-  replyPairs: z.record(z.string(), z.record(z.string(), count)).optional(),
+  replyPairs: replyPairs.optional(),
   monthKeywords: z.array(z.strictObject({ month: z.string().regex(MONTH), word: z.string().regex(WORD), count: count.min(1) })).max(KEYWORD_RULES.maxMonths).optional(),
   // v4.0 한 해만 고른 리포트의 대화 전체 첫·마지막 날짜(결산 화면용)
   wholeSpan: z.strictObject({ start: z.string().regex(DAY), end: z.string().regex(DAY) }).optional(),
   questionRate: byPerson,
-  media: z.record(z.string(), z.strictObject({ photo: z.number(), emoticon: z.number(), link: z.number() })),
+  media,
   addressTerms: z.record(z.string(), z.record(z.string(), z.number())),
+  // v4.2 연말결산 화면 전용: 재미 순위(여기)와 여러 해 대화에서 결산할 해만 센 통계(맨 끝). 자리는 computeStats·statsOf가 넣는 순서 그대로다(같은 내용이면 해시가 같게)
+  fun: funSchema.optional(),
   crossed: z.array(
     z.strictObject({
       month: z.string().regex(MONTH),
@@ -84,6 +109,25 @@ const statsSchema = z.strictObject({
       downPct: z.number(),
     }),
   ),
+  yearOnly: z
+    .strictObject({
+      year: z.number().int().min(2010).max(2100),
+      byPerson,
+      initiations: byPerson,
+      closings: byPerson,
+      replyMedianMs: byPersonNullable,
+      replyMedianAll: z.number().nonnegative().nullable().optional(),
+      hourHistogram,
+      laughChars: counts.optional(),
+      nightByPerson: counts.optional(),
+      style: style.optional(),
+      called: counts.optional(),
+      replyPairs: replyPairs.optional(),
+      questionRate: byPerson,
+      media,
+      fun: funSchema.optional(),
+    })
+    .optional(),
 }) satisfies z.ZodType<ChatStats>;
 
 const payloadSchema = z.strictObject({
@@ -107,6 +151,21 @@ const payloadSchema = z.strictObject({
 
 /** 컨셉마다 고를 수 있는 방 종류. work(직장·팀)는 아직 컨셉이 없다 */
 const CONCEPT_KIND: Record<Payload["concept"], Payload["kind"]> = { couple: "pair", group: "group" };
+
+/** 재미 순위에서 사람 이름이 들어가는 모든 자리 */
+function funPeople(f: ChatStats["fun"]): string[] {
+  if (!f) return [];
+  const pairs = [...f.pairs, f.nightPair, f.hiddenPair, f.rally].flatMap((p) => (p ? [p.a, p.b] : []));
+  const maps = [f.arrows, f.laughs, f.solo, f.firsts, f.days, f.cries].flatMap((m) => Object.keys(m));
+  return [...pairs, ...maps, ...Object.values(f.arrows).map((x) => x.to), ...f.phrases.flatMap(([, , who]) => (who === null ? [] : [who]))];
+}
+
+/** 결산할 해만 센 통계에서 사람 이름이 들어가는 모든 자리 */
+function yearPeople(y: ChatStats["yearOnly"]): string[] {
+  if (!y) return [];
+  const maps = [y.byPerson, y.initiations, y.closings, y.replyMedianMs, y.laughChars ?? {}, y.nightByPerson ?? {}, y.style ?? {}, y.called ?? {}, y.replyPairs ?? {}, y.questionRate, y.media];
+  return [...[...maps, ...Object.values(y.replyPairs ?? {})].flatMap((m) => Object.keys(m)), ...funPeople(y.fun)];
+}
 
 /** stats에서 사람 이름이 들어가는 모든 자리. ChatStats에 사람 단위 맵을 더하면 여기에도 더한다 */
 function statsPeople(s: ChatStats): string[] {
@@ -135,7 +194,7 @@ function statsPeople(s: ChatStats): string[] {
     s.addressTerms,
     ...Object.values(s.monthly).flatMap((m) => [m.count, m.replyMedianMs, m.replyP75Ms, m.questionRate, m.avgLen]),
   ];
-  return [...maps.flatMap((m) => Object.keys(m)), ...s.crossed.map((c) => c.person)];
+  return [...maps.flatMap((m) => Object.keys(m)), ...s.crossed.map((c) => c.person), ...funPeople(s.fun), ...yearPeople(s.yearOnly)];
 }
 
 function fail(error: string): { ok: false; error: string } {
@@ -172,6 +231,9 @@ export function validatePayload(raw: unknown): { ok: true; payload: Payload } | 
   if (p.chatStart !== undefined && p.chatStart >= p.period.start) return fail("chatStart가 기간 시작보다 앞이 아니다");
   // v4.0 연말결산은 그해 안의 대화만이다
   if (p.recapYear !== undefined && [p.period.start, p.period.end].some((d) => d.slice(0, 4) !== String(p.recapYear))) return fail("recapYear가 기간과 다르다");
+  // v4.2 결산할 해만 센 통계는 여러 해가 든 대화에만 있고, 그해는 분석 기간 안이다
+  const only = p.stats.yearOnly;
+  if (only && (p.recapYear !== undefined || String(only.year) < p.period.start.slice(0, 4) || String(only.year) > p.period.end.slice(0, 4))) return fail("yearOnly가 기간과 다르다");
   const whole = p.stats.wholeSpan;
   if (whole && (p.recapYear === undefined || whole.start > p.period.start || whole.end < p.period.end)) return fail("wholeSpan이 기간을 담지 않는다");
 

@@ -1,29 +1,63 @@
 // 넘겨 보는 연말결산(v4.1, components/recap/RecapDeck)의 장면 순서와 셈. DOM 없이 테스트한다. 값은 모두 lib/recap/build의 Recap에서 온다
 import type { Recap } from "./build";
 
-export type SceneKey = "cover" | "total" | "days" | "busiest" | "months" | "king" | "ranking" | "kings" | "streak" | "lastYear" | "hours" | "titles" | "final";
+export type SceneKey =
+  | "cover" | "total" | "days" | "streak" | "busiest" | "months" | "lastYear" | "hours"
+  | "king" | "ranking" | "kings"
+  | "couple" | "arrows" | "rally" | "laughs" | "receipt" | "titles" | "awards"
+  | "final";
 
 /** 칭호는 한 화면에 여섯 개까지. 넘으면 앞에서부터(lib/stats/titles의 순서) 여섯만 보이고 나머지는 카드 보기에 있다 */
 export const DECK_TITLES = 6;
 
-/** 이 결산에 있는 장면. 보여 줄 값이 없는 장면은 뺀다(기록이 한 달뿐이면 월별·이달의 수다왕, 하루뿐인 연속, 견줄 작년, 한 해만 센 통계의 시간대·칭호) */
+/** 작대기 장면에 그리는 사람 수. 넘으면 말 많은 순으로 여덟까지(모두는 카드 보기에) */
+export const DECK_ARROWS = 8;
+
+/**
+ * 이 결산에 있는 장면: 방(메시지·날·달·시간) → 사람(수다왕·순위) → 사이(커플·작대기·티키타카)와 재미 순위 → 마지막.
+ * 보여 줄 값이 없는 장면은 뺀다(기록이 한 달뿐이면 월별·이달의 수다왕, 하루뿐인 연속, 견줄 작년, 한 해만 센 통계의 시간대·칭호, 모자란 재미 순위)
+ */
 export function deckScenes(r: Recap): SceneKey[] {
   const months = r.months.filter((n) => n !== null && n > 0).length;
-  return [
-    "cover",
-    "total",
-    "days",
-    "busiest",
-    ...(months > 1 ? (["months"] as const) : []),
-    "king",
-    "ranking",
-    ...(r.monthKings.length > 1 ? (["kings"] as const) : []),
-    ...(r.streak.days > 1 ? (["streak"] as const) : []),
-    ...(r.lastYear ? (["lastYear"] as const) : []),
-    ...(r.hours && r.topHour !== null ? (["hours"] as const) : []),
-    ...(r.titles.length > 0 ? (["titles"] as const) : []),
-    "final",
+  const scenes: [SceneKey, boolean][] = [
+    ["cover", true],
+    ["total", true],
+    ["days", true],
+    ["streak", r.streak.days > 1],
+    ["busiest", true],
+    ["months", months > 1],
+    ["lastYear", r.lastYear !== null],
+    ["hours", r.hours !== null && r.topHour !== null],
+    ["king", true],
+    ["ranking", true],
+    ["kings", r.monthKings.length > 1],
+    ["couple", r.fun.couples.length > 0],
+    ["arrows", deckArrows(r).length > 2],
+    ["rally", r.fun.rally !== null],
+    ["laughs", r.fun.laughs.length > 0],
+    ["receipt", r.fun.phrases.length > 0],
+    ["titles", r.titles.length > 0],
+    ["awards", r.fun.awards.length > 1],
+    ["final", true],
   ];
+  return scenes.flatMap(([key, on]) => (on ? [key] : []));
+}
+
+/** 작대기 장면의 줄: 말 많은 순 DECK_ARROWS명 안에서 서로를 가리키는 것만 */
+export function deckArrows(r: Pick<Recap, "ranking" | "fun">): Recap["fun"]["arrows"] {
+  const shown = new Set(r.ranking.slice(0, DECK_ARROWS).map((x) => x.name));
+  return r.fun.arrows.filter((x) => shown.has(x.from) && shown.has(x.to));
+}
+
+/** 커플 장면 아래의 칸: 은근 케미·새벽 커플이 있으면 그것부터, 모자라면 2위·3위로 세 칸까지 */
+export function coupleRunners(f: Recap["fun"]): { key: string; emoji: string; label: string; a: string; b: string; value: string }[] {
+  const ko = (n: number) => n.toLocaleString("ko-KR");
+  const special = [
+    ...(f.hiddenPair ? [{ key: "hidden", emoji: "🫣", label: "은근 케미", a: f.hiddenPair.a, b: f.hiddenPair.b, value: `말수에 비해 ${f.hiddenPair.times}배 자주` }] : []),
+    ...(f.nightPair ? [{ key: "night", emoji: "🌙", label: "새벽 커플", a: f.nightPair.a, b: f.nightPair.b, value: `새벽 답장 ${ko(f.nightPair.n)}번` }] : []),
+  ];
+  const next = f.couples.slice(1, 4 - special.length).map((p, i) => ({ key: `r${i}`, emoji: ["🥈", "🥉", "🏅"][i], label: `${i + 2}위`, a: p.a, b: p.b, value: `서로 답장 ${ko(p.n)}번` }));
+  return [...next, ...special];
 }
 
 const NICE = [1, 2, 5];

@@ -33,23 +33,31 @@ test.describe("데모 결산", () => {
     await expect(page.getByRole("heading", { level: 1, name: "2025 우리 방 결산" })).toBeFocused();
     await expect(card(page, "올해의 수다왕").getByRole("listitem")).toHaveCount(5);
     await expect(card(page, "이달의 수다왕").getByRole("listitem")).toHaveCount(6);
-    await expect(page.getByRole("region", { name: "2025 우리 방 결산 한 장 요약" }).getByRole("definition")).toHaveCount(6);
+    // v4.2 재미 순위: 넘겨 보는 결산에서 줄인 것까지 카드에 다 있다
+    await expect(card(page, "올해의 베스트 커플")).toContainText("민지 ♥ 영희");
+    await expect(card(page, "올해의 베스트 커플").getByRole("listitem")).toHaveCount(6);
+    await expect(card(page, "사랑의 작대기").getByRole("listitem")).toHaveCount(5);
+    await expect(card(page, "최장 티키타카")).toContainText("31번 연속");
+    await expect(card(page, "웃음 타율").getByRole("listitem")).toHaveCount(5);
+    await expect(card(page, "말 영수증").getByRole("listitem")).toHaveCount(8);
+    await expect(card(page, "이색 시상식")).toContainText("갑분싸상");
+    await expect(page.getByRole("region", { name: "2025 우리 방 결산 한 장 요약" }).getByRole("definition")).toHaveCount(7);
     await expect(page.locator(".tape")).toHaveCount(1);
     expect(sent.filter((u) => /\/api\//.test(u))).toEqual([]);
   });
 
-  test("넘겨 보기: 열두 장면을 단추·방향키로 넘기고, 화면에 든 장면만 켜진다. Esc로 닫고 다시 재생한다", async ({ page }) => {
+  test("넘겨 보기: 열여덟 장면을 단추·방향키로 넘기고, 화면에 든 장면만 켜진다. Esc로 닫고 다시 재생한다", async ({ page }) => {
     const sent = recordOutgoing(page);
     await page.goto("/demo/recap");
     await expect(deck(page)).toBeFocused();
     await expect(deck(page).getByRole("heading", { level: 1 })).toHaveText(/^2025 우리 방 결산/);
-    await expect(progress(page)).toHaveAttribute("aria-valuemax", "12");
+    await expect(progress(page)).toHaveAttribute("aria-valuemax", "18");
     await expect(scene(page, "cover")).toHaveAttribute("data-on", "true");
     await expect(page.getByRole("button", { name: "이전 장면" })).toBeDisabled();
 
     await page.getByRole("button", { name: "다음 장면" }).click();
     await expect(progress(page)).toHaveAttribute("aria-valuenow", "2");
-    await expect(scene(page, "total")).toContainText("6,831개");
+    await expect(scene(page, "total")).toContainText("7,061개");
     await expect(scene(page, "cover")).not.toHaveAttribute("data-on");
     await page.keyboard.press("ArrowDown");
     await expect(progress(page)).toHaveAttribute("aria-valuenow", "3");
@@ -59,6 +67,7 @@ test.describe("데모 결산", () => {
     await page.keyboard.press("End");
     await expect(scene(page, "final")).toHaveAttribute("data-on", "true");
     await expect(scene(page, "final").getByRole("definition")).toHaveCount(6);
+    await expect(scene(page, "final")).toContainText("민지 ♥ 영희");
     await expect(page.getByRole("button", { name: "다음 장면" })).toBeHidden();
     await expect(page.getByRole("link", { name: "우리 방도 결산해 보기" }).first()).toHaveAttribute("href", "/try");
 

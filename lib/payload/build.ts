@@ -29,7 +29,8 @@ import {
 } from "@/lib/config";
 import type { PickableTone } from "@/lib/llm/concepts";
 import type { ChatMessage, MsgKind } from "@/lib/parse/parse";
-import { type ChatStats, computeStats } from "@/lib/stats/compute";
+import { recapYearOf } from "@/lib/recap/build";
+import { type ChatStats, computeStats, yearOnlyOf } from "@/lib/stats/compute";
 import { statsForPrompt } from "@/lib/stats/view";
 import { type MaskCounts, type MaskKind, maskPII } from "./mask";
 import { filterSince, filterYear, type SinceMonths, span, startBeforeYear, trimmedStart } from "./period";
@@ -548,7 +549,20 @@ function chatLines({ messages, sinceMonths, recapYear }: Pick<BuildInput, "messa
  */
 export function buildPayload(input: BuildInput): Payload {
   const chat = chatLines(input);
-  return assemble(chat, computeStats(chat, { hiddenNames: input.hiddenNames }), input);
+  return assemble(chat, statsOf(chat, input.hiddenNames), input);
+}
+
+/**
+ * 대화 통계. v4.2: 여러 해가 든 대화이고 결산 철이면 결산할 해만 다시 센 통계(yearOnly)도 싣는다. 공유 결산은 원본 메시지가 없어
+ * 시간대·칭호·재미 순위를 그해 값으로 나눌 수 없기 때문이다. 이름·횟수뿐이고 모델에게는 보이지 않는다
+ */
+function statsOf(chat: ChatLine[], hiddenNames: readonly string[] | undefined): ChatStats {
+  const stats = computeStats(chat, { hiddenNames });
+  const days = Object.keys(stats.dailyCounts).sort();
+  const year = days.length > 0 ? recapYearOf(days[days.length - 1]) : null;
+  if (year === null || days.every((d) => d.startsWith(`${year}-`))) return stats;
+  const only = filterYear(chat, year);
+  return only.length > 0 ? { ...stats, yearOnly: yearOnlyOf(computeStats(only, { hiddenNames }), year) } : stats;
 }
 
 /**
@@ -559,7 +573,7 @@ export function buildPayload(input: BuildInput): Payload {
 export function buildPayloadForBudget(input: Omit<BuildInput, "tokenBudget"> & { inputBudget: number }): Payload {
   const { inputBudget, ...rest } = input;
   const chat = chatLines(rest);
-  const stats = computeStats(chat, { hiddenNames: rest.hiddenNames });
+  const stats = statsOf(chat, rest.hiddenNames);
   const { tokensPerChar } = rest;
   const legend = blockTokens(legendText([...new Set(chat.map((m) => m.sender))]), tokensPerChar);
   const byInput = inputBudget - PROMPT_RESERVE_TOKENS - promptStatsTokens(stats, tokensPerChar) - legend;

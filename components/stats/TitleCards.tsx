@@ -4,12 +4,23 @@
 import type { TitleCard } from "@/lib/stats/titles";
 import { PALETTE, SplitBar } from "./charts";
 
-export function TitleCards({ cards, colorOf = () => PALETTE.main }: { cards: TitleCard[]; colorOf?: (name: string) => string }) {
+/** id·heading: 한 화면에 두 묶음을 둘 때(연말결산의 이색 시상식)만 바꾼다 */
+export function TitleCards({
+  cards,
+  colorOf = () => PALETTE.main,
+  id = "report-titles",
+  heading = "누가 더 ___?",
+}: {
+  cards: TitleCard[];
+  colorOf?: (name: string) => string;
+  id?: string;
+  heading?: string;
+}) {
   if (cards.length === 0) return null;
   return (
-    <section aria-labelledby="report-titles" className="grid min-w-0 grid-cols-1 gap-3">
-      <p id="report-titles" className="flex items-center gap-3 px-1 text-[0.875rem] font-bold text-ink-soft">
-        누가 더 ___?
+    <section aria-labelledby={id} className="grid min-w-0 grid-cols-1 gap-3">
+      <p id={id} className="flex items-center gap-3 px-1 text-[0.875rem] font-bold text-ink-soft">
+        {heading}
         <span aria-hidden className="h-px flex-1 bg-ink/15" />
       </p>
       <dl className="paper-sheet grid min-w-0 grid-cols-1 bg-sheet px-4 py-1">

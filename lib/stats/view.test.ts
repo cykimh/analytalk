@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PROMPT_STATS_MAX_CROSSED, PROMPT_STATS_MAX_MONTHS, PROMPT_STATS_MAX_PEOPLE } from "@/lib/config";
 import type { ChatMessage } from "@/lib/parse/parse";
 import { syntheticGroupChat } from "@/test/syntheticChat";
-import { type ChatStats, computeStats } from "./compute";
+import { type ChatStats, computeStats, yearOnlyOf } from "./compute";
 import { type PromptStats, statsForPrompt } from "./view";
 
 /** 사람 이름이 키인 맵 전부(addressTerms는 바깥 키가 부른 사람, 안쪽 키는 호칭이다) */
@@ -100,16 +100,18 @@ describe("statsForPrompt: 40명 × 60개월", () => {
 });
 
 describe("statsForPrompt: 작은 대화와 동률", () => {
-  it("3명·3개월이면 dailyCounts·화면 전용 통계(v2.8·v2.9) 말고는 원래 stats와 같고 omitted는 0", () => {
+  it("3명·3개월이면 dailyCounts·화면 전용 통계(v2.8·v2.9·v4.2) 말고는 원래 stats와 같고 omitted는 0", () => {
     const full = computeStats(syntheticGroupChat(3, 3));
     expect(Object.keys(full.byPerson)).toHaveLength(3);
     expect(Object.keys(full.monthly)).toHaveLength(3);
-    const { dailyCounts, laughChars, nightByPerson, replyMedianAll, style, habits, unanswered, topWords, called, nicknames, replyPairs, monthKeywords, ...rest } = full;
+    const { dailyCounts, laughChars, nightByPerson, replyMedianAll, style, habits, unanswered, topWords, called, nicknames, replyPairs, monthKeywords, fun, ...rest } = full;
     expect(Object.keys(dailyCounts).length).toBeGreaterThan(0);
     for (const screenOnly of [laughChars, nightByPerson, style, habits, unanswered, topWords, called]) expect(Object.keys(screenOnly ?? {})).toHaveLength(3);
     expect(replyMedianAll).not.toBeUndefined();
-    for (const v33 of [nicknames, replyPairs, monthKeywords]) expect(v33).not.toBeUndefined();
+    for (const later of [nicknames, replyPairs, monthKeywords, fun]) expect(later).not.toBeUndefined();
     expect(statsForPrompt(full)).toStrictEqual({ ...rest, omitted: { people: 0, months: 0 } });
+    // v4.2: 결산할 해만 센 통계도 모델에게는 보이지 않는다
+    expect(statsForPrompt({ ...full, yearOnly: yearOnlyOf(full, 2026) })).toStrictEqual(statsForPrompt(full));
   });
 
   it("메시지 수가 같으면 이름 오름차순으로 자른다", () => {

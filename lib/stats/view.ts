@@ -5,7 +5,7 @@ import type { ChatStats, MonthStats } from "./compute";
 
 /** dailyCounts를 빼고 사람·달·엇갈린 패턴을 줄인 stats. omitted는 빠진 사람 수와 달 수다 */
 /** 화면 전용 통계(v2.8·v2.9). 모델에게 보여 주는 <stats>에는 싣지 않는다 */
-export type ScreenOnlyStats = "laughChars" | "nightByPerson" | "replyMedianAll" | "style" | "habits" | "unanswered" | "topWords" | "nicknames" | "called" | "replyPairs" | "monthKeywords" | "wholeSpan";
+export type ScreenOnlyStats = "laughChars" | "nightByPerson" | "replyMedianAll" | "style" | "habits" | "unanswered" | "topWords" | "nicknames" | "called" | "replyPairs" | "monthKeywords" | "wholeSpan" | "fun" | "yearOnly";
 /**
  * v3.3 nicknames: 호칭 지도를 짧게 — 보낸 사람(남은 사람만) → 부른 멤버 → 가장 많이 쓴 호칭 하나. 호칭이 하나도 없으면 키가 없다.
  * 화면 전용 stats.nicknames([호칭, 횟수] 목록)와 모양이 다르다
@@ -26,6 +26,7 @@ const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  *   (모델이 보는 <stats>는 v2.7과 같다. 자주 쓰는 단어도 모델에게 따로 보내지 않는다)
  * - v3.3 called·replyPairs·monthKeywords는 화면 전용이다. 호칭 지도(nicknames)만 짧게 넣는다: 남은 사람이 보낸 것만,
  *   부른 멤버마다 가장 많이 쓴 호칭 하나(모델이 별명을 지어내기 전에 실제 호칭을 쓰게, v3.3 작업 3)
+ * - v4.2 fun·yearOnly는 연말결산 화면만 쓴다
  * ChatStats에 사람이 키인 맵을 더하면 여기에도 더한다
  */
 export function statsForPrompt(stats: ChatStats): PromptStats {

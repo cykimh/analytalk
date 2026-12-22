@@ -3,6 +3,7 @@ import { LONG_MESSAGE_CHARS, NIGHT_END, NIGHT_START, SHORT_MESSAGE_CHARS, SILENC
 import type { ChatMessage } from "@/lib/parse/parse";
 import { nameForms } from "@/lib/payload/names";
 import { findCrossedPatterns } from "./crossed";
+import { computeFun, type FunStats } from "./fun";
 import { type MonthKeyword, type MonthWordStat, KEYWORD_RULES, monthlyKeywords } from "./keywords";
 import { findNicknames } from "./nicknames";
 import { countReplyPairs, type ReplyPairs } from "./pairs";
@@ -50,6 +51,31 @@ export interface Unanswered {
   maxWaitMs: number | null;
   /** 연달아 답을 못 받은 차례의 최대 수(그 사람의 차례 순서로) */
   maxStreak: number;
+}
+
+/** 한 해만 센 통계에서 연말결산이 쓰는 것(YearOnlyStats) */
+export const YEAR_ONLY_KEYS = [
+  "byPerson",
+  "initiations",
+  "closings",
+  "replyMedianMs",
+  "replyMedianAll",
+  "hourHistogram",
+  "laughChars",
+  "nightByPerson",
+  "style",
+  "called",
+  "replyPairs",
+  "questionRate",
+  "media",
+  "fun",
+] as const;
+export type YearStats = Pick<ChatStats, (typeof YEAR_ONLY_KEYS)[number]>;
+export type YearOnlyStats = YearStats & { year: number };
+
+/** 그해만 센 통계에서 결산이 쓰는 것만 남긴다 */
+export function yearOnlyOf(stats: ChatStats, year: number): YearOnlyStats {
+  return { year, ...(Object.fromEntries(YEAR_ONLY_KEYS.map((k) => [k, stats[k]])) as YearStats) };
 }
 
 export interface ChatStats {
@@ -111,6 +137,13 @@ export interface ChatStats {
    * 방이 있던 달을 전체 대화로 가른다. buildPayload가 넣고 모델에게는 보이지 않는다
    */
   wholeSpan?: { start: string; end: string };
+  /** v4.2 재미 순위(베스트 커플·티키타카·웃음 타율·말 영수증 …). lib/stats/fun. 연말결산 화면만 쓰고 모델에게는 보이지 않는다. 예전 대화에는 없다 */
+  fun?: FunStats;
+  /**
+   * v4.2 여러 해가 든 대화에만: 결산할 해(lib/recap/build의 recapYearOf)만 따로 센 통계. 공유 결산이 시간대·칭호·재미 순위를 그해 값으로 보여 준다
+   * (여러 해 통계로는 나눌 수 없다). buildPayload가 넣는다
+   */
+  yearOnly?: YearOnlyStats;
   /** 텍스트 메시지 중 물음표가 든 비율 */
   questionRate: Record<string, number>;
   media: Record<string, { photo: number; emoticon: number; link: number }>;
@@ -459,6 +492,7 @@ export function computeStats(messages: ChatMessage[], opts: { hiddenNames?: read
     questionRate,
     media,
     addressTerms,
+    fun: computeFun(msgs),
     crossed: findCrossedPatterns(monthly, { replies: replyCounts, coveredDays }),
   };
 }

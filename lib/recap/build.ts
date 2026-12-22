@@ -1,11 +1,13 @@
 // 연말결산(v4.0, 2026-12-22 사용자: "연말결산이랑 올해 recap 으로 공유할 수 있게해줘"). 공유 링크·데모·대화 홈·무료 체험의 결산 화면이 쓴다.
 // 이미 있는 통계(ChatStats)만으로 코드가 한 해를 다시 센다: AI 호출·DB·새 데이터가 없고, 결산 전에 만든 리포트에도 바로 붙는다.
 // 여러 해가 든 통계에서는 날짜·달로 나뉜 값(dailyCounts·monthly.count)만 한 해로 정확히 자를 수 있다. 시간대·칭호는 해를 나눌 수 없어서
-// 통계 전체가 그 한 해이거나(올해만 리포트) 그 해만 따로 센 통계(yearStats, 무료 체험)가 있을 때만 넣는다. 어림한 값은 싣지 않는다.
+// 통계 전체가 그 한 해이거나(올해만 리포트) 그 해만 따로 센 통계(무료 체험의 yearStats, v4.2부터 만든 대화의 stats.yearOnly)가 있을 때만 넣는다. 어림한 값은 싣지 않는다.
+// 재미 순위(v4.2 fun)는 그런 통계가 없으면 방 전체 기간으로 세고 whole로 알린다(화면이 "전체 기간"이라고 밝힌다).
 // 어느 해인지는 시계가 아니라 마지막 메시지 날짜로 정한다(같은 링크는 언제 열어도 같은 결산): 10~12월이면 그해, 1~2월이면 지난해, 그 밖에는 없다
-import type { ChatStats } from "@/lib/stats/compute";
+import type { ChatStats, YearStats } from "@/lib/stats/compute";
 import { peakHour } from "@/lib/stats/quips";
 import { type TitleCard, titleCards } from "@/lib/stats/titles";
+import { type RecapFun, recapFun } from "./fun";
 
 export const RECAP_RULES = {
   /** 그해 메시지가 이보다 적으면 결산을 만들지 않는다 */
@@ -44,6 +46,8 @@ export interface Recap {
   calendar: (number | null)[][];
   /** 시각(0~23)마다 메시지 수. topHour와 같은 조건 */
   hours: number[] | null;
+  /** v4.2 재미 순위: 베스트 커플·사랑의 작대기·티키타카·웃음 타율·말 영수증·이색 시상식(lib/recap/fun) */
+  fun: RecapFun;
 }
 
 /** 마지막 메시지 날짜(KST YYYY-MM-DD)로 결산할 해: 10~12월이면 그해, 1~2월이면 지난해, 그 밖에는 null */
@@ -132,7 +136,8 @@ export function buildRecap(stats: ChatStats, opts: { year?: number; yearStats?: 
   const until = last.startsWith(`${year}-`) ? last.slice(5) : "12-31";
   const before = first < `${year - 1}-01-01` ? sum(all.filter((d) => d.startsWith(`${year - 1}-`) && d.slice(5) <= until).map((d) => stats.dailyCounts[d])) : 0;
 
-  const exact = opts.yearStats ?? (onlyIn(year, stats) ? stats : null);
+  const exact: YearStats | null = opts.yearStats ?? (onlyIn(year, stats) ? stats : stats.yearOnly?.year === year ? stats.yearOnly : null);
+  const fun = recapFun(exact ?? stats, ranking.map((x) => x.name), exact === null);
   const calendar = Array.from({ length: 12 }, (_, m) =>
     Array.from({ length: new Date(Date.UTC(year, m + 1, 0)).getUTCDate() }, (_, d) => {
       const day = `${year}-${String(m + 1).padStart(2, "0")}-${String(d + 1).padStart(2, "0")}`;
@@ -154,9 +159,11 @@ export function buildRecap(stats: ChatStats, opts: { year?: number; yearStats?: 
     monthKings,
     lastYear: before > 0 ? { before, now: total, until } : null,
     topHour: exact ? peakHour(exact.hourHistogram) : null,
-    titles: exact ? titleCards(exact) : [],
+    // 커플 순위가 있으면 같은 두 사람인 '베프 페어' 칭호는 뺀다
+    titles: exact ? titleCards(exact).filter((c) => c.key !== "bff" || fun.couples.length === 0) : [],
     calendar,
     hours: exact ? Array.from({ length: 24 }, (_, h) => exact.hourHistogram[h] ?? 0) : null,
+    fun,
   };
 }
 

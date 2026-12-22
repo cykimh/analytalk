@@ -12,14 +12,14 @@ import { useImageSave } from "@/components/episode/useImageSave";
 import { shareOrCopy } from "@/lib/client/share";
 import { recapTitle } from "@/lib/recap/build";
 import { deckScenes, type SceneKey } from "@/lib/recap/deck";
-import { type Confetti, createConfetti } from "./confetti";
+import { type BurstTheme, type Confetti, createConfetti } from "./confetti";
 import s from "./deck.module.css";
 import { type DeckData, LOOK, SceneBody } from "./scenes";
 import { RecapPoster } from "./RecapPoster";
 
-const STAY_MS = 6500;
-/** 폭죽이 터지는 장면과 그때(ms): 도장이 찍힌 뒤, 이름이 멈춘 뒤, 카드가 뜬 뒤 */
-const BURST: Partial<Record<SceneKey, number>> = { busiest: 900, king: 3000, final: 900 };
+const STAY_MS = 5500;
+/** 폭죽이 터지는 장면과 그때(ms): 도장이 찍힌 뒤, 이름이 멈춘 뒤, 두 이름이 부딪친 뒤, 카드가 뜬 뒤 */
+const BURST: Partial<Record<SceneKey, [at: number, theme?: BurstTheme]>> = { busiest: [900], king: [3000], couple: [1250, "heart"], laughs: [900, "laugh"], awards: [1500], final: [900] };
 
 const LINK_NOTICE = {
   shared: "공유했어요.",
@@ -121,9 +121,10 @@ export function RecapDeck({ link, notice, share, more, onClose, ...data }: Recap
   const scene = scenes[cur];
   const curLit = lit.has(cur);
   useEffect(() => {
-    const at = BURST[scene];
-    if (calm || !curLit || at === undefined) return;
-    const timer = setTimeout(() => fx.current?.burst(), at);
+    const burst = BURST[scene];
+    if (calm || !curLit || !burst) return;
+    const [at, theme] = burst;
+    const timer = setTimeout(() => fx.current?.burst(theme), at);
     return () => clearTimeout(timer);
   }, [scene, curLit, calm]);
 

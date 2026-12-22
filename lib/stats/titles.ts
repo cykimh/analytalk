@@ -5,12 +5,15 @@
 // ④ 새 칭호: 인기쟁이(가장 많이 불린 사람), 베프 페어(서로 답장이 가장 많은 두 사람). 데이터가 모자라면(문턱 미달·예전 통계에 필드 없음) 그 칭호는 뺀다. 이름은 stats의 키(뺀 멤버는 처음부터 없다)
 import { formatCount, formatDuration, formatPercent } from "@/components/stats/format";
 import { LONG_MESSAGE_CHARS } from "@/lib/config";
-import type { ChatStats } from "./compute";
+import type { YearStats } from "./compute";
 import { bestPair } from "./pairs";
 import { NIGHT_RANGE } from "./quips";
 
+/** v4.2 연말결산의 이색 시상식(lib/recap/fun)이 쓰는 칭호 */
+export type AwardKey = "silence" | "morning" | "solo" | "cry" | "ask" | "photo" | "link" | "attend";
+
 export interface TitleCard {
-  key: "obsessed" | "speedy" | "ghost" | "laugh" | "essay" | "owl" | "popular" | "bff";
+  key: "obsessed" | "speedy" | "ghost" | "laugh" | "essay" | "owl" | "popular" | "bff" | AwardKey;
   emoji: string;
   /** 칭호 */
   title: string;
@@ -51,10 +54,13 @@ export const TITLE_RULES = {
   minCalled: 10,
 } as const;
 
+/** 칭호를 정하는 데 쓰는 통계. 한 해만 센 통계(YearOnlyStats)로도 된다 */
+export type TitleStats = Pick<YearStats, "byPerson" | "initiations" | "replyMedianMs" | "replyMedianAll" | "laughChars" | "style" | "nightByPerson" | "called" | "replyPairs">;
+
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-type Row = [name: string, value: number];
+export type Row = [name: string, value: number];
 /** 큰 순(동률은 이름 순) */
-const desc = (rows: Row[]) => [...rows].sort(([a, x], [b, y]) => y - x || byName(a, b));
+export const desc = (rows: Row[]) => [...rows].sort(([a, x], [b, y]) => y - x || byName(a, b));
 const asc = (rows: Row[]) => [...rows].sort(([a, x], [b, y]) => x - y || byName(a, b));
 const rowsOf = (rec: Record<string, number | null | undefined> | undefined, keep: (name: string, v: number) => boolean = () => true): Row[] =>
   Object.entries(rec ?? {}).filter((e): e is Row => typeof e[1] === "number" && Number.isFinite(e[1]) && keep(e[0], e[1]));
@@ -88,7 +94,8 @@ export function spread(ranked: Row[], taken: ReadonlySet<string>, smaller = fals
   return ok ? [ranked[next], ...ranked.filter((_, i) => i !== next)] : ranked;
 }
 
-interface Draft {
+/** 칭호 하나를 정할 재료: 순위(1위가 맨 앞)와 값을 적는 법 */
+export interface Draft {
   base: Omit<TitleCard, "winner" | "value" | "split">;
   ranked: Row[];
   show: (v: number) => string;
@@ -96,9 +103,19 @@ interface Draft {
   smaller?: boolean;
 }
 
+/** 순위들을 칭호 카드로. 단톡은 한 사람에 하나 우선(spread), 1:1은 두 사람 값을 견준다 */
+export function dealTitles(drafts: Draft[], pair: boolean): TitleCard[] {
+  const taken = new Set<string>();
+  return drafts.map((d) => {
+    const ranked = pair ? d.ranked : spread(d.ranked, taken, d.smaller);
+    taken.add(ranked[0][0]);
+    return card(d.base, ranked, pair, d.show, d.solo, d.smaller);
+  });
+}
+
 const oneDecimal = (v: number) => `${(Math.round(v * 10) / 10).toLocaleString("ko-KR")}개`;
 
-export function titleCards(stats: ChatStats): TitleCard[] {
+export function titleCards(stats: TitleStats): TitleCard[] {
   const people = Object.keys(stats.byPerson);
   const pair = people.length === 2;
   const drafts: Draft[] = [];
@@ -165,12 +182,7 @@ export function titleCards(stats: ChatStats): TitleCard[] {
     drafts.push({ base: { key: "popular", emoji: "💌", title: "인기쟁이", desc: "이름·별명으로 가장 많이 불렸다" }, ranked: called, show: (v) => `${formatCount(v)}번`, solo: (v) => `불린 횟수 ${formatCount(v)}번` });
   }
 
-  const taken = new Set<string>();
-  const out: TitleCard[] = drafts.map((d) => {
-    const ranked = pair ? d.ranked : spread(d.ranked, taken, d.smaller);
-    taken.add(ranked[0][0]);
-    return card(d.base, ranked, pair, d.show, d.solo, d.smaller);
-  });
+  const out = dealTitles(drafts, pair);
 
   // 베프 페어: 사람이 아니라 짝이라 한 사람에 하나 규칙에서 빼고, 단톡에서만(1:1은 둘이 서로뿐)
   const bff = pair ? null : bestPair(stats.replyPairs);

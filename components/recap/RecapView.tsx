@@ -1,6 +1,6 @@
 // 연말결산의 카드 보기(v4.0). v4.1부터는 넘겨 보는 결산(RecapDeck)이 먼저 화면을 덮고, 거기서 [카드로 보기]를 누르면 나온다(RecapStage).
-// 공유 링크(/s/[token]/recap)·데모·대화 홈(/c/[id]/recap)·무료 체험(/try)이 쓴다. 사람 모두의 순위와 카드별 이미지 저장은 여기에만 있다. 카드 줄: 표지 → 폴라로이드 → 뜨거웠던 날 → 월별 → 수다왕 순위 → 이달의 수다왕 → 연속 → 작년과 비교 → (한 해만 센 통계면) 시간대·칭호
-// → 한 장 요약. 칭호 묶음을 뺀 카드마다 data-recap-card가 있어 하나씩 이미지로 저장한다(RecapActions). 값은 모두 lib/recap/build가 센 것이고 AI가 쓴 글은 없다.
+// 공유 링크(/s/[token]/recap)·데모·대화 홈(/c/[id]/recap)·무료 체험(/try)이 쓴다. 사람 모두의 순위와 카드별 이미지 저장은 여기에만 있다. 카드 줄: 표지 → 폴라로이드 → 뜨거웠던 날 → 월별 → 수다왕 순위 → 이달의 수다왕 → 연속 → 작년과 비교 → (한 해만 센 통계면) 시간대
+// → 재미 순위(v4.2: 베스트 커플·사랑의 작대기·티키타카·웃음 타율·말 영수증) → 칭호 → 이색 시상식 → 한 장 요약. 칭호 묶음을 뺀 카드마다 data-recap-card가 있어 하나씩 이미지로 저장한다(RecapActions). 값은 모두 lib/recap/build가 센 것이고 AI가 쓴 글은 없다.
 // 이 화면은 스크랩북 규칙대로 움직임이 없다. 사람 목록은 줄이지 않고 세로로만 늘어난다. 훅이 없어 서버·클라이언트 어디서나 쓴다
 import type { ReactNode } from "react";
 import { Highlight } from "@/components/scrap/Highlight";
@@ -11,6 +11,7 @@ import { highlightAt, tapeAt } from "@/components/scrap/tilt";
 import { Columns, ColumnTicks, MeterBar, PALETTE, personColor } from "@/components/stats/charts";
 import { formatCount, formatPercent } from "@/components/stats/format";
 import { TitleCards } from "@/components/stats/TitleCards";
+import { arrowHeadline, battingAverage, rallyQuip } from "@/lib/recap/fun";
 import { dayWithWeekday, type Recap, recapTitle, shortDay, streakQuip, yearChange } from "@/lib/recap/build";
 import type { ChatStats } from "@/lib/stats/compute";
 import { hourLabel, messageQuip } from "@/lib/stats/quips";
@@ -45,6 +46,11 @@ export function recapCards(r: Recap): { key: string; label: string }[] {
     { key: "streak", label: "최장 연속" },
     ...(r.lastYear ? [{ key: "lastYear", label: "작년과 비교" }] : []),
     ...(r.topHour !== null ? [{ key: "hour", label: "가장 수다스러운 시간" }] : []),
+    ...(r.fun.couples.length > 0 ? [{ key: "couple", label: "베스트 커플" }] : []),
+    ...(r.fun.arrows.length > 0 ? [{ key: "arrows", label: "사랑의 작대기" }] : []),
+    ...(r.fun.rally ? [{ key: "rally", label: "최장 티키타카" }] : []),
+    ...(r.fun.laughs.length > 0 ? [{ key: "laughs", label: "웃음 타율" }] : []),
+    ...(r.fun.phrases.length > 0 ? [{ key: "receipt", label: "말 영수증" }] : []),
   ];
 }
 
@@ -75,8 +81,103 @@ function LastYear({ year, value: l }: { year: number; value: NonNullable<Recap["
   );
 }
 
+/** 이름·값 한 줄씩(구분선) */
+function Rows({ rows }: { rows: { key: string; label: ReactNode; value: ReactNode }[] }) {
+  return (
+    <ol className="grid divide-y divide-ink/10">
+      {rows.map((x) => (
+        <li key={x.key} className="flex min-w-0 items-baseline justify-between gap-3 py-2 text-base">
+          <span className="min-w-0 font-bold wrap-anywhere">{x.label}</span>
+          <span className="shrink-0 text-ink-soft">{x.value}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** 재미 순위(v4.2). 넘겨 보는 결산에서 줄인 사람까지 모두 적는다. 낼 자료가 없는 카드는 뺀다 */
+function FunCards({ recap: r, color }: { recap: Recap; color: (name: string) => string }) {
+  const f = r.fun;
+  const [top] = f.couples;
+  const whole = f.whole && <Note>올해만이 아니라 방 전체 기간으로 센 값이에요.</Note>;
+  return (
+    <>
+      {top && (
+        <Card id="couple" title={f.whole ? "이 방의 베스트 커플" : "올해의 베스트 커플"} index={0} big={`${top.a} ♥ ${top.b}`}>
+          <div>
+            <Note>
+              서로 답장 {formatCount(top.n)}번{top.days !== undefined && `, ${formatCount(top.days)}일 동안`}. 앞사람 말에 10분 안에 답한 횟수예요.
+            </Note>
+            {whole}
+          </div>
+          <Rows
+            rows={[
+              ...f.couples.slice(1).map((p, i) => ({ key: `${i}`, label: `${i + 2}위 ${p.a} ♥ ${p.b}`, value: `${formatCount(p.n)}번` })),
+              ...(f.hiddenPair ? [{ key: "hidden", label: `은근 케미 ${f.hiddenPair.a} ♥ ${f.hiddenPair.b}`, value: `말수에 비해 ${f.hiddenPair.times}배` }] : []),
+              ...(f.nightPair ? [{ key: "night", label: `새벽 커플 ${f.nightPair.a} ♥ ${f.nightPair.b}`, value: `새벽 답장 ${formatCount(f.nightPair.n)}번` }] : []),
+            ]}
+          />
+        </Card>
+      )}
+      {f.arrows.length > 0 && (
+        <Card id="arrows" title="사랑의 작대기" index={1} big={arrowHeadline(f.arrows)}>
+          <div>
+            <Note>유독 자주 답장한 사람을 가리켜요. 말 많은 사람에게 답이 몰리는 건 빼고 셌어요.</Note>
+            {whole}
+          </div>
+          <Rows
+            rows={f.arrows.map((x) => ({
+              key: x.from,
+              label: (
+                <>
+                  <span aria-hidden className="mr-1.5 inline-block size-2.5 rounded-sm align-middle" style={{ backgroundColor: color(x.from) }} />
+                  {x.from} → {x.to}
+                </>
+              ),
+              value: x.mutual ? "♥ 통했어요" : `${formatCount(x.n)}번`,
+            }))}
+          />
+        </Card>
+      )}
+      {f.rally && (
+        <Card id="rally" title="최장 티키타카" index={2} big={`${formatCount(f.rally.turns)}번 연속`}>
+          <Note>
+            {f.rally.a}, {f.rally.b}. {shortDay(f.rally.date)}에 {f.rally.minutes >= 1 ? `${formatCount(f.rally.minutes)}분 동안` : "순식간에"} 둘이서만 주고받았어요. {rallyQuip(f.rally.turns)}.
+          </Note>
+        </Card>
+      )}
+      {f.laughs.length > 0 && (
+        <Card id="laughs" title="웃음 타율" index={3} big={f.laughs[0].name}>
+          <Note>말을 꺼냈을 때 바로 다음 답에 ㅋㅋ가 있던 비율이에요. 야구처럼 .300이면 열 번에 세 번이에요.</Note>
+          <ol className="grid gap-2.5">
+            {f.laughs.map((x) => (
+              <li key={x.name} className="grid grid-cols-1 gap-1 text-base">
+                <span className="flex min-w-0 items-baseline justify-between gap-3">
+                  <span className="min-w-0 wrap-anywhere">{x.name}</span>
+                  <span className="shrink-0 text-ink-soft">
+                    {battingAverage(x.rate)} · {formatCount(x.hits)}번
+                  </span>
+                </span>
+                <MeterBar ratio={x.rate / f.laughs[0].rate} color={color(x.name)} />
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
+      {f.phrases.length > 0 && (
+        <Card id="receipt" title="말 영수증" index={4} big={`${f.phrases[0].label} ${formatCount(f.phrases[0].n)}번`}>
+          <Note>정해 둔 말이 든 글을 셌어요. 오른쪽은 가장 많이 쓴 사람이에요.</Note>
+          <Rows rows={f.phrases.map((p) => ({ key: p.key, label: `${p.label} ${formatCount(p.n)}번`, value: <span className="wrap-anywhere">{p.who}</span> }))} />
+          {f.loves !== null && <Note>{f.loves === 0 ? "‘사랑해’는 한 번도 없었어요." : `‘사랑해’는 ${f.loves}번뿐이었어요.`}</Note>}
+        </Card>
+      )}
+    </>
+  );
+}
+
 /** 단톡방에 올릴 한 장. 다른 카드를 안 봐도 읽히게 이름표와 값을 한 줄씩 */
 function Summary({ recap: r, title }: { recap: Recap; title: string }) {
+  const couple = r.fun.couples.at(0);
   const rows: [string, string][] = [
     ["주고받은 메시지", `${formatCount(r.total)}개`],
     ["대화한 날", `${formatCount(r.activeDays)}일`],
@@ -84,6 +185,7 @@ function Summary({ recap: r, title }: { recap: Recap; title: string }) {
     ["가장 시끄러운 달", `${r.topMonth.month}월 · ${formatCount(r.topMonth.count)}개`],
     ["최장 연속", `${formatCount(r.streak.days)}일`],
     ["올해의 수다왕", `${r.ranking[0].name} · ${formatPercent(r.ranking[0].share)}`],
+    ...(couple ? ([[r.fun.whole ? "이 방 베스트 커플" : "베스트 커플", `${couple.a} ♥ ${couple.b}`]] as [string, string][]) : []),
   ];
   return (
     <Paper as="section" aria-labelledby="recap-summary" data-recap-card="summary" className="grid grid-cols-1 gap-3 px-5 py-5">
@@ -237,7 +339,9 @@ export function RecapView({ recap: r, stats, concept, link }: { recap: Recap; st
           <Note>올해 메시지가 가장 많이 오간 시각이에요.</Note>
         </Card>
       )}
+      <FunCards recap={r} color={color} />
       <TitleCards cards={r.titles} colorOf={color} />
+      <TitleCards cards={r.fun.awards} colorOf={color} id="recap-awards" heading={r.fun.whole ? "이색 시상식 · 방 전체 기간" : "이색 시상식"} />
 
       <Summary recap={r} title={title} />
       <RecapActions cards={recapCards(r)} title={title} link={link} />

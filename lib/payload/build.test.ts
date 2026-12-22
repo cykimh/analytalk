@@ -431,7 +431,10 @@ describe("buildPayloadForBudget", () => {
     expect(p.msgSent).toBeGreaterThan(0);
     expect(validatePayload(p).ok).toBe(true);
     // 서버의 자리표시자 해석용으로 페이로드에는 전체 stats가 그대로 있다
-    expect(p.stats).toStrictEqual(computeStats(messages));
+    const { yearOnly, ...stats } = p.stats;
+    expect(stats).toStrictEqual(computeStats(messages));
+    // v4.2: 결산 철에 끝난 여러 해 대화라 그해만 센 통계도 싣는다
+    expect(Object.keys(yearOnly?.byPerson ?? {})).toHaveLength(40);
     expect(Object.keys(p.stats.byPerson)).toHaveLength(40);
   });
 

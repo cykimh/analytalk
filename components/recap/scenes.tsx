@@ -5,8 +5,10 @@
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef } from "react";
 import { formatCount, formatPercent } from "@/components/stats/format";
 import { dayWithWeekday, type Recap, recapTitle, shortDay, streakQuip, yearChange } from "@/lib/recap/build";
-import { busiestTimes, DECK_TITLES, deckRanking, perDot, type SceneKey, textUnits, titleFace, topMonthKing } from "@/lib/recap/deck";
+import { busiestTimes, coupleRunners, DECK_ARROWS, DECK_TITLES, deckArrows, deckRanking, perDot, type SceneKey, textUnits, titleFace, topMonthKing } from "@/lib/recap/deck";
+import { arrowHeadline, battingAverage, rallyQuip } from "@/lib/recap/fun";
 import { hourLabel, messageQuip, peakQuip } from "@/lib/stats/quips";
+import type { TitleCard } from "@/lib/stats/titles";
 import { paintDots } from "./confetti";
 import s from "./deck.module.css";
 
@@ -27,16 +29,22 @@ export interface DeckData {
 export const LOOK: Record<SceneKey, { bg?: string; dark?: boolean; ms?: number }> = {
   cover: { bg: "#0b1020" },
   total: { bg: "#141b34" },
-  days: { bg: "#7340ee", ms: 7000 },
+  days: { bg: "#7340ee", ms: 6000 },
+  streak: { bg: "#22d3a6", dark: true },
   busiest: { bg: "#ffd84d", dark: true },
   months: { bg: "#ff7a59", dark: true },
-  king: { bg: "#ff5fa2", dark: true, ms: 8500 },
-  ranking: { bg: "#f6f4ee", dark: true, ms: 7500 },
-  kings: { bg: "#5b8cff", dark: true, ms: 7000 },
-  streak: { bg: "#22d3a6", dark: true },
   lastYear: { bg: "#c5f04a", dark: true },
-  hours: { bg: "#0b1020", ms: 7000 },
-  titles: { bg: "#7340ee", ms: 8500 },
+  hours: { bg: "#0b1020", ms: 6000 },
+  king: { bg: "#ff5fa2", dark: true, ms: 8000 },
+  ranking: { bg: "#f6f4ee", dark: true, ms: 7000 },
+  kings: { bg: "#5b8cff", dark: true, ms: 6500 },
+  couple: { bg: "#ff4f70", dark: true, ms: 8000 },
+  arrows: { bg: "#3a1259", ms: 8500 },
+  rally: { bg: "#0b6b48", ms: 6500 },
+  laughs: { bg: "#ff9f2e", dark: true, ms: 7000 },
+  receipt: { bg: "#2dd4bf", dark: true, ms: 8500 },
+  titles: { bg: "#7340ee", ms: 8000 },
+  awards: { bg: "#ffd84d", dark: true, ms: 8000 },
   final: {},
 };
 
@@ -522,6 +530,270 @@ function Hours({ recap: r }: DeckData) {
   );
 }
 
+/** 그해만 센 값이 없어 전체 기간으로 셌을 때 밝힌다(v4.2 전에 만든 대화) */
+const Whole = ({ recap: r }: Pick<DeckData, "recap">) => r.fun.whole && <p className={s.tag}>올해만이 아니라 방 전체 기간으로 셌어요</p>;
+
+function Couple({ recap: r, people }: DeckData) {
+  const color = personHex(people);
+  const [top] = r.fun.couples;
+  return (
+    <>
+      <div aria-hidden className={s.hearts}>
+        {Array.from({ length: 11 }, (_, i) => (
+          <i key={i} style={v({ "--x": `${(i * 37 + 6) % 100}%`, "--t": `${6 + ((i * 5) % 6)}s`, "--at": `${-((i * 7) % 11)}s`, "--fs": `${20 + ((i * 13) % 44)}px` })}>
+            ♥
+          </i>
+        ))}
+      </div>
+      <div className={s.z}>
+        <Whole recap={r} />
+        <h2 className={s.kicker}>
+          <Words>{r.fun.whole ? "이 방의 베스트 커플" : "올해의 베스트 커플"}</Words>
+        </h2>
+        <p className={s.duo} style={v({ "--u": Math.max(Number(nameFit(top.a).units), Number(nameFit(top.b).units)) })}>
+          <span className="sr-only">
+            {top.a}, {top.b}
+          </span>
+          <b aria-hidden style={v({ "--c": color(top.a) })}>
+            {top.a}
+          </b>
+          <span aria-hidden>
+            <b style={v({ "--c": color(top.b) })}>{top.b}</b>
+            <i className={s.heart}>
+              <i>♥</i>
+            </i>
+          </span>
+        </p>
+        <p className={s.mid} style={{ lineHeight: 1 }}>
+          <span className={s.a} style={{ ...base(1.2), display: "inline-block", verticalAlign: "bottom" }}>
+            서로 답장&nbsp;
+          </span>
+          <Roll value={top.n} unit="번" at={1.2} />
+        </p>
+        {top.days !== undefined && top.hour !== undefined && (
+          <p className={`${s.sub} ${s.a}`} style={base(1.7)}>
+            {formatCount(top.days)}일 동안 주고받았고, 둘의 단골 시간은 {hourLabel(top.hour)}예요.
+          </p>
+        )}
+        <ul role="list" className={`${s.cards} ${s.runners}`} style={v({ "--cols": 3, "--cols-m": 1 })}>
+          {coupleRunners(r.fun).map((p, k) => (
+            <li key={p.key} style={v({ "--k": k + 10 })}>
+              <small>
+                <span aria-hidden>{p.emoji} </span>
+                {p.label}
+              </small>
+              <b>
+                <span>{p.a}</span> ♥ <span>{p.b}</span>
+              </b>
+              <small>{p.value}</small>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
+function Arrows({ recap: r, people }: DeckData) {
+  const color = personHex(people);
+  const names = r.ranking.slice(0, DECK_ARROWS).map((x) => x.name);
+  const arrows = deckArrows(r);
+  const y = (name: string) => ((names.indexOf(name) + 0.5) / names.length) * 100;
+  const votes = (name: string) => arrows.filter((x) => x.to === name).length;
+  // 서로 통한 작대기는 마지막에 그려 위에 온다
+  const lines = [...arrows].sort((p, q) => Number(p.mutual) - Number(q.mutual));
+  return (
+    <div className={s.z}>
+      <Whole recap={r} />
+      <h2 className={s.kicker}>
+        <Words>사랑의 작대기</Words>
+      </h2>
+      <p className={`${s.mid} ${s.pop}`} style={base(2.6)}>
+        {arrowHeadline(arrows)}
+      </p>
+      <ul className="sr-only">
+        {arrows.map((x) => (
+          <li key={x.from}>
+            {x.from}의 작대기는 {x.to}
+            {x.mutual && ", 서로 통했어요"}
+          </li>
+        ))}
+      </ul>
+      <div aria-hidden className={s.sticks} style={v({ "--n": names.length })}>
+        <div>
+          {names.map((name) => (
+            <span key={name} style={v({ "--c": color(name) })}>
+              {name}
+            </span>
+          ))}
+        </div>
+        <div className={s.lines}>
+          {lines.map((x, k) => (
+            <svg key={x.from} viewBox="0 0 100 100" preserveAspectRatio="none" data-mutual={x.mutual || undefined} style={v({ "--k": k })}>
+              <line x1="0" y1={y(x.from)} x2="100" y2={y(x.to)} vectorEffect="non-scaling-stroke" />
+            </svg>
+          ))}
+        </div>
+        <div>
+          {names.map((name) => (
+            <span key={name} style={v({ "--c": color(name) })}>
+              {votes(name) > 0 && <em>{"♥".repeat(votes(name))}</em>}
+              {name}
+            </span>
+          ))}
+        </div>
+      </div>
+      <p className={`${s.sub} ${s.a}`} style={base(1)}>
+        유독 자주 답장한 사람을 가리켜요. 말 많은 사람에게 답이 몰리는 건 빼고 셌어요.
+      </p>
+    </div>
+  );
+}
+
+function RallyScene({ recap: r, people, pair }: DeckData) {
+  const color = personHex(people);
+  const y = r.fun.rally!;
+  const long = y.minutes >= 1 ? `${formatCount(y.minutes)}분 동안` : "순식간에";
+  return (
+    <div className={s.z}>
+      <h2 className={s.kicker}>
+        <Words>최장 티키타카</Words>
+      </h2>
+      <p className={s.giant} style={{ ...rollUnits(y.turns, "번"), color: "#ffd84d" }}>
+        <Roll value={y.turns} unit="번" />
+      </p>
+      <p className={`${s.sub} ${s.a}`} style={base(0.9)}>
+        {shortDay(y.date)}, {long} {pair ? "쉬지 않고 주고받았어요." : "아무도 끼어들지 못했어요."} {rallyQuip(y.turns)}.
+      </p>
+      <p className="sr-only">
+        {y.a}, {y.b}
+      </p>
+      <div aria-hidden className={s.table}>
+        <b style={v({ "--c": color(y.a) })}>{y.a}</b>
+        <b style={v({ "--c": color(y.b) })}>{y.b}</b>
+        <span className={s.ball}>
+          <i />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function Laughs({ recap: r, people }: DeckData) {
+  const color = personHex(people);
+  const rows = r.fun.laughs.slice(0, 4);
+  const [top] = rows;
+  return (
+    <>
+      <div aria-hidden className={s.rain}>
+        {Array.from({ length: 14 }, (_, i) => (
+          <i key={i} style={v({ "--x": `${(i * 29 + 3) % 98}%`, "--t": `${5 + ((i * 3) % 5)}s`, "--at": `${-((i * 5) % 9)}s`, "--fs": `${22 + ((i * 17) % 40)}px` })}>
+            {"ㅋ".repeat(1 + (i % 4))}
+          </i>
+        ))}
+      </div>
+      <div className={s.z}>
+        <h2 className={s.kicker}>
+          <Words>올해의 웃음 타율왕</Words>
+        </h2>
+        <p className={`${s.big} ${s.pop}`} style={{ ...base(0.35), ...v({ "--u": nameFit(top.name).units }), overflowWrap: "anywhere", fontSize: "min(clamp(40px, 8vw, 110px), 14vh, calc(84vw / var(--u)))" }}>
+          {top.name}
+        </p>
+        <p className={`${s.sub} ${s.a}`} style={base(0.8)}>
+          말 100번에 {Math.round(top.rate * 100)}번은 바로 ㅋㅋ가 돌아왔어요.
+        </p>
+        <ol className={s.race}>
+          {rows.map((x, k) => (
+            <li key={x.name} style={v({ "--k": rows.length - 1 - k })}>
+              <span className={s.raceName}>
+                <span aria-hidden>{k + 1}</span>
+                <b>{x.name}</b>
+                <small>
+                  타율 {battingAverage(x.rate)}
+                </small>
+              </span>
+              <span className={s.track}>
+                <i style={v({ "--w": `${(x.rate / top.rate) * 100}%`, "--c": k === 0 ? "#0b1020" : color(x.name) })} />
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </>
+  );
+}
+
+function Receipt({ recap: r, pair }: DeckData) {
+  const f = r.fun;
+  const sum = f.phrases.reduce((n, p) => n + p.n, 0);
+  return (
+    <>
+      <Blob c="rgb(255 255 255 / 0.24)" at={{ width: "46vmin", height: "46vmin", left: "-12vmin", top: "-10vmin" }} />
+      <div className={`${s.z} ${s.center}`}>
+        <div className={s.receipt}>
+          <h2>말 영수증</h2>
+          <p>
+            {r.year} {pair ? "우리 둘" : "우리 방"} · 글마다 한 번씩만 셌어요
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">품목</th>
+                <th scope="col">단골</th>
+                <th scope="col">수량</th>
+              </tr>
+            </thead>
+            <tbody>
+              {f.phrases.map((p, k) => (
+                <tr key={p.key} style={v({ "--k": k })}>
+                  <th scope="row">{p.label}</th>
+                  <td>{p.who}</td>
+                  <td>{formatCount(p.n)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row" colSpan={2}>
+                  합계
+                </th>
+                <td>{formatCount(sum)}</td>
+              </tr>
+            </tfoot>
+          </table>
+          {f.loves !== null && (
+            <p className={s.love}>
+              {f.loves === 0 ? "‘사랑해’는 올해 품절이었어요" : `‘사랑해’는 올해 ${f.loves}번뿐이었어요`}
+            </p>
+          )}
+          <div aria-hidden className={s.barcode} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** 칭호 카드 여섯 장까지 */
+function TitleGrid({ cards, className = "" }: { cards: TitleCard[]; className?: string }) {
+  return (
+    <ul role="list" className={`${s.cards} ${className}`} style={v({ "--cols": 3, "--cols-m": 2 })}>
+      {cards.slice(0, DECK_TITLES).map((t, k) => {
+        const [name, detail] = titleFace(t);
+        return (
+          <li key={t.key} style={v({ "--k": k })}>
+            <small>
+              <span aria-hidden>{t.emoji} </span>
+              {t.title}
+            </small>
+            <b>{name}</b>
+            <small>{detail}</small>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function Titles({ recap: r }: DeckData) {
   return (
     <>
@@ -530,21 +802,23 @@ function Titles({ recap: r }: DeckData) {
         <h2 className={s.mid}>
           <Words>올해의 칭호</Words>
         </h2>
-        <ul role="list" className={s.cards} style={v({ "--cols": 3, "--cols-m": 2 })}>
-          {r.titles.slice(0, DECK_TITLES).map((t, k) => {
-            const [name, detail] = titleFace(t);
-            return (
-              <li key={t.key} style={v({ "--k": k })}>
-                <small>
-                  <span aria-hidden>{t.emoji} </span>
-                  {t.title}
-                </small>
-                <b>{name}</b>
-                <small>{detail}</small>
-              </li>
-            );
-          })}
-        </ul>
+        <TitleGrid cards={r.titles} />
+      </div>
+    </>
+  );
+}
+
+function Awards({ recap: r }: DeckData) {
+  return (
+    <>
+      <div aria-hidden className={s.rays} />
+      <div className={s.z}>
+        <Whole recap={r} />
+        <h2 className={s.mid}>
+          <span aria-hidden>🏆 </span>
+          <Words>이색 시상식</Words>
+        </h2>
+        <TitleGrid cards={r.fun.awards} className={s.gold} />
       </div>
     </>
   );
@@ -552,12 +826,13 @@ function Titles({ recap: r }: DeckData) {
 
 /** 마지막 장면과 저장할 그림(RecapPoster)이 같이 쓰는 값 */
 export function facts(r: Recap): [label: string, value: string][] {
+  const couple = r.fun.couples.at(0);
   return [
     ["주고받은 메시지", `${formatCount(r.total)}개`],
     ["떠든 날", `${formatCount(r.activeDays)}일`],
     ["최장 연속", `${formatCount(r.streak.days)}일`],
     ["뜨거웠던 날", shortDay(r.busiest.date)],
-    ["시끄러운 달", `${r.topMonth.month}월`],
+    couple ? [r.fun.whole ? "이 방 베스트 커플" : "베스트 커플", `${couple.a} ♥ ${couple.b}`] : ["시끄러운 달", `${r.topMonth.month}월`],
     ["올해의 수다왕", r.ranking[0].name],
   ];
 }
@@ -575,7 +850,7 @@ function Final({ recap: r, pair, extra }: DeckData & { extra: ReactNode }) {
             {facts(r).map(([k, value], i) => (
               <div key={k} style={v({ "--k": i })}>
                 <dt>{k}</dt>
-                <dd>{value}</dd>
+                <dd data-long={textUnits(value) > 9 || undefined}>{value}</dd>
               </div>
             ))}
           </dl>
@@ -609,7 +884,13 @@ export function SceneBody({ scene, on, calm, extra, ...data }: DeckData & { scen
     case "streak": return <Streak {...data} />;
     case "lastYear": return <LastYear {...data} />;
     case "hours": return <Hours {...data} />;
+    case "couple": return <Couple {...data} />;
+    case "arrows": return <Arrows {...data} />;
+    case "rally": return <RallyScene {...data} />;
+    case "laughs": return <Laughs {...data} />;
+    case "receipt": return <Receipt {...data} />;
     case "titles": return <Titles {...data} />;
+    case "awards": return <Awards {...data} />;
     case "final": return <Final {...data} extra={extra} />;
   }
 }
