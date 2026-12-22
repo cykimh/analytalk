@@ -10,6 +10,9 @@
 // v3.10(2026-12-03 사용자 "맵기 말고 위로·중계·잔소리·매운맛·쌍욕으로, 추가로 애정"): 제목 "방 종류와 말투", 묶음 이름 "말투", 6단계(TONE_LADDER).
 // 줄은 이모지 + 단계 이름(굵게) · 짧은 인물(LADDER_WHO, 예: 🙄 잔소리 · 오랜 친구). 기본은 잔소리 그대로
 // v3.12: 애정 줄의 인물은 고른 방 종류를 따른다(개인톡 → 연애 상담사, 단톡 → 팬클럽 회장)
+// v4.0(2026-12-22 사용자 "연말결산이랑 올해 recap 으로"): 결산 철(마지막 대화가 10월~이듬해 2월)이면 맨 아래에 '분석 기간' 칸이 생긴다.
+// 기본은 늘 전체(최근 5년까지)이고, 고르면 그해 대화만으로 연말결산 리포트를 쓴다. 철이 아니면 칸이 없다
+import { MAX_ANALYSIS_MONTHS } from "@/lib/config";
 import { LADDER_NAME, ladderWho, type PickableTone, TONE_LADDER } from "@/lib/llm/concepts";
 import { conceptFor, type Kind, KIND_LABEL, PICKABLE_KINDS, TONE_EMOJI } from "./flow";
 import { NextButton, StepFrame } from "./StepFrame";
@@ -17,17 +20,24 @@ import { NextButton, StepFrame } from "./StepFrame";
 export function KindStep({
   kind,
   tone,
+  recapYear,
+  yearOnly,
   busy,
   onKind,
   onTone,
+  onYearOnly,
   onBack,
   onNext,
 }: {
   kind: Kind;
   tone: PickableTone;
+  /** 연말결산으로 고를 수 있는 해. null이면 기간 칸이 없다 */
+  recapYear: number | null;
+  yearOnly: boolean;
   busy: boolean;
   onKind: (kind: Kind) => void;
   onTone: (tone: PickableTone) => void;
+  onYearOnly: (yearOnly: boolean) => void;
   onBack: () => void;
   onNext: () => void;
 }) {
@@ -61,6 +71,27 @@ export function KindStep({
                 </span>
               </label>
             ))}
+          </div>
+        </fieldset>
+      )}
+      {kind !== "work" && recapYear !== null && (
+        <fieldset className="grid gap-2" disabled={busy}>
+          <legend className="mb-2 text-base font-bold">분석 기간</legend>
+          <div className="grid gap-2">
+            <label className={radio}>
+              <input type="radio" name="range" checked={!yearOnly} onChange={() => onYearOnly(false)} className="shrink-0" />
+              <span className="min-w-0">
+                <span className="font-bold">전체</span>
+                <span className="text-ink-soft"> · 최근 {MAX_ANALYSIS_MONTHS / 12}년까지</span>
+              </span>
+            </label>
+            <label className={radio}>
+              <input type="radio" name="range" checked={yearOnly} onChange={() => onYearOnly(true)} className="shrink-0" />
+              <span className="min-w-0">
+                <span className="font-bold">{recapYear}년만</span>
+                <span className="text-ink-soft"> · 연말결산</span>
+              </span>
+            </label>
           </div>
         </fieldset>
       )}

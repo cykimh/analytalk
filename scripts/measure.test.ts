@@ -36,11 +36,12 @@ describe("parseArgs", () => {
       yes: false,
       saveReport: false,
       deadlineMs: EPISODE_DEADLINE_MS,
+      year: null,
     });
   });
   it("옵션을 읽는다", () => {
     expect(
-      parseArgs(["a.txt", "--concept", "couple", "--tone", "show", "--model", "claude-opus-5-5", "--budget", "100000", "--runs", "2", "--check-limits", "--dry-run", "--prod", "--yes", "--save-report", "--deadline", "780"]),
+      parseArgs(["a.txt", "--concept", "couple", "--tone", "show", "--model", "claude-opus-5-5", "--budget", "100000", "--runs", "2", "--check-limits", "--dry-run", "--prod", "--yes", "--save-report", "--deadline", "780", "--year", "2026"]),
     ).toEqual({
       file: "a.txt",
       concept: "couple",
@@ -54,6 +55,7 @@ describe("parseArgs", () => {
       yes: true,
       saveReport: true,
       deadlineMs: 780_000,
+      year: 2026,
     });
     // v3.10 애정·v3.13 주책도 받는다
     for (const tone of ["love", "nosy"]) expect(parseArgs(["a.txt", "--tone", tone]).tone).toBe(tone);
@@ -70,6 +72,7 @@ describe("parseArgs", () => {
     [["a.txt", "--budget", "0"], /budget/],
     [["a.txt", "--runs", "0"], /runs/],
     [["a.txt", "--runs", "x"], /runs/],
+    [["a.txt", "--year", "26"], /year/],
     [["a.txt", "--deadline", "10"], /deadline/],
     [["a.txt", "--deadline", "2000"], /deadline/],
     [["a.txt", "--deadline", "1.5"], /deadline/],

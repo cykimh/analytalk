@@ -487,8 +487,27 @@ describe("CONCEPTS·TONES", () => {
 });
 
 describe("buildRequest", () => {
+  it("v4.0 출력 스키마는 표준 키워드만 쓴다(Sonnet 5.6은 모르는 키워드를 400으로 막는다)", () => {
+    const format = buildRequests(payload())[0].req.output_config!.format as unknown as { schema: Record<string, unknown> };
+    const used = new Set<string>();
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node || typeof node !== "object") return;
+      for (const [k, v] of Object.entries(node)) {
+        used.add(k);
+        // properties·$defs의 키는 키워드가 아니라 이름이다
+        if (k === "properties" || k === "$defs") Object.values(v as object).forEach(walk);
+        else walk(v);
+      }
+    };
+    walk(format.schema);
+    const allowed = ["$schema", "$defs", "$ref", "type", "properties", "required", "additionalProperties", "items", "enum", "const", "anyOf", "description"];
+    expect([...used].filter((k) => !allowed.includes(k))).toEqual([]);
+    expect(used.has("properties")).toBe(true);
+  });
+
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-43");
+    expect(PROMPT_VERSION).toBe("2026-12-report-44");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -1273,6 +1292,18 @@ describe("buildRequest", () => {
     expect(instructionOf(buildRequest(big))).toContain(`이 기간 ${big.msgTotal}개 중 ${big.msgSent}개를 처음부터 끝까지 고르게 골라 보냈다.`);
     // 자르지 않은 대화는 예전 문구 그대로
     expect(instructionOf(buildRequest(payload()))).not.toContain("최근 5년");
+  });
+
+  it("v4.0 연말결산(recapYear): 모든 호출의 기간 줄이 그해 결산이라고 알리고, '최근 5년'·'대화 전체'는 없다. 다른 리포트에는 결산 말이 없다", () => {
+    const p = { ...payload(), recapYear: 2026 };
+    for (const ins of allIns(p)) {
+      expect(ins).toContain(`기간: ${p.period.start}~${p.period.end}(2026년 한 해). 이 리포트는 2026년 연말결산이다.`);
+      expect(ins).toContain("마무리는 한 해를 닫고 내년의 이 방을 내다보는 말로 쓴다.");
+      expect(ins).toContain(`이 기간 전체 ${p.msgTotal}개를 보냈다.`);
+      expect(ins).not.toMatch(/최근 5년|대화 전체|함께한 세월/);
+    }
+    expect(instructionOf(buildRequest({ ...p, chatStart: "2019-03-02" }))).toContain("이 방은 2019-03-02부터 있었다. 기간 시작을 방이 생긴 때·처음 만난 때로 쓰지 않고, 함께한 세월은 2019년부터 센다.");
+    expect(allIns(payload()).join("\n")).not.toContain("연말결산");
   });
 
   it("사람 호출: 명대사는 근거 인용 개수와 따로 사람마다 3개 이상 채우라고 한다", () => {

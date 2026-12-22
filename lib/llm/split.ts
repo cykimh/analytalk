@@ -177,7 +177,8 @@ function pieceOf({ call, r }: CallResult): Piece {
     case "ok":
       return parse(parseJson(r.raw), false, "ok");
     case "truncated":
-      return parse(salvageReport(r.raw), true, "max_tokens");
+      // Sonnet 5.6의 schema_enforcement_failed는 길이 때문이 아니라 모양이 어긋나 멈춘 것이다(v4.0)
+      return parse(salvageReport(r.raw), true, r.stopReason === "schema_enforcement_failed" ? "invalid_output" : "max_tokens");
     case "partial":
       return parse(salvageReport(r.raw), true, "timeout");
     case "refused":

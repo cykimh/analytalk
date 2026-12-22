@@ -2,6 +2,7 @@
 
 // 파일 고르기: .txt·.csv·.zip 여러 개(분할 내보내기), 데스크톱은 끌어다 놓기도 받는다
 import { useState } from "react";
+import type { ParseResult } from "@/lib/parse/parse";
 import { cn } from "@/lib/utils";
 import { ExportGuide } from "./ExportGuide";
 import { InAppBanner } from "./InAppBanner";
@@ -9,12 +10,23 @@ import { StepFrame } from "./StepFrame";
 
 const ACCEPT = ".txt,.csv,.zip,text/plain,text/csv,application/zip,application/x-zip-compressed";
 
+/** 읽은 파일을 쓸 수 없으면 그 까닭(업로드·무료 체험이 같이 쓴다) */
+export function chatProblem(r: ParseResult): string | null {
+  if (r.formatId === null) return "카카오톡 대화 내보내기 파일이 아닌 것 같아요. 내보낸 .txt·.csv·.zip 파일을 그대로 올려 주세요.";
+  if (!r.messages.some((m) => m.sender !== null && m.kind !== "system")) return "읽을 메시지가 없어요. 대화 내용이 든 파일인지 확인해 주세요.";
+  return null;
+}
+
 export function UploadStep({
+  title = "대화 올리기",
+  description = "파일은 이 브라우저 안에서만 읽어요. 원본은 서버로 올라가지 않아요.",
   inApp,
   busy,
   error,
   onFiles,
 }: {
+  title?: string;
+  description?: string;
   inApp: boolean;
   busy: boolean;
   error: string | null;
@@ -27,10 +39,7 @@ export function UploadStep({
   };
 
   return (
-    <StepFrame
-      title="대화 올리기"
-      description="파일은 이 브라우저 안에서만 읽어요. 원본은 서버로 올라가지 않아요."
-    >
+    <StepFrame title={title} description={description}>
       {inApp && <InAppBanner />}
       <ExportGuide />
       <label

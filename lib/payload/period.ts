@@ -18,7 +18,7 @@ export function sinceStart(lastTs: number, months: number): number {
 }
 
 /** 시스템 메시지를 뺀 첫·마지막 메시지의 ts. 메시지가 없으면 null */
-function span(messages: readonly ChatMessage[]): { first: number; last: number } | null {
+export function span(messages: readonly ChatMessage[]): { first: number; last: number } | null {
   let first = Infinity;
   let last = -Infinity;
   for (const m of messages) {
@@ -36,6 +36,31 @@ export function filterSince<T extends ChatMessage>(messages: readonly T[], since
   if (!s) return [...messages];
   const from = sinceStart(s.last, since);
   return messages.filter((m) => m.ts >= from);
+}
+
+/** 그해의 ts 범위 [from, to): KST 1월 1일 00:00 ~ 다음 해 1월 1일 00:00 전 */
+export function yearRange(year: number): { from: number; to: number } {
+  return { from: Date.UTC(year, 0, 1) - KST_OFFSET_MS, to: Date.UTC(year + 1, 0, 1) - KST_OFFSET_MS };
+}
+
+/** 그해 메시지만(v4.0 연말결산). 시스템 메시지도 같은 기준으로 거른다 */
+export function filterYear<T extends ChatMessage>(messages: readonly T[], year: number): T[] {
+  const { from, to } = yearRange(year);
+  return messages.filter((m) => m.ts >= from && m.ts < to);
+}
+
+/** 그해가 아니라 빠지는 메시지 수(시스템 메시지는 세지 않는다). 확인 화면의 '기간' 안내 줄 */
+export function cutOutsideYear(messages: readonly ChatMessage[], year: number): number {
+  const { from, to } = yearRange(year);
+  let n = 0;
+  for (const m of messages) if (m.sender !== null && m.kind !== "system" && (m.ts < from || m.ts >= to)) n++;
+  return n;
+}
+
+/** 그해 앞에도 메시지가 있으면 대화 전체 첫 메시지의 ts, 아니면 null(trimmedStart의 한 해판) */
+export function startBeforeYear(messages: readonly ChatMessage[], year: number): number | null {
+  const s = span(messages);
+  return s && s.first < yearRange(year).from ? s.first : null;
 }
 
 /** since개월 기간 앞이라 빠지는 메시지 수(시스템 메시지는 세지 않는다). 대화가 그보다 짧으면 0 — 확인 화면의 '기간' 안내 줄 */

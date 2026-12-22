@@ -1,7 +1,7 @@
 // 실측(비용이 드는 실행, 사용자가 직접 돌린다). 리포트 한 번을 기준으로 잰다(v2.5: 앱과 같이 호출 3~6개로 나눠 쓴 한 편).
 //
 //   pnpm measure <파일> [--concept group|couple] [--tone fact|roast|warm|show|docu|detective|spicy|love|nosy] [--model id] [--budget n] [--runs n]
-//                       [--count-only | --check-limits] [--dry-run] [--prod] [--yes] [--save-report] [--deadline 초]
+//                       [--count-only | --check-limits] [--dry-run] [--prod] [--yes] [--save-report] [--deadline 초] [--year YYYY]
 //
 // 파싱 → 표시 이름(카톡 이름) → buildPayloadForBudget → (실행 모드에 따라)
 //   --dry-run      추정 토큰과 줄 모양 비교(v2.7: 같은 예산에서 한 줄에 하나씩 vs 묶고 접은 모양의 보낸 원본 메시지 수)만 찍고 멈춘다
@@ -13,6 +13,7 @@
 // --prod는 .env.production.local의 DB로 원장·한도를 본다(API 키는 .env.local의 것을 우선 쓴다).
 // 출력은 숫자뿐이다: 대화 내용·이름·파일 이름·모델 원문은 찍지도 저장하지도 않는다.
 // 결과 JSON은 ~/Developer/analytalk-samples/measure-<ts>.json (저장소 밖)에 쓴다. 호출마다 몫·결과·걸린 시간·출력·생각 토큰도 숫자로 남긴다(report-34).
+// --year YYYY(v4.0)는 앱의 'YYYY년만 · 연말결산'처럼 그해 메시지만으로 만든다. 없으면 파일 전체다.
 // --save-report(v3.14, 2026-12-04 사용자: "샘플 txt로 알아서 다시 만들어서 테스트"): 회차마다 검증을 거친 리포트 본문(모델 글·원문 인용이 든다)을
 //   같은 폴더의 report-<ts>-<말투>-<방 종류>-run<n>.json에만 저장한다. 말투를 읽어 보려는 것이라 화면에는 찍지 않고, 저장소에는 절대 두지 않는다
 import "server-only";
@@ -60,6 +61,8 @@ export interface Args {
   saveReport: boolean;
   /** 편당 마감(ms). 기본은 앱과 같은 EPISODE_DEADLINE_MS. 운영(Hobby, 함수 최대 300초)보다 길게 두면 마감이 없을 때 걸리는 시간을 잰다(v3.15) */
   deadlineMs: number;
+  /** 연말결산으로 만들 해(v4.0). null이면 파일 전체 */
+  year: number | null;
 }
 
 export function parseArgs(argv: string[]): Args {
@@ -76,6 +79,7 @@ export function parseArgs(argv: string[]): Args {
     yes: false,
     saveReport: false,
     deadlineMs: EPISODE_DEADLINE_MS,
+    year: null,
   };
   let countOnly = false;
   let checkLimits = false;
@@ -107,6 +111,10 @@ export function parseArgs(argv: string[]): Args {
       const v = Number(argv[++i]);
       if (!Number.isInteger(v) || v < 30 || v > 1800) throw new Error("--deadline은 30~1800초 정수다");
       args.deadlineMs = v * 1000;
+    } else if (a === "--year") {
+      const v = Number(argv[++i]);
+      if (!Number.isInteger(v) || v < 2010 || v > 2100) throw new Error("--year는 2010~2100의 연도다");
+      args.year = v;
     } else if (a === "--runs") {
       const v = Number(argv[++i]);
       if (!Number.isInteger(v) || v < 1) throw new Error("--runs는 1 이상의 정수다");
@@ -138,7 +146,14 @@ export function namedMessages(p: { participants: string[]; messages: ChatMessage
  * 입력 예산(s.inputBudget)에서 통계 요약·프롬프트 몫(PROMPT_RESERVE_TOKENS)을 빼고 맞춘 페이로드.
  * compact가 false면 v2.6까지의 줄 모양(한 줄에 하나씩)으로 만든다(compareLineStyles용)
  */
-export function measurePayload(messages: ChatMessage[], concept: Args["concept"], tone: PickableTone, s: ModelSettings, compact = true): Payload {
+export function measurePayload(
+  messages: ChatMessage[],
+  concept: Args["concept"],
+  tone: PickableTone,
+  s: ModelSettings,
+  compact = true,
+  recapYear: number | null = null,
+): Payload {
   return buildPayloadForBudget({
     messages,
     concept,
@@ -147,6 +162,7 @@ export function measurePayload(messages: ChatMessage[], concept: Args["concept"]
     inputBudget: s.inputBudget,
     tokensPerChar: TOKENS_PER_CHAR,
     compact,
+    recapYear,
   });
 }
 
@@ -154,9 +170,9 @@ export function measurePayload(messages: ChatMessage[], concept: Args["concept"]
  * v2.7 효과: 같은 입력 예산에서 transcript에 들어가는 원본 메시지 수(msgSent)를 한 줄에 하나씩(plain)과 묶고 접은 모양(compact)으로 견준다.
  * gainPct = (compact − plain) / plain × 100. API를 부르지 않는다(--dry-run에서도 찍는다)
  */
-export function compareLineStyles(messages: ChatMessage[], concept: Args["concept"], tone: PickableTone, s: ModelSettings) {
-  const plain = measurePayload(messages, concept, tone, s, false).msgSent;
-  const compact = measurePayload(messages, concept, tone, s).msgSent;
+export function compareLineStyles(messages: ChatMessage[], concept: Args["concept"], tone: PickableTone, s: ModelSettings, recapYear: number | null = null) {
+  const plain = measurePayload(messages, concept, tone, s, false, recapYear).msgSent;
+  const compact = measurePayload(messages, concept, tone, s, true, recapYear).msgSent;
   return { plain, compact, gainPct: round(((compact - plain) / plain) * 100, 1) };
 }
 
@@ -427,12 +443,12 @@ async function main(): Promise<void> {
   const parsed = parseExport(await readUploads([new File([readFileSync(args.file)], basename(args.file))]));
   if (parsed.formatId === null) throw new Error("형식을 알아보지 못했다");
   const messages = namedMessages(parsed);
-  const payload = measurePayload(messages, args.concept, args.tone, s);
+  const payload = measurePayload(messages, args.concept, args.tone, s, true, args.year);
   const est = payloadTokens(payload, TOKENS_PER_CHAR);
   console.log(`모델 ${s.model}, 예산 ${s.inputBudget}, 말투 ${args.tone}`);
   const { msgTotal, msgSent } = payload;
   console.log(`메시지 ${msgTotal}건, 보낸 ${msgSent}건, 추정 토큰 ${est.total}(본문 ${est.text})`);
-  const styles = compareLineStyles(messages, args.concept, args.tone, s);
+  const styles = compareLineStyles(messages, args.concept, args.tone, s, args.year);
   console.log(`줄 모양(v2.7): 한 줄에 하나씩이면 ${styles.plain}건, 묶고 접으면 ${styles.compact}건(${styles.gainPct >= 0 ? "+" : ""}${styles.gainPct}%)`);
   if (args.dryRun) return;
 

@@ -32,7 +32,7 @@ import type { ChatMessage, MsgKind } from "@/lib/parse/parse";
 import { type ChatStats, computeStats } from "@/lib/stats/compute";
 import { statsForPrompt } from "@/lib/stats/view";
 import { type MaskCounts, type MaskKind, maskPII } from "./mask";
-import { filterSince, type SinceMonths, trimmedStart } from "./period";
+import { filterSince, filterYear, type SinceMonths, span, startBeforeYear, trimmedStart } from "./period";
 
 export interface Payload {
   v: 2;
@@ -49,6 +49,8 @@ export interface Payload {
    * 모델에게 기간 시작이 방이 생긴 때가 아니라고 알린다(prompt의 기간 줄). 대화 전체를 썼으면 없다
    */
   chatStart?: string;
+  /** v4.0 연말결산: 그해(KST) 메시지만으로 만들었을 때만. period는 모두 그해 안이고, 모델은 한 해 결산으로 쓴다(prompt의 기간 줄) */
+  recapYear?: number;
   /** transcript 첫 메시지 시각(ISO +09:00). 고르게 고르면 보통 대화 첫 메시지 근처다 */
   cutoffAt: string;
   /** 시스템 메시지를 뺀 전체 메시지 수 */
@@ -518,14 +520,17 @@ export type BuildInput = {
   hiddenNames?: readonly string[];
   /** v3.3 분석 기간: 마지막 메시지에서 이 개월 수 안의 메시지만 쓴다(통계·transcript·msgTotal·period 모두). null·생략은 전체 */
   sinceMonths?: SinceMonths;
+  /** v4.0 연말결산: 이 해(KST)의 메시지만 쓴다. 있으면 sinceMonths는 보지 않는다 */
+  recapYear?: number | null;
 };
 
 /** buildPayloadForBudget이 anchors + transcript에 남겨야 하는 최소 몫 */
 const MIN_TEXT_BUDGET = 1000;
 
 /** 시스템 메시지를 뺀 메시지(id 순서). 없으면 던진다 */
-function chatLines(messages: ChatMessage[], since?: SinceMonths): ChatLine[] {
-  const chat = filterSince(messages, since).filter((m): m is ChatLine => m.sender !== null && m.kind !== "system").sort((a, b) => a.id - b.id);
+function chatLines({ messages, sinceMonths, recapYear }: Pick<BuildInput, "messages" | "sinceMonths" | "recapYear">): ChatLine[] {
+  const picked = recapYear ? filterYear(messages, recapYear) : filterSince(messages, sinceMonths);
+  const chat = picked.filter((m): m is ChatLine => m.sender !== null && m.kind !== "system").sort((a, b) => a.id - b.id);
   if (chat.length === 0) throw new Error("보낼 메시지가 없다");
   return chat;
 }
@@ -542,7 +547,7 @@ function chatLines(messages: ChatMessage[], since?: SinceMonths): ChatLine[] {
  * 시스템 메시지를 뺀 메시지가 없거나, 잘라도 날짜 헤더와 줄 머리조차 안 들어가는 tokenBudget이면 던진다.
  */
 export function buildPayload(input: BuildInput): Payload {
-  const chat = chatLines(input.messages, input.sinceMonths);
+  const chat = chatLines(input);
   return assemble(chat, computeStats(chat, { hiddenNames: input.hiddenNames }), input);
 }
 
@@ -553,7 +558,7 @@ export function buildPayload(input: BuildInput): Payload {
  */
 export function buildPayloadForBudget(input: Omit<BuildInput, "tokenBudget"> & { inputBudget: number }): Payload {
   const { inputBudget, ...rest } = input;
-  const chat = chatLines(rest.messages, rest.sinceMonths);
+  const chat = chatLines(rest);
   const stats = computeStats(chat, { hiddenNames: rest.hiddenNames });
   const { tokensPerChar } = rest;
   const legend = blockTokens(legendText([...new Set(chat.map((m) => m.sender))]), tokensPerChar);
@@ -646,7 +651,9 @@ function assemble(chat: ChatLine[], stats: ChatStats, input: BuildInput): Payloa
     if (m.ts < first) first = m.ts;
     if (m.ts > last) last = m.ts;
   }
-  const earlier = trimmedStart(input.messages, input.sinceMonths);
+  const earlier = input.recapYear ? startBeforeYear(input.messages, input.recapYear) : trimmedStart(input.messages, input.sinceMonths);
+  // 한 해만 고른 통계에는 대화 전체의 첫·마지막 날짜를 남긴다: 결산 화면이 결산 철과 방이 있던 달을 안다
+  const whole = input.recapYear ? span(input.messages) : null;
   return {
     v: 2,
     concept,
@@ -655,10 +662,11 @@ function assemble(chat: ChatLine[], stats: ChatStats, input: BuildInput): Payloa
     members,
     period: { start: kst(first).day, end: kst(last).day },
     ...(earlier === null ? {} : { chatStart: kst(earlier).day }),
+    ...(input.recapYear ? { recapYear: input.recapYear } : {}),
     cutoffAt: kst(chat[sent[0].from].ts).iso,
     msgTotal: stats.total,
     msgSent: sent.reduce((n, r) => n + r.count, 0),
-    stats,
+    stats: whole ? { ...stats, wholeSpan: { start: kst(whole.first).day, end: kst(whole.last).day } } : stats,
     anchors: "",
     transcript: joinBlock(sent),
     maskCounts,

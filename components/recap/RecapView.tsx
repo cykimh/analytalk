@@ -1,0 +1,254 @@
+// 연말결산 화면(v4.0, 2026-12-22 사용자: "연말결산이랑 올해 recap 으로 공유할 수 있게해줘"): 공유 링크(/s/[token]/recap)·데모·대화 홈(/c/[id]/recap)·무료 체험(/try)이 쓴다.
+// 휴대폰에서 위아래로 넘겨 보는 카드 줄이다: 표지 → 폴라로이드 → 뜨거웠던 날 → 월별 → 수다왕 순위 → 이달의 수다왕 → 연속 → 작년과 비교 → (한 해만 센 통계면) 시간대·칭호
+// → 한 장 요약. 칭호 묶음을 뺀 카드마다 data-recap-card가 있어 하나씩 이미지로 저장한다(RecapActions). 값은 모두 lib/recap/build가 센 것이고 AI가 쓴 글은 없다.
+// 움직임·가로 넘기기는 넣지 않는다(DESIGN.md). 사람 목록은 줄이지 않고 세로로만 늘어난다. 훅이 없어 서버·클라이언트 어디서나 쓴다
+import type { ReactNode } from "react";
+import { Highlight } from "@/components/scrap/Highlight";
+import { Paper } from "@/components/scrap/Paper";
+import { Polaroid, PolaroidStrip } from "@/components/scrap/Polaroid";
+import { Sticker } from "@/components/scrap/Sticker";
+import { highlightAt, tapeAt } from "@/components/scrap/tilt";
+import { Columns, ColumnTicks, MeterBar, PALETTE, personColor } from "@/components/stats/charts";
+import { formatCount, formatPercent } from "@/components/stats/format";
+import { TitleCards } from "@/components/stats/TitleCards";
+import { dayWithWeekday, type Recap, recapTitle, shortDay, streakQuip, yearChange } from "@/lib/recap/build";
+import type { ChatStats } from "@/lib/stats/compute";
+import { hourLabel, messageQuip } from "@/lib/stats/quips";
+import { RecapActions } from "./RecapActions";
+
+export type RecapConcept = "group" | "couple";
+
+/** 카드 하나: 제목(h2, 형광펜) + 큰 글자 한 줄 + 나머지 */
+function Card({ id, title, index, big, children }: { id: string; title: string; index: number; big?: ReactNode; children?: ReactNode }) {
+  return (
+    <Paper as="section" aria-labelledby={`recap-${id}`} data-recap-card={id} className="grid grid-cols-1 gap-3 px-5 py-5">
+      <h2 id={`recap-${id}`} className="text-[1.25rem] leading-tight font-bold tracking-tight">
+        <Highlight color={highlightAt(index)}>{title}</Highlight>
+      </h2>
+      {big && <p className="text-[1.625rem] leading-tight font-bold tracking-tight wrap-anywhere">{big}</p>}
+      {children}
+    </Paper>
+  );
+}
+
+const Note = ({ children }: { children: ReactNode }) => <p className="text-base text-ink-soft">{children}</p>;
+
+/** 저장할 수 있는 카드(그린 순서). 요약이 맨 앞 버튼이다 */
+export function recapCards(r: Recap): { key: string; label: string }[] {
+  return [
+    { key: "summary", label: "한 장 요약" },
+    { key: "busiest", label: "가장 뜨거웠던 날" },
+    { key: "months", label: "월별 수다" },
+    { key: "ranking", label: "올해의 수다왕" },
+    { key: "kings", label: "이달의 수다왕" },
+    { key: "streak", label: "최장 연속" },
+    ...(r.lastYear ? [{ key: "lastYear", label: "작년과 비교" }] : []),
+    ...(r.topHour !== null ? [{ key: "hour", label: "가장 수다스러운 시간" }] : []),
+  ];
+}
+
+function LastYear({ year, value: l }: { year: number; value: NonNullable<Recap["lastYear"]> }) {
+  const top = Math.max(l.before, l.now);
+  const change = yearChange(l);
+  const range = l.until === "12-31" ? "한 해 전체" : `두 해 모두 1월 1일부터 ${shortDay(`${year}-${l.until}`)}까지`;
+  return (
+    <>
+      <ul role="list" className="grid gap-2.5">
+        {[
+          { label: `${year - 1}년`, n: l.before, color: PALETTE.rest },
+          { label: `${year}년`, n: l.now, color: PALETTE.main },
+        ].map((row) => (
+          <li key={row.label} className="grid gap-1 text-base">
+            <span className="flex justify-between gap-2">
+              <span>{row.label}</span>
+              <span className="text-ink-soft">{formatCount(row.n)}개</span>
+            </span>
+            <MeterBar ratio={row.n / top} color={row.color} />
+          </li>
+        ))}
+      </ul>
+      <Note>
+        {change.text}. {range} 센 수예요.
+      </Note>
+    </>
+  );
+}
+
+/** 단톡방에 올릴 한 장. 다른 카드를 안 봐도 읽히게 이름표와 값을 한 줄씩 */
+function Summary({ recap: r, title }: { recap: Recap; title: string }) {
+  const rows: [string, string][] = [
+    ["주고받은 메시지", `${formatCount(r.total)}개`],
+    ["대화한 날", `${formatCount(r.activeDays)}일`],
+    ["가장 뜨거웠던 날", `${shortDay(r.busiest.date)} · ${formatCount(r.busiest.count)}개`],
+    ["가장 시끄러운 달", `${r.topMonth.month}월 · ${formatCount(r.topMonth.count)}개`],
+    ["최장 연속", `${formatCount(r.streak.days)}일`],
+    ["올해의 수다왕", `${r.ranking[0].name} · ${formatPercent(r.ranking[0].share)}`],
+  ];
+  return (
+    <Paper as="section" aria-labelledby="recap-summary" data-recap-card="summary" className="grid grid-cols-1 gap-3 px-5 py-5">
+      <h2 id="recap-summary" className="text-[1.25rem] leading-tight font-bold tracking-tight">
+        <Highlight color="mint">{title} 한 장 요약</Highlight>
+      </h2>
+      <dl className="grid divide-y divide-ink/10">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
+            <dt className="shrink-0 text-base text-ink-soft">{k}</dt>
+            <dd className="min-w-0 text-right text-[1.0625rem] font-bold wrap-anywhere">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-[0.8125rem] text-ink-soft">
+        {r.year}년 {shortDay(r.from)} ~ {shortDay(r.to)} · analytalk
+      </p>
+    </Paper>
+  );
+}
+
+/**
+ * 결산 카드 줄과 저장·공유 버튼. 틀(PageFrame)과 위쪽 링크는 부르는 화면이 그린다. link: 지금 주소가 공유할 수 있는 결산 주소일 때만 true.
+ * stats: 사람 색의 기준. 리포트·통계 화면과 같은 사람이 같은 색이 되게 그해 순위가 아니라 전체 통계로 정한다
+ */
+export function RecapView({ recap: r, stats, concept, link }: { recap: Recap; stats: Pick<ChatStats, "byPerson">; concept: RecapConcept; link: boolean }) {
+  const title = recapTitle(r.year, concept);
+  const color = personColor(stats);
+  const king = r.ranking[0];
+  return (
+    <>
+      <Paper as="header" tape={tapeAt(0)} className="grid grid-cols-1 gap-3 px-5 pt-7 pb-5">
+        <p className="text-[0.8125rem] text-ink-soft">코드가 센 숫자로만 만든 결산이에요</p>
+        <h1 id="recap-title" tabIndex={-1} className="text-[1.75rem] leading-tight font-bold tracking-tight outline-none">
+          <Highlight>{title}</Highlight>
+        </h1>
+        <ul role="list" className="flex min-w-0 flex-wrap gap-x-1.5 gap-y-2">
+          <li className="min-w-0">
+            <Sticker>
+              {r.from} ~ {r.to}
+            </Sticker>
+          </li>
+          {r.ranking.map((x) => (
+            <li key={x.name} className="min-w-0">
+              <Sticker>{x.name}</Sticker>
+            </li>
+          ))}
+        </ul>
+      </Paper>
+
+      <div className="grid gap-2">
+        <PolaroidStrip className="md:mx-auto md:w-full md:max-w-[36rem]">
+          <Polaroid index={0} tone="butter" caption="올해 메시지" value={formatCount(r.total)} unit="개" />
+          <Polaroid index={1} tone="mint" caption="대화한 날" value={formatCount(r.activeDays)} unit="일" />
+          <Polaroid index={2} tone="pink" caption="하루 평균" value={formatCount(r.perActiveDay)} unit="개" sub="대화한 날 기준" />
+        </PolaroidStrip>
+        <p className="px-1 text-center text-base text-ink-soft">
+          <span aria-hidden>📚 </span>
+          {messageQuip(r.total)}
+        </p>
+      </div>
+
+      <Card id="busiest" title="가장 뜨거웠던 날" index={0} big={dayWithWeekday(r.busiest.date)}>
+        <Note>이날 하루에만 {formatCount(r.busiest.count)}개. 무슨 날이었는지 기억나요?</Note>
+      </Card>
+
+      <Card id="months" title="월별 수다" index={1} big={`${r.topMonth.month}월이 가장 시끄러웠다`}>
+        <div className="grid gap-1">
+          <Columns
+            look="scrap"
+            height={96}
+            label={`월별 메시지 수. 가장 많은 달은 ${r.topMonth.month}월 ${formatCount(r.topMonth.count)}개`}
+            values={r.months}
+            titles={r.months.map((n, i) => `${i + 1}월 · ${n === null ? "기록 없음" : `${formatCount(n)}개`}`)}
+            color={PALETTE.main}
+            emphasis={r.topMonth.month - 1}
+          />
+          <ColumnTicks labels={r.months.map((_, i) => String(i + 1))} />
+        </div>
+        <Note>
+          {r.topMonth.month}월 한 달에 {formatCount(r.topMonth.count)}개
+        </Note>
+      </Card>
+
+      <Card
+        id="ranking"
+        title="올해의 수다왕"
+        index={2}
+        big={
+          <>
+            <span aria-hidden>👑 </span>
+            {king.name}
+          </>
+        }
+      >
+        <ol className="grid gap-2.5">
+          {r.ranking.map((x) => (
+            <li key={x.name} className="grid grid-cols-1 gap-1 text-base">
+              <span className="flex min-w-0 items-baseline justify-between gap-3">
+                <span className="min-w-0 wrap-anywhere">{x.name}</span>
+                <span className="shrink-0 text-ink-soft">
+                  {formatPercent(x.share)} · {formatCount(x.count)}개
+                </span>
+              </span>
+              <MeterBar ratio={x.count / king.count} color={color(x.name)} />
+            </li>
+          ))}
+        </ol>
+      </Card>
+
+      <Card id="kings" title="이달의 수다왕" index={3}>
+        <ol className="grid divide-y divide-ink/10">
+          {r.monthKings.map((k) => (
+            <li key={k.month} className="flex min-w-0 items-baseline gap-3 py-2 text-base">
+              <span className="w-10 shrink-0 text-ink-soft">{k.month}월</span>
+              <span className="min-w-0 flex-1 font-bold wrap-anywhere">
+                <span aria-hidden className="mr-1.5 inline-block size-2.5 rounded-sm align-middle" style={{ backgroundColor: color(k.name) }} />
+                {k.name}
+              </span>
+              <span className="shrink-0 text-ink-soft">{formatCount(k.count)}개</span>
+            </li>
+          ))}
+        </ol>
+      </Card>
+
+      <Card id="streak" title="최장 연속" index={4} big={`${formatCount(r.streak.days)}일 연속`}>
+        <div>
+          {r.streak.days > 1 && (
+            <Note>
+              {shortDay(r.streak.from)}부터 {shortDay(r.streak.to)}까지 하루도 안 걸렀어요.
+            </Note>
+          )}
+          <Note>{streakQuip(r.streak.days)}</Note>
+        </div>
+      </Card>
+
+      {r.lastYear && (
+        <Card
+          id="lastYear"
+          title="작년과 비교"
+          index={5}
+          big={yearChange(r.lastYear).headline}
+        >
+          <LastYear year={r.year} value={r.lastYear} />
+        </Card>
+      )}
+
+      {r.topHour !== null && (
+        <Card id="hour" title="가장 수다스러운 시간" index={6} big={hourLabel(r.topHour)}>
+          <Note>올해 메시지가 가장 많이 오간 시각이에요.</Note>
+        </Card>
+      )}
+      <TitleCards cards={r.titles} colorOf={color} />
+
+      <Summary recap={r} title={title} />
+      <RecapActions cards={recapCards(r)} title={title} link={link} />
+    </>
+  );
+}
+
+/** 결산이 없는 통계(철이 아니거나 그해 메시지가 모자람)로 결산 주소를 연 경우 */
+export function RecapEmpty() {
+  return (
+    <Paper as="section" tape={tapeAt(0)} className="grid gap-2 px-5 pt-7 pb-5 text-base">
+      <h1 className="text-[1.375rem] leading-tight font-bold tracking-tight">아직 결산할 게 없어요</h1>
+      <p>연말결산은 10월부터 이듬해 2월 사이에 내보낸 대화로, 그해 메시지가 어느 정도 쌓였을 때 만들어져요.</p>
+    </Paper>
+  );
+}

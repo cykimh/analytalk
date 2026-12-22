@@ -6,10 +6,9 @@
 // 원본 파일·파싱 결과·뺀 멤버·봇·위험 신호 메시지는 이 컴포넌트와 Worker(브라우저 메모리)에만 있다.
 // v3.19: 안드로이드 공유 목록으로 들어오면(/new?shared=…) 서비스 워커가 이 기기에 잠깐 둔 파일을 꺼내(꺼내면서 지운다) 고른 파일처럼 바로 읽는다.
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { savePayload, sweepPayloads } from "@/lib/client/idb";
 import { rememberSeries } from "@/lib/client/recent";
-import { sharedProblem, takeSharedFiles } from "@/lib/client/sharedFiles";
 import { createSeries, postJson } from "@/lib/client/submit";
 import {
   buildInWorker,
@@ -21,7 +20,7 @@ import {
 import { MAX_ANALYSIS_MONTHS, TOKENS_PER_CHAR } from "@/lib/config";
 import { DEFAULT_TONE, type PickableTone } from "@/lib/llm/concepts";
 import type { Payload } from "@/lib/payload/build";
-import { cutBefore, type SinceMonths } from "@/lib/payload/period";
+import { cutBefore, cutOutsideYear, type SinceMonths } from "@/lib/payload/period";
 import type { ParseResult } from "@/lib/parse/parse";
 import Link from "next/link";
 import { AdminLink } from "@/components/admin/AdminLink";
@@ -39,12 +38,14 @@ import {
   nameProblem,
   type NameState,
   nameTargets,
+  recapYearFor,
 } from "./flow";
 import { KindStep } from "./KindStep";
 import { NamesStep } from "./NamesStep";
 import { ReviewStep } from "./ReviewStep";
 import { StepFrame } from "./StepFrame";
-import { UploadStep } from "./UploadStep";
+import { chatProblem, UploadStep } from "./UploadStep";
+import { useSharedFiles } from "./useSharedFiles";
 
 type Step = "upload" | "names" | "kind" | "review";
 /** 첫 페이로드를 만든 입력. 413이면 retryBuildInput(input, maxTokens)로 한 번 다시 만든다. safetyDropped: 위험 신호로 뺀 메시지 수 */
@@ -52,14 +53,12 @@ type Built = {
   payload: Payload;
   input: Extract<BuildRequest, { inputBudget: number }>;
   safetyDropped: number;
-  /** 분석 기간(최근 MAX_ANALYSIS_MONTHS개월) 앞이라 빼는 메시지 수. 0이면 전체를 읽는다 */
+  /** 분석 기간(최근 MAX_ANALYSIS_MONTHS개월, 연말결산이면 그해) 밖이라 빼는 메시지 수. 0이면 전체를 읽는다 */
   cut: number;
   /** 최근 5년에 두 사람이 안 남아 어쩔 수 없이 전체 기간으로 만들었다(확인 화면이 한 줄로 알린다) */
   wholeFallback: boolean;
 };
 
-const NOT_KAKAO = "카카오톡 대화 내보내기 파일이 아닌 것 같아요. 내보낸 .txt·.csv·.zip 파일을 그대로 올려 주세요.";
-const NO_MESSAGES = "읽을 메시지가 없어요. 대화 내용이 든 파일인지 확인해 주세요.";
 const errorText = (error: unknown) => (error instanceof Error && error.message ? error.message : "브라우저에서 대화를 읽지 못했어요");
 
 /** admin: 관리자 코드 세션이면 맨 아래에 [관리자 화면] 링크(v3.5) */
@@ -74,6 +73,8 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
   const [kind, setKind] = useState<Kind>("group");
   const [tone, setTone] = useState<PickableTone>(DEFAULT_TONE);
   const [kindChosen, setKindChosen] = useState(false);
+  /** v4.0 '올해만 · 연말결산'을 골랐는가. 고를 수 있는 해가 없으면(recapYear null) 보지 않는다 */
+  const [yearOnly, setYearOnly] = useState(false);
   const [names, setNames] = useState<NameState>({ names: {}, sameAs: {}, excluded: [] });
   const [built, setBuilt] = useState<Built | null>(null);
 
@@ -82,23 +83,8 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
     void sweepPayloads().catch(() => undefined);
   }, []);
 
-  // v3.19 공유로 받은 파일: 처음 한 번만(개발 모드의 effect 두 번 실행에도) 꺼내고, 주소의 ?shared는 지운다(새로 고침에 다시 뜨지 않게).
-  // 받은 파일이 없는데 공유로 왔으면 까닭을 보이고 파일 고르기에 남는다
-  const tookShared = useRef(false);
-  useEffect(() => {
-    if (tookShared.current) return;
-    tookShared.current = true;
-    const param = new URLSearchParams(window.location.search).get("shared");
-    if (param !== null) window.history.replaceState(null, "", window.location.pathname);
-    void takeSharedFiles()
-      .catch(() => [] as File[])
-      .then((files) => {
-        if (files.length > 0) void onFiles(files);
-        else setError(sharedProblem(param, 0));
-      });
-    // onFiles는 처음 그릴 때의 것으로 충분하다(상태 setter만 쓴다)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // v3.19 공유로 받은 파일을 바로 읽는다
+  useSharedFiles((files) => void onFiles(files), setError);
 
   const targets = useMemo(() => (parse ? nameTargets(parse) : []), [parse]);
   const counts = useMemo(() => {
@@ -107,6 +93,7 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
     return out;
   }, [parse]);
   const problem = parse ? nameProblem(names, targets) : null;
+  const recapYear = useMemo(() => (parse ? recapYearFor(parse, names, targets) : null), [parse, names, targets]);
   const excluded = useMemo(
     () => excludedNames(names, targets).map((name) => ({ name, count: counts[name] ?? 0 })).filter((e) => e.count > 0),
     [names, targets, counts],
@@ -128,12 +115,13 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
   const onFiles = (files: File[]) =>
     run(async () => {
       const r = await parseInWorker(files);
-      if (r.formatId === null) throw new Error(NOT_KAKAO);
-      if (!r.messages.some((m) => m.sender !== null && m.kind !== "system")) throw new Error(NO_MESSAGES);
+      const bad = chatProblem(r);
+      if (bad) throw new Error(bad);
       setParse(r);
       setKind(defaultKind(nameTargets(r).length));
       setKindChosen(false);
       setTone(DEFAULT_TONE);
+      setYearOnly(false);
       setNames(initialNames(nameTargets(r)));
       setBuilt(null);
       setStep("names");
@@ -168,6 +156,15 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
         // 뺀 멤버·봇의 이름은 자주 쓰는 단어에서 거른다(페이로드에는 싣지 않는다)
         hiddenNames: r.hiddenNames,
       };
+      // v4.0 연말결산: 그해 메시지만. 413 재빌드도 같은 input이라 같은 해다. 직장·팀은 고르는 칸이 없다
+      if (yearOnly && recapYear !== null && kind !== "work") {
+        const yearInput = { ...input, recapYear };
+        const payload = await buildInWorker(yearInput);
+        if (payload.members.length < 2) throw new Error(NAME_PROBLEM_TEXT.too_few);
+        setBuilt({ payload, input: yearInput, safetyDropped: r.safetyDropped, cut: cutOutsideYear(r.messages, recapYear), wholeFallback: false });
+        setStep("review");
+        return;
+      }
       // 분석 기간(v3.3 최종, 고르지 않는다): 대화가 5년보다 길면 마지막 메시지 기준 최근 60개월만, 아니면 전체.
       // 413 재빌드(retryBuildInput)도 같은 input이라 같은 기간이다. 그 기간에 두 사람이 안 남는 드문 방만 전체로 만든다
       let sinceMonths: SinceMonths = MAX_ANALYSIS_MONTHS;
@@ -246,12 +243,15 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
       <KindStep
         kind={kind}
         tone={tone}
+        recapYear={recapYear}
+        yearOnly={yearOnly}
         busy={busy}
         onKind={(k) => {
           setKind(k);
           setKindChosen(true);
         }}
         onTone={setTone}
+        onYearOnly={setYearOnly}
         onBack={back("names")}
         onNext={prepare}
       />

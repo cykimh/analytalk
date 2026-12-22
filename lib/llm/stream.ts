@@ -143,7 +143,10 @@ export async function runReport(
 
   try {
     const final = await stream.finalMessage();
-    const kind = final.stop_reason === "refusal" ? "refused" : final.stop_reason === "max_tokens" ? "truncated" : "ok";
+    // v4.0: Sonnet 5.6은 출력을 스키마에 맞추지 못하면 schema_enforcement_failed로 멈춘다. 받은 데까지만 살리도록 잘린 응답으로 본다
+    // (SDK 타입에 아직 없는 값이라 글자로 견준다)
+    const stop: string | null = final.stop_reason;
+    const kind = stop === "refusal" ? "refused" : stop === "max_tokens" || stop === "schema_enforcement_failed" ? "truncated" : "ok";
     return {
       kind,
       raw,

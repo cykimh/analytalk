@@ -5,7 +5,7 @@ import type { ChatStats, MonthStats } from "./compute";
 
 /** dailyCounts를 빼고 사람·달·엇갈린 패턴을 줄인 stats. omitted는 빠진 사람 수와 달 수다 */
 /** 화면 전용 통계(v2.8·v2.9). 모델에게 보여 주는 <stats>에는 싣지 않는다 */
-export type ScreenOnlyStats = "laughChars" | "nightByPerson" | "replyMedianAll" | "style" | "habits" | "unanswered" | "topWords" | "nicknames" | "called" | "replyPairs" | "monthKeywords";
+export type ScreenOnlyStats = "laughChars" | "nightByPerson" | "replyMedianAll" | "style" | "habits" | "unanswered" | "topWords" | "nicknames" | "called" | "replyPairs" | "monthKeywords" | "wholeSpan";
 /**
  * v3.3 nicknames: 호칭 지도를 짧게 — 보낸 사람(남은 사람만) → 부른 멤버 → 가장 많이 쓴 호칭 하나. 호칭이 하나도 없으면 키가 없다.
  * 화면 전용 stats.nicknames([호칭, 횟수] 목록)와 모양이 다르다

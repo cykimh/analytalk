@@ -11,6 +11,7 @@ import { tapeAt } from "@/components/scrap/tilt";
 import { KpiPolaroids } from "@/components/stats/KpiPolaroids";
 import { buttonVariants } from "@/components/ui/button";
 import { CoverStickers } from "./CoverStickers";
+import { useDoneAlert } from "./DoneAlert";
 import { ImageSave } from "./ImageSave";
 import { AI_NOTICE, type ConversationView, isActive, memberTargets, personSections, reportPhase, SAFETY_HELP, SERIES_TITLE } from "./model";
 import { blocking, PageFrame, PageState, ReportCapture } from "./PageState";
@@ -88,6 +89,7 @@ export function ReportReaderView({
 
 export function ReportReader({ id, tip }: { id: string; tip?: ReactNode }) {
   const { conversation, error, reload } = useConversation(id);
+  useDoneAlert(id, conversation?.report.status ?? "");
   if (blocking(error, conversation !== null)) return <PageState error={error} onReload={reload} />;
   return <ReportReaderView id={id} conversation={conversation!} onChanged={reload} tip={tip} />;
 }

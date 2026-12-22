@@ -16,6 +16,7 @@ export function NamesStep({
   state,
   problem,
   busy,
+  note = "아래 이름이 리포트와 공유 링크에 보여요. 기본은 성을 뺀 카톡 이름이고, 대화 본문은 바꾸지 않고 그대로 보내요.",
   onChange,
   onBack,
   onNext,
@@ -25,6 +26,8 @@ export function NamesStep({
   state: NameState;
   problem: NameProblem | null;
   busy: boolean;
+  /** 이름이 어디에 쓰이는지 한 줄(무료 체험은 보내는 것이 없어 다르다) */
+  note?: string;
   onChange: (state: NameState) => void;
   onBack: () => void;
   onNext: () => void;
@@ -118,7 +121,7 @@ export function NamesStep({
     >
       <ParseSummary parse={parse} />
       <p className="text-base leading-relaxed text-muted-foreground">
-        아래 이름이 리포트와 공유 링크에 보여요. 기본은 성을 뺀 카톡 이름이고, 대화 본문은 바꾸지 않고 그대로 보내요.
+        {note}
       </p>
       <ul className="grid gap-2">{targets.map(row)}</ul>
       <p className="text-base tabular-nums">분석에 넣는 사람 {roots.length}명</p>

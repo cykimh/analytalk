@@ -87,6 +87,37 @@ describe("runOp rename", () => {
   });
 });
 
+describe("runOp trial(v4.0 초대 없이 통계 체험)", () => {
+  const day = (ymd: string, i: number, sender: string, text = `말${i}`): ChatMessage => ({ ...msg(i, sender, text), ts: Date.parse(`${ymd}T12:00:00Z`) + i * 1000 });
+  const chat = [
+    ...Array.from({ length: 40 }, (_, i) => day("2025-12-01", i, i % 2 ? "철수" : "김민지")),
+    ...Array.from({ length: 40 }, (_, i) => day("2026-12-01", 100 + i, i % 4 ? "철수" : "김민지")),
+    ...Array.from({ length: 10 }, (_, i) => day("2026-12-02", 200 + i, "영희")),
+  ];
+  const input = rename({ messages: chat, map: { 김민지: "민지", 철수: "철수", 영희: "영희" } });
+
+  it("전체 기간 통계와 올해 결산을 같이 돌려주고, 결산의 시각·칭호는 올해 메시지로만 센다", async () => {
+    const r = await runOp({ op: "trial", input });
+    if (!r.ok) throw new Error("ok가 아니다");
+    expect(r.stats.total).toBe(90);
+    expect(r.recap).toMatchObject({ year: 2026, total: 50, topHour: 21 });
+    expect(r.recap!.ranking.map((x) => [x.name, x.count])).toEqual([["철수", 30], ["민지", 10], ["영희", 10]]);
+  });
+
+  it("뺀 사람은 통계에도 결산에도 없다", async () => {
+    const r = await runOp({ op: "trial", input: { ...input, excluded: ["영희"] } });
+    if (!r.ok) throw new Error("ok가 아니다");
+    expect(r.stats.total).toBe(80);
+    expect(JSON.stringify(r)).not.toContain("영희");
+  });
+
+  it("결산 철이 아니면 recap은 null이고, 이름이 겹치면 이유만 돌려준다", async () => {
+    const summer = await runOp({ op: "trial", input: { ...input, messages: chat.slice(0, 40).map((m) => ({ ...m, ts: m.ts - 150 * 86_400_000 })) } });
+    expect(summer).toMatchObject({ ok: true, recap: null });
+    expect(await runOp({ op: "trial", input: { ...input, map: { 김민지: "P1", 철수: "P1", 영희: "영희" } } })).toEqual({ ok: false, reason: "collision" });
+  });
+});
+
 describe("runOp build", () => {
   const messages = [msg(0, "P1", "안녕"), msg(1, "P2", "반가워"), msg(2, null, "P3님이 나갔습니다.")];
   const base = { messages, tone: "fact" as const, concept: "couple" as const, kind: "pair" as const, tokensPerChar: TOKENS_PER_CHAR };

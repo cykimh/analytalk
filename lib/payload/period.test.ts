@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "@/lib/parse/parse";
 import { buildPayload, buildPayloadForBudget } from "./build";
 import { MAX_ANALYSIS_MONTHS } from "@/lib/config";
-import { cutBefore, filterSince, sinceStart, trimmedStart } from "./period";
+import { buildRecap } from "@/lib/recap/build";
+import { statsForPrompt } from "@/lib/stats/view";
+import { cutBefore, cutOutsideYear, filterSince, filterYear, sinceStart, trimmedStart } from "./period";
 import { validatePayload } from "./validate";
 
 const kst = (y: number, mo: number, d: number, h = 0, mi = 0) => Date.UTC(y, mo - 1, d, h, mi) - 9 * 3_600_000;
@@ -57,6 +59,19 @@ describe("cutBefore(v3.3 최종: 고르지 않고 최근 60개월)", () => {
   });
 });
 
+describe("filterYear(v4.0 연말결산)", () => {
+  it("KST 1월 1일 00:00부터 12월 31일 23:59까지만. 시스템 메시지도 같은 기준", () => {
+    const m = [
+      msg(0, kst(2025, 12, 31, 23, 59)),
+      msg(1, kst(2026, 1, 1, 0, 0)),
+      msg(2, kst(2026, 6, 1), null),
+      msg(3, kst(2026, 12, 31, 23, 59)),
+      msg(4, kst(2027, 1, 1, 0, 0)),
+    ];
+    expect(filterYear(m, 2026).map((x) => x.id)).toEqual([1, 2, 3]);
+  });
+});
+
 describe("trimmedStart·chatStart(앞을 자른 기간이면 대화 전체 첫 날을 모델에게 알린다)", () => {
   it("기간 앞에 메시지가 있을 때만 대화 전체 첫 메시지 ts(시스템 메시지는 빼고), 아니면 null", () => {
     const six = span([2020, 11, 1], [2026, 11, 30]);
@@ -86,6 +101,53 @@ describe("trimmedStart·chatStart(앞을 자른 기간이면 대화 전체 첫 �
     const six = span([2020, 11, 1], [2026, 11, 30]);
     const p = buildPayloadForBudget({ messages: six, concept: "group", kind: "group", tone: "fact", tokensPerChar: 1, inputBudget: 200_000, sinceMonths: MAX_ANALYSIS_MONTHS });
     expect(validatePayload({ ...p, chatStart: p.period.start }).ok).toBe(false);
+  });
+});
+
+describe("v4.0 연말결산 페이로드(recapYear)", () => {
+  const base = { concept: "group" as const, kind: "group" as const, tone: "fact" as const, tokensPerChar: 1, inputBudget: 200_000 };
+
+  it("그해 메시지만 담고(앞뒤 해는 통계에도 없다) recapYear·chatStart를 싣고 검증을 지난다", () => {
+    const messages = span([2024, 11, 1], [2027, 1, 20]);
+    const p = buildPayloadForBudget({ ...base, messages, recapYear: 2026, sinceMonths: MAX_ANALYSIS_MONTHS });
+    expect([p.recapYear, p.chatStart, p.period.start.slice(0, 4), p.period.end.slice(0, 4)]).toEqual([2026, "2024-11-01", "2026", "2026"]);
+    expect(Object.keys(p.stats.monthly).every((m) => m.startsWith("2026-"))).toBe(true);
+    const inYear = filterYear(messages, 2026).length;
+    expect([p.msgTotal, cutOutsideYear(messages, 2026)]).toEqual([inYear, messages.length - inYear]);
+    expect(validatePayload(p).ok).toBe(true);
+  });
+
+  it("그해에 생긴 방이면 chatStart가 없고, 고르지 않으면(null) recapYear 키가 없다", () => {
+    const messages = span([2026, 3, 1], [2026, 12, 20]);
+    expect("chatStart" in buildPayloadForBudget({ ...base, messages, recapYear: 2026 })).toBe(false);
+    expect("recapYear" in buildPayloadForBudget({ ...base, messages, recapYear: null })).toBe(false);
+  });
+
+  it("통계에 대화 전체의 첫·마지막 날짜를 남기고(모델에게는 안 보인다), 그해 가을에 끊긴 방도 결산이 나온다", () => {
+    const messages = [...span([2026, 4, 1], [2026, 9, 20]), ...span([2027, 1, 5], [2027, 1, 5])].map((m, id) => ({ ...m, id }));
+    const p = buildPayloadForBudget({ ...base, messages, recapYear: 2026 });
+    expect(p.stats.wholeSpan).toEqual({ start: "2026-04-01", end: "2027-01-05" });
+    expect(JSON.stringify(statsForPrompt(p.stats))).not.toContain("wholeSpan");
+    expect(validatePayload(p).ok).toBe(true);
+    const r = buildRecap(p.stats)!;
+    expect([r.year, r.total, r.to]).toEqual([2026, p.msgTotal, p.period.end]);
+    expect(p.period.end.slice(0, 7)).toBe("2026-09");
+    // 방이 생기기 전(1~3월)은 기록 없음, 조용했던 10~12월은 0개
+    expect([r.months.slice(0, 3), r.months.slice(9)]).toEqual([[null, null, null], [0, 0, 0]]);
+    expect("wholeSpan" in buildPayloadForBudget({ ...base, messages }).stats).toBe(false);
+  });
+
+  it("검증: wholeSpan은 한 해만 고른 리포트에만 있고 기간을 담아야 한다", () => {
+    const p = buildPayloadForBudget({ ...base, messages: span([2026, 3, 1], [2026, 12, 20]), recapYear: 2026 });
+    const { recapYear: _, ...plain } = p;
+    expect(validatePayload(plain).ok).toBe(false);
+    expect(validatePayload({ ...p, stats: { ...p.stats, wholeSpan: { start: "2026-05-01", end: "2026-12-20" } } }).ok).toBe(false);
+  });
+
+  it("검증: recapYear가 기간의 해와 다르면 막는다", () => {
+    const p = buildPayloadForBudget({ ...base, messages: span([2026, 3, 1], [2026, 12, 20]), recapYear: 2026 });
+    expect(validatePayload({ ...p, recapYear: 2025 }).ok).toBe(false);
+    expect(validatePayload({ ...p, recapYear: "2026" }).ok).toBe(false);
   });
 });
 

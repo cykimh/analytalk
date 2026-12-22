@@ -111,6 +111,13 @@ export async function renderCover(): Promise<Blob> {
   return renderOnSheet(parts, COVER_WIDTH);
 }
 
+/** 연말결산 카드(v4.0) 하나. 카드마다 data-recap-card="<key>"를 단다. 어느 화면에서 저장해도 휴대폰 폭으로 그린다 */
+export async function renderRecapCard(key: string): Promise<Blob> {
+  const el = document.querySelector<HTMLElement>(`[data-recap-card="${key}"]`);
+  if (!el) throw new Error("card not found");
+  return renderOnSheet([el], COVER_WIDTH);
+}
+
 /** 조각을 복제해 종이 바탕의 임시 판에 세로로 쌓아 그린다. 판은 화면 밖에 두었다가 끝나면 치운다 */
 async function renderOnSheet(parts: HTMLElement[], width: number): Promise<Blob> {
   const sheet = document.createElement("div");

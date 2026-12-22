@@ -1,12 +1,14 @@
 "use client";
 
-// /c/[id] 대화 홈: 표지(제목·스티커·읽은 범위·삭제 예정일) + 폴라로이드 → AI 리포트 카드(상태·쓰는 중 움직임·진행 메모·[리포트 읽기]·[다시 쓰기]) → 공유 → 통계 → [지금 삭제].
+// /c/[id] 대화 홈: 표지(제목·스티커·읽은 범위·삭제 예정일) + 폴라로이드 → AI 리포트 카드(상태·쓰는 중 움직임·진행 메모·[리포트 읽기]·[다시 쓰기]) → 연말결산 안내(v4.0, 철에만) → 공유 → 통계 → [지금 삭제].
 // 표지와 폴라로이드만 #report-capture 안이다. 버튼이 든 리포트 카드·공유·삭제는 그 바깥 아래에 둔다(DESIGN.md).
+// v4.0: 쓰는 동안 [다 되면 알려 주기](DoneAlert, 이 탭이 열려 있을 때만).
 // 만들면 바로 이 화면으로 온다. 탭을 다시 열어도 API에서 상태를 불러오고, 쓰는 동안 폴링해 끝나면 [리포트 읽기]를 연다.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { LimitDialog } from "@/components/LimitDialog";
+import { RecapInvite } from "@/components/recap/RecapInvite";
 import { Highlight } from "@/components/scrap/Highlight";
 import { Paper } from "@/components/scrap/Paper";
 import { alternate, tapeAt } from "@/components/scrap/tilt";
@@ -16,8 +18,10 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { DELETE_FAILED, removeSeries } from "@/lib/client/removeSeries";
 import type { SubmitResult } from "@/lib/client/submit";
 import { hasStatText } from "@/lib/episode/statText";
+import { buildRecap, recapTitle } from "@/lib/recap/build";
 import type { ChatStats } from "@/lib/stats/compute";
 import { CoverStickers } from "./CoverStickers";
+import { DoneAlertButton, useDoneAlert } from "./DoneAlert";
 import {
   AI_NOTICE,
   type ConversationView,
@@ -67,6 +71,7 @@ function ReportCard({
   const errorCode = live ? live.report.errorCode : c.report.errorCode;
   const note = latestNote(notes, c.stats);
   const action = reportAction(status, live?.paused ?? false);
+  useDoneAlert(id, status);
 
   async function retry() {
     setBusy(true);
@@ -94,6 +99,7 @@ function ReportCard({
             </p>
           )}
           <p className="text-base text-muted-foreground">창을 닫아도 서버에서 계속 써요.</p>
+          <DoneAlertButton />
         </>
       )}
       {status === "refused" && <p className="text-base text-muted-foreground">이번 달 횟수는 줄지 않아요.</p>}
@@ -188,6 +194,8 @@ export function ConversationHomeView({
   retry: () => Promise<SubmitResult>;
   reload: () => Promise<void>;
 }) {
+  // v4.0 연말결산: 통계만으로 만들어서 리포트를 쓰는 동안에도 볼 수 있다
+  const recap = useMemo(() => buildRecap(c.stats), [c.stats]);
   return (
     <PageFrame width="page">
       {/* v3.6(2026-12-02 사용자): 처음 화면으로 가는 링크를 왼쪽 위에. 이동 링크는 위쪽 바깥에 두고 아래 카드와는 붙여 둔다(DESIGN) */}
@@ -214,6 +222,8 @@ export function ConversationHomeView({
       </ReportCapture>
 
       <ReportCard id={id} conversation={c} status={status} notes={notes} onRetry={retry} />
+
+      {recap && <RecapInvite href={`/c/${id}/recap`} title={recapTitle(recap.year, c.concept)} />}
 
       <SharePanel id={id} conversation={c} onChanged={reload} />
 

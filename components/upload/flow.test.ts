@@ -16,6 +16,7 @@ import {
   nameMapOf,
   nameProblem,
   nameTargets,
+  recapYearFor,
   recognitionPercent,
   sendSummary,
   toggleExcluded,
@@ -29,6 +30,33 @@ describe("방 종류", () => {
 
   it("컨셉은 kind에 맞는 것만: pair → couple, group·work → group", () => {
     expect([conceptFor("pair"), conceptFor("group"), conceptFor("work")]).toEqual(["couple", "group", "group"]);
+  });
+});
+
+describe("recapYearFor(v4.0 올해만 · 연말결산)", () => {
+  const said = (day: string, sender: string | null, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: i, ts: Date.parse(`${day}T12:00:00+09:00`) + i, sender, kind: sender === null ? ("system" as const) : ("text" as const), text: "말", line: 1 }));
+  const targets = ["민지", "철수", "영희"];
+  const none = initialNames(targets);
+  const winter = [...said("2025-03-01", "민지", 50), ...said("2026-05-01", "민지", 20), ...said("2026-12-20", "철수", 15)];
+
+  it("마지막 대화가 10월~이듬해 2월이고 그해에 둘 이상이 30개 이상 말했으면 그해", () => {
+    expect(recapYearFor({ messages: winter }, none, targets)).toBe(2026);
+    expect(recapYearFor({ messages: [...winter, ...said("2027-01-05", "민지", 3)] }, none, targets)).toBe(2026);
+  });
+
+  it("철이 아니거나, 그해 메시지가 모자라거나, 한 사람만 말했으면 null", () => {
+    expect(recapYearFor({ messages: said("2026-06-01", "민지", 40).concat(said("2026-06-02", "철수", 40)) }, none, targets)).toBeNull();
+    expect(recapYearFor({ messages: [...said("2025-03-01", "민지", 50), ...said("2026-12-01", "철수", 10)] }, none, targets)).toBeNull();
+    expect(recapYearFor({ messages: said("2026-12-01", "민지", 40) }, none, targets)).toBeNull();
+    expect(recapYearFor({ messages: [] }, none, targets)).toBeNull();
+  });
+
+  it("뺀 사람·시스템 메시지는 세지 않고, 합친 사람은 한 사람이다", () => {
+    expect(recapYearFor({ messages: winter }, { ...none, excluded: ["철수"] }, targets)).toBeNull();
+    expect(recapYearFor({ messages: winter }, { ...none, sameAs: { 철수: "민지" } }, targets)).toBeNull();
+    const june = said("2026-06-01", "민지", 40).concat(said("2026-06-02", "철수", 40));
+    expect(recapYearFor({ messages: [...june, ...said("2026-12-01", null, 5)] }, none, targets)).toBeNull();
   });
 });
 
@@ -61,7 +89,7 @@ describe("이름 정리", () => {
     expect(nameProblem(withName("010-1234-5678"), targets)).toBe("invalid");
     expect(nameProblem(withName("점심왕"), targets)).toBeNull();
     for (const reason of ["collision", "empty", "invalid", "unmapped", "too_few"] as const) expect(NAME_PROBLEM_TEXT[reason]).toBeTruthy();
-    expect(NAME_PROBLEM_TEXT.too_few).toBe("분석할 사람이 2명 이상 남아야 AI 리포트를 만들 수 있어요.");
+    expect(NAME_PROBLEM_TEXT.too_few).toBe("분석할 사람이 2명 이상 남아야 해요.");
     expect(NAME_PROBLEM_TEXT.invalid).toContain("전화번호·계좌 같은 숫자는 이름에 쓸 수 없어요");
   });
 

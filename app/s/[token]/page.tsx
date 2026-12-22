@@ -4,6 +4,7 @@ import { SharedReport } from "@/components/episode/SharedReport";
 import { ogFacts } from "@/lib/og/facts";
 import { ogMetadata, requestOrigin } from "@/lib/og/metadata";
 import { buildQuiz } from "@/lib/quiz/build";
+import { buildRecap, recapTitle } from "@/lib/recap/build";
 import { loadSharedView } from "@/lib/server/handlers/shares";
 import { getRepo } from "@/lib/server/repo";
 
@@ -27,5 +28,13 @@ export default async function SharedPage({ params }: Props) {
 
   // v3.17: 리포트 속 인용으로 퀴즈를 낼 수 있으면 리포트 위에 [퀴즈 풀기] 안내
   const count = view.report ? buildQuiz(view.report, view.stats).length : 0;
-  return <SharedReport view={view} quiz={{ href: `/s/${token}/quiz`, count }} />;
+  // v4.0: 통계로 연말결산을 낼 수 있으면(10월~이듬해 2월 대화) [결산 보기] 안내
+  const recap = buildRecap(view.stats);
+  return (
+    <SharedReport
+      view={view}
+      quiz={{ href: `/s/${token}/quiz`, count }}
+      recap={recap ? { href: `/s/${token}/recap`, title: recapTitle(recap.year, view.concept) } : undefined}
+    />
+  );
 }

@@ -18,6 +18,7 @@ import { currentViewer } from "@/lib/server/viewer";
 // v3.9(2026-12-03 사용자): 큰 카드는 리포트 화면 맨 아래로 옮기고, 여기는 안내 링크 아래 작은 [☕ 후원하기] 링크만(TipLink)
 // v3.11(2026-12-03 사용자 "추천대로 진행"): 외부인이 재미를 모르고 나가지 않게 작은 링크 묶음 맨 앞에 [샘플 리포트 보기](/demo, 큰 버튼은 v3.6에 뺐다),
 //   소개 아래에 /about의 안심 설명을 한 줄로(대화 파일은 브라우저 안, 보내는 본문은 가리고 서버에 저장하지 않는다. Anthropic 30일 보관 같은 자세한 것은 /about)
+// v4.0(2026-12-22): 초대 코드가 없는 사람에게 [코드 없이 통계 보기](/try) 카드, 있는 사람에게는 작은 링크 [AI 없이 통계만 보기]
 export default async function Home() {
   const [viewer, ua] = await Promise.all([currentViewer(), headers().then((h) => h.get("user-agent") ?? "")]);
   const invited = viewer !== null;
@@ -27,7 +28,7 @@ export default async function Home() {
       <header className="grid gap-2 lg:gap-4">
         <h1 className="text-[2rem] leading-tight font-bold tracking-tight lg:text-[3rem]">analytalk</h1>
         <p className="text-base leading-relaxed text-muted-foreground lg:max-w-[28rem] lg:text-[1.125rem]">
-          카톡 대화를 브라우저 안에서 읽어 통계를 보여 주고, 원하면 AI가 리포트로 써 드려요. 지인 초대로만 써요.
+          카톡 대화를 브라우저 안에서 읽어 통계와 연말결산을 보여 드려요. AI 리포트는 지인 초대로만 써요.
         </p>
         <p className="text-base leading-relaxed text-muted-foreground lg:max-w-[28rem]">
           🔒 대화 파일은 브라우저 밖으로 나가지 않아요. 리포트를 만들 때 보내는 본문은 전화번호·계좌 같은 걸 가리고, 서버에 저장하지 않아요.
@@ -45,11 +46,24 @@ export default async function Home() {
             <RecentSeries />
           </>
         ) : (
-          <section className="paper-sheet grid gap-3 bg-sheet p-5">
-            <InviteForm />
-          </section>
+          <>
+            <section className="paper-sheet grid gap-3 bg-sheet p-5">
+              <InviteForm />
+            </section>
+            <section className="paper-sheet grid gap-3 bg-sheet p-5">
+              <p className="text-base">초대 코드가 없어도 통계와 연말결산은 바로 볼 수 있어요.</p>
+              <Link href="/try" className={buttonVariants({ variant: "outline", size: "lg" })}>
+                코드 없이 통계 보기
+              </Link>
+            </section>
+          </>
         )}
         <div className="grid min-w-0 justify-items-center">
+          {invited && (
+            <Link href="/try" className="inline-flex min-h-11 items-center text-base text-muted-foreground underline underline-offset-4">
+              AI 없이 통계만 보기
+            </Link>
+          )}
           <Link href="/demo" className="inline-flex min-h-11 items-center text-base text-muted-foreground underline underline-offset-4">
             샘플 리포트 보기
           </Link>

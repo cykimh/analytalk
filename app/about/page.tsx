@@ -13,7 +13,7 @@ export default function AboutPage() {
       <header className="grid gap-2">
         <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight">analytalk 안내</h1>
         <p className="text-muted-foreground">
-          카톡 대화 내보내기 파일을 브라우저 안에서 읽어 통계를 보여 주고, 원하면 AI가 리포트 한 편으로 써 주는 지인용 서비스예요.
+          카톡 대화 내보내기 파일을 브라우저 안에서 읽어 통계와 연말결산을 보여 주고, 초대 코드가 있으면 AI가 리포트 한 편으로 써 주는 지인용 서비스예요.
         </p>
         <Link href="/demo" className="inline-flex min-h-11 items-center justify-self-start font-medium underline underline-offset-4">
           데모 리포트 보기
@@ -26,6 +26,7 @@ export default function AboutPage() {
         </h2>
         <ul className="grid list-disc gap-1.5 pl-5">
           <li>원본 대화 파일은 이 기기의 브라우저 안에서만 읽어요. 서버로 올리지 않고, 탭을 닫으면 사라져요.</li>
+          <li>코드 없이 통계 보기는 모두 이 기기의 브라우저 안에서 끝나요. 이름도 대화도 통계도 서버나 Anthropic으로 보내지 않아요.</li>
           <li>
             안드로이드에서 카톡 공유로 보낸 파일도 이 기기의 브라우저가 받아요. 대화 올리기 화면이 열릴 때까지만 잠깐 두고, 열리면 바로 지워요. 공유를 받을
             준비가 안 된 드문 경우(사이트 데이터를 지운 직후 등)에는 파일이 서버에 닿을 수 있는데, 서버는 열어 보지 않고 버려요.

@@ -92,7 +92,9 @@ import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS, PERSONA_TITLE_MIN } f
 // report-39(2026-12-04 사용자: "결혼·출산·외모·돈 이런것도 다 건드려도돼, 선도 넘어도돼"): 주책의 오지랖을 결혼·출산·외모·돈·직장까지 넓히고
 //   선 넘는 참견·놀림을 허용한다. 남이 겪은 일(결혼·출산·이직)은 대화에 보인 것만 사실로 쓰고 나머지는 '~한다더라'·참견으로.
 //   단톡에서 멤버를 짝으로 엮지 않는 줄은 남긴다(같은 성별 친구를 엮으면 system 금지인 성적 지향 추측이 된다. 그런 문단은 저장 전에 지워진다)
-export const PROMPT_VERSION = "2026-12-report-43";
+// report-44(v4.0, 2026-12-22 사용자: "연말결산이랑 올해 recap 으로 공유할 수 있게해줘"): 한 해만 고른 리포트(payload.recapYear)의 기간 줄에
+//   연말결산 틀(인트로는 그해의 방, 개인별은 그해의 그 사람, 마무리는 한 해를 닫고 내년)을 더했다. 다른 리포트의 지시는 그대로다
+export const PROMPT_VERSION = "2026-12-report-44";
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /**
@@ -682,17 +684,20 @@ function omittedLines(stats: PromptStats): string[] {
 
 /** 보낸 범위: 전부 보냈는지, 전체 기간에서 골라 보냈는지(예전 사본이면 최근 구간과 발췌) */
 function sentLine(p: Payload): string {
-  const all = p.chatStart === undefined ? "대화 전체" : "이 기간 전체";
+  const whole = p.chatStart === undefined && p.recapYear === undefined;
+  const all = whole ? "대화 전체" : "이 기간 전체";
   if (p.anchors === "" && p.msgSent === p.msgTotal) return `${all} ${p.msgTotal}개를 보냈다.`;
   if (p.anchors !== "") return `전체 ${p.msgTotal}개 중 최근 ${p.msgSent}개와 발췌를 보냈다.`;
-  return `${p.chatStart === undefined ? "전체" : "이 기간"} ${p.msgTotal}개 중 ${p.msgSent}개를 처음부터 끝까지 고르게 골라 보냈다.`;
+  return `${whole ? "전체" : "이 기간"} ${p.msgTotal}개 중 ${p.msgSent}개를 처음부터 끝까지 고르게 골라 보냈다.`;
 }
 
 /**
  * 지시의 기간 줄. v3.3: 대화가 분석 기간(최근 MAX_ANALYSIS_MONTHS개월)보다 길어 앞을 잘랐으면(chatStart) 그 사실을 알린다.
- * 모델이 기간 시작을 방이 생긴 때로, 기간 길이를 함께한 전체 세월로 쓰던 것(2026-11-30 실제 리포트: "방 개설 직후", "5년을 채웠다")을 막는다
+ * 모델이 기간 시작을 방이 생긴 때로, 기간 길이를 함께한 전체 세월로 쓰던 것(2026-11-30 실제 리포트: "방 개설 직후", "5년을 채웠다")을 막는다.
+ * v4.0: 한 해만 고른 리포트(recapYear)는 연말결산이라고 알리고 부분마다 무엇을 볼지 적는다
  */
 export function periodLine(p: Payload): string {
+  if (p.recapYear !== undefined) return recapLine(p, p.recapYear);
   const range = `기간: ${p.period.start}~${p.period.end}.`;
   if (p.chatStart === undefined) return `${range} ${sentLine(p)}`;
   const years = MAX_ANALYSIS_MONTHS / 12;
@@ -700,6 +705,19 @@ export function periodLine(p: Payload): string {
     `기간: ${p.period.start}~${p.period.end}(최근 ${years}년).`,
     `이 방은 ${p.chatStart}부터 있었지만 대화가 길어 최근 ${years}년만 분석한다. <stats>·<conversation>은 모두 이 기간의 것이다.`,
     `기간 시작을 방이 생긴 때·처음 만난 때로 쓰지 않고, 이 기간의 길이를 함께한 전체 세월로 쓰지 않는다(안 되는 예: "${years}년째", "${years}년을 채웠다", "방을 만들자마자"). 함께한 세월은 ${p.chatStart.slice(0, 4)}년부터 센다.`,
+    sentLine(p),
+  ].join(" ");
+}
+
+/** v4.0 연말결산의 기간 줄 */
+function recapLine(p: Payload, year: number): string {
+  return [
+    `기간: ${p.period.start}~${p.period.end}(${year}년 한 해).`,
+    `이 리포트는 ${year}년 연말결산이다. <stats>·<conversation>은 모두 ${year}년 것이고, 다른 해의 일은 여기에 없으니 견주지 않는다.`,
+    `인트로 종합은 이 방이 ${year}년을 어떻게 보냈는지, 개인별은 ${year}년의 그 사람이 어땠는지, 마무리는 한 해를 닫고 내년의 이 방을 내다보는 말로 쓴다. 연말결산이라는 것이 제목에 드러나게 한다.`,
+    ...(p.chatStart === undefined
+      ? []
+      : [`이 방은 ${p.chatStart}부터 있었다. 기간 시작을 방이 생긴 때·처음 만난 때로 쓰지 않고, 함께한 세월은 ${p.chatStart.slice(0, 4)}년부터 센다.`]),
     sentLine(p),
   ].join(" ");
 }

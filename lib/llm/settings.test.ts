@@ -16,6 +16,8 @@ describe("modelSettings", () => {
 
   it.each([
     ["claude-sonnet-5-5", 900_000],
+    ["claude-sonnet-5-6", 900_000],
+    ["claude-sonnet-5-6-20261221", 900_000],
     ["claude-opus-5-5-20261101", 128_000],
     ["claude-sonnet-5", 128_000],
   ])("ANTHROPIC_MODEL %s → 입력 예산 %i", (model, budget) => {

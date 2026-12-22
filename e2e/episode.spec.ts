@@ -41,6 +41,11 @@ const bigMessages: ChatMessage[] = (() => {
 })();
 const bigStats = computeStats(bigMessages);
 
+/** v4.0 연말결산을 낼 수 있는 통계: 2026년 10~12월에 둘이 60개 */
+const recapStats = computeStats(
+  Array.from({ length: 60 }, (_, i): ChatMessage => ({ id: i, ts: Date.UTC(2026, 9 + (i % 3), 10, 11, i), sender: i % 3 ? "민지" : "철수", kind: "text", text: `말 ${i}`, line: i + 1 })),
+);
+
 /**
  * 저장된 리포트. statText면 문단 밖 글(헤드라인·dek·섹션 제목·메모)에도 {{stat:…}}을 넣는다.
  * emptyHeadline이면 헤드라인이 모르는 경로뿐이라 채우면 빈 글이 된다. paragraph가 있으면 섹션 둘째 문단으로 넣는다
@@ -156,6 +161,8 @@ async function fakeApi(
     long?: boolean;
     /** v2.8: 케미 온도와 사람 섹션(민지)을 더한 리포트 */
     v28?: boolean;
+    /** v4.0: 연말결산이 있는 통계 */
+    recap?: boolean;
     /** v3.3: 12명 단톡 통계(표지 이름 칩·부록이 모두 보이는지) */
     big?: boolean;
   } = {},
@@ -190,7 +197,7 @@ async function fakeApi(
         kind: "pair",
         tone: o.tone ?? "fact",
         displayNames: o.big ? BIG_NAMES : ["철수", "민지"],
-        stats: o.big ? bigStats : stats,
+        stats: o.big ? bigStats : o.recap ? recapStats : stats,
         cutoffAt: "2026-09-30T15:00:00.000Z",
         msgSent: messages.length,
         expiresAt: "2026-12-24T03:00:00.000Z",
@@ -313,6 +320,88 @@ async function toReview(page: Page, chat = androidChat(), exclude: string[] = []
 /** 화면이 보내는 페이로드 중 모델·서버가 보는 부분 */
 const sentParts = (p: Record<string, unknown>) => [p.transcript, p.anchors, JSON.stringify(p.stats), JSON.stringify(p.members)];
 
+/** 브라우저 알림을 흉내 낸다: 띄운 알림을 window.__alerts에 모은다. away면 다른 창을 보고 있는 것으로 친다 */
+const withNotifications = (page: Page, permission: "default" | "denied", away = true) =>
+  page.addInitScript(
+    ([start, isAway]) => {
+      const alerts: { title: string; body?: string; url?: string }[] = [];
+      class FakeNotification {
+        static permission = localStorage.getItem("test:permission") ?? start;
+        static requestPermission() {
+          FakeNotification.permission = "granted";
+          localStorage.setItem("test:permission", "granted");
+          return Promise.resolve("granted");
+        }
+        onclick: (() => void) | null = null;
+        constructor(title: string, options?: NotificationOptions) {
+          alerts.push({ title, body: options?.body, url: (options?.data as { url?: string })?.url });
+        }
+        close() {}
+      }
+      Object.assign(window, { Notification: FakeNotification, __alerts: alerts });
+      if (isAway) document.hasFocus = () => false;
+    },
+    [permission, away] as const,
+  );
+const alertsOf = (page: Page) => page.evaluate(() => (window as unknown as { __alerts: unknown[] }).__alerts);
+
+test.describe("v4.0 리포트 완성 알림", () => {
+  test.beforeEach(async ({ page }) => {
+    await fakeTurnstile(page);
+    await login(page);
+  });
+
+  test("[다 되면 알려 주기]를 켜 두면 다른 창을 보는 사이 끝났을 때 이름 없는 알림이 뜨고 탭 제목이 바뀐다. 다시 열어도 켜져 있다", async ({ page, context }) => {
+    await withNotifications(page, "default");
+    const api = await fakeApi(context, "running");
+    await page.goto(`/c/${ID}`);
+    await reportCard(page).getByRole("button", { name: "다 되면 알려 주기" }).click();
+    await expect(reportCard(page)).toContainText("다 되면 알림을 보낼게요. 이 탭은 열어 두세요.");
+    await page.reload();
+    await expect(reportCard(page).getByRole("button", { name: "알림 끄기" })).toBeVisible();
+    expect(await alertsOf(page)).toEqual([]);
+    api.status = "done";
+    await expect(reportCard(page).getByRole("link", { name: "리포트 읽기" })).toBeVisible({ timeout: 20_000 });
+    expect(await alertsOf(page)).toEqual([{ title: "리포트가 다 됐어요", body: "눌러서 바로 읽어 보세요.", url: `/c/${ID}/report` }]);
+    await expect(page).toHaveTitle("리포트가 다 됐어요 · analytalk");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page).not.toHaveTitle(/다 됐어요/);
+  });
+
+  test("같은 탭에서 연말결산을 보는 사이 끝나도 알린다", async ({ page, context }) => {
+    await withNotifications(page, "default");
+    const api = await fakeApi(context, "running");
+    await page.goto(`/c/${ID}`);
+    await reportCard(page).getByRole("button", { name: "다 되면 알려 주기" }).click();
+    await page.goto(`/c/${ID}/recap`);
+    await expect(page.getByRole("link", { name: "← 대화 홈" })).toBeVisible();
+    api.status = "done";
+    await expect.poll(() => alertsOf(page), { timeout: 20_000 }).toHaveLength(1);
+    await expect(page).toHaveTitle("리포트가 다 됐어요 · analytalk");
+  });
+
+  test("끄면 알림이 없고, 화면을 보고 있을 때도 알리지 않는다. 이미 끝난 리포트를 열어도 알리지 않는다", async ({ page, context }) => {
+    await withNotifications(page, "default", false);
+    const api = await fakeApi(context, "running");
+    await page.goto(`/c/${ID}`);
+    await reportCard(page).getByRole("button", { name: "다 되면 알려 주기" }).click();
+    api.status = "done";
+    await expect(reportCard(page).getByRole("link", { name: "리포트 읽기" })).toBeVisible({ timeout: 20_000 });
+    expect(await alertsOf(page)).toEqual([]);
+    await page.reload();
+    await expect(reportCard(page).getByRole("link", { name: "리포트 읽기" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /알려 주기|알림 끄기/ })).toHaveCount(0);
+    expect(await alertsOf(page)).toEqual([]);
+  });
+
+  test("알림이 막힌 브라우저에는 켜는 법을 알린다", async ({ page, context }) => {
+    await withNotifications(page, "denied");
+    await fakeApi(context, "running");
+    await page.goto(`/c/${ID}`);
+    await expect(reportCard(page)).toContainText("이 브라우저에서 알림이 막혀 있어요.");
+  });
+});
+
 test.describe("AI 리포트", () => {
   test.beforeEach(async ({ page }) => {
     await fakeTurnstile(page);
@@ -376,7 +465,7 @@ test.describe("AI 리포트", () => {
   test("민지만 남기면 이름 단계 [다음]이 막히고 이유가 보인다", async ({ page }) => {
     await toNames(page, androidChat(), ["철수", "민지, 수아", "영희"]);
     await expect(next(page)).toBeDisabled();
-    await expect(page.getByText("분석할 사람이 2명 이상 남아야 AI 리포트를 만들 수 있어요.")).toBeVisible();
+    await expect(page.getByText("분석할 사람이 2명 이상 남아야 해요.")).toBeVisible();
     await page.getByRole("checkbox", { name: "철수 분석에서 빼기" }).uncheck();
     await expect(next(page)).toBeEnabled();
   });
@@ -888,6 +977,37 @@ test.describe("AI 리포트", () => {
       await expect(panel(page).getByText("공유했어요")).toBeVisible();
       const shared = await page.evaluate(() => (window as unknown as { __shared?: ShareData[] }).__shared);
       expect(shared).toEqual([{ title: "누가 한 말일까? · 둘의 대화 연재 · 잔소리하는 친구", url: `${SHARE_URL}/quiz` }]);
+    });
+
+    test("v4.0 연말결산을 낼 수 있으면 리포트가 없어도 [연말결산 보내기]가 링크 뒤 /recap을 '2026 우리 둘 결산'으로 보내고, 안내 카드가 결산 화면을 연다", async ({ page, context }) => {
+      await withNativeShare(page);
+      await fakeApi(context, "done", { shared: true, recap: true });
+      await page.addInitScript(([id, url]) => localStorage.setItem(`analytalk:share:${id}`, url), [ID, SHARE_URL] as const);
+      await page.goto(`/c/${ID}`);
+      await panel(page).getByRole("button", { name: "연말결산 보내기" }).click();
+      await expect(panel(page).getByText("공유했어요")).toBeVisible();
+      const shared = await page.evaluate(() => (window as unknown as { __shared?: ShareData[] }).__shared);
+      expect(shared).toEqual([{ title: "2026 우리 둘 결산", url: `${SHARE_URL}/recap` }]);
+
+      await page.getByRole("complementary", { name: "연말결산" }).getByRole("link", { name: "결산 보기" }).click();
+      await expect(page).toHaveURL(`/c/${ID}/recap`);
+      await expect(page.getByRole("heading", { level: 1, name: "2026 우리 둘 결산" })).toBeVisible();
+      // 이 주소는 초대 코드가 있어야 열려서 [결산 링크 보내기]가 없다. 보내기는 [공유] 팝업에서
+      await expect(page.getByRole("button", { name: "결산 링크 보내기" })).toHaveCount(0);
+      await page.getByRole("navigation").getByRole("button", { name: "공유" }).click();
+      await expect(page.getByRole("dialog").getByRole("button", { name: "연말결산 보내기" })).toBeVisible();
+    });
+
+    test("v4.0 결산 철이 아니거나 대화가 적으면 연말결산 안내도 [연말결산 보내기]도 없고, 결산 주소는 까닭을 알린다", async ({ page, context }) => {
+      await fakeApi(context, "done", { shared: true });
+      await page.addInitScript(([id, url]) => localStorage.setItem(`analytalk:share:${id}`, url), [ID, SHARE_URL] as const);
+      await page.goto(`/c/${ID}`);
+      await expect(panel(page).getByRole("button", { name: "링크 복사" })).toBeVisible();
+      await expect(page.getByRole("complementary", { name: "연말결산" })).toHaveCount(0);
+      await expect(panel(page).getByRole("button", { name: "연말결산 보내기" })).toHaveCount(0);
+      await page.goto(`/c/${ID}/recap`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByRole("link", { name: "← 대화 홈" })).toBeVisible();
     });
 
     test("v3.17 퀴즈로 낼 문제가 모자라면(인용 하나, 작은 대화라 v3.18 기록 문제도 모자람) [퀴즈 보내기]가 없다", async ({ page, context }) => {

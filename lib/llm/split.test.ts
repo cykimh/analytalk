@@ -113,6 +113,22 @@ describe("v3.3 개인별 호출 n개 돌리고 합치기", () => {
     expect(c.checks?.off_stage).toBe(3);
   });
 
+  it("스키마에 못 맞춰 멈춘 호출(Sonnet 5.6)은 끝난 섹션만 살리고, 길이 초과(max_tokens)가 아니라 invalid_output으로 남긴다", async () => {
+    const calls = buildRequests(payload);
+    const cut = (stop: string) => whole(JSON.stringify(reportJson({ ...blank, sections: calls[1].people.map((n) => person(n)) })).slice(0, -2), { stop });
+    const people = Object.fromEntries(calls.slice(1, -1).map((c) => [c.part, whole(JSON.stringify(reportJson({ ...blank, sections: c.people.map((n) => person(n)) })))]));
+    const ends = { intro: whole(JSON.stringify(reportJson({ sections: [block("nag_open")] }))), outro: whole(JSON.stringify(reportJson({ ...blank, sections: [block("nag_last")] }))) };
+    const codes = [];
+    for (const stop of ["schema_enforcement_failed", "max_tokens"]) {
+      const { client } = fakeAnthropic(staged(payload, { ...ends, ...people, people: cut(stop) }));
+      const merged = mergeReportCalls(payload, await runReportCalls(client, calls, { deadlineAt: Date.now() + 60_000, now: Date.now, retryWindowMs: 60_000, onNotes: () => {} }));
+      expect(merged.status).toBe("partial");
+      expect(merged.content!.sections.map((x) => x.about)).toContain(calls[1].people[0]);
+      codes.push(merged.content!.checks!.calls!.people);
+    }
+    expect(codes).toEqual(["invalid_output", "max_tokens"]);
+  });
+
   it("개인별 호출 하나가 응답 전에 실패하면 그 호출의 사람만 빠지고 partial이다(나머지 일곱은 그대로)", async () => {
     const calls = buildRequests(payload);
     const { client } = fakeAnthropic(

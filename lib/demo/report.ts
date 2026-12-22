@@ -17,6 +17,8 @@ function isoKst(ts: number): string {
 
 export const demoMessages: ChatMessage[] = demoChat();
 export const demoStats: ChatStats = computeStats(demoMessages);
+/** 데모 결산(/demo/recap)의 해. 가짜 대화가 8월에 끝나 결산 철이 아니라서 해를 정해 준다 */
+export const DEMO_RECAP_YEAR = 2025;
 /** 표시 이름(메시지 많은 순) */
 export const demoNames: string[] = [...DEMO_NAMES].sort((a, b) => (demoStats.byPerson[b] ?? 0) - (demoStats.byPerson[a] ?? 0));
 

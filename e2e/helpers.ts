@@ -53,6 +53,26 @@ export function androidChat({ badLines = 0, bodies = [] as string[] } = {}): str
   return [fixtureText("android-ko.txt").trimEnd(), ...bad, `2024년 3월 15일 오전 9:02, 철수 : ${UNIQUE_SENTENCE}`, ...more, ""].join("\n");
 }
 
+/**
+ * 연말결산을 낼 수 있는 가짜 대화(v4.0): 2024년 말부터 2026년 12월까지. 올해(2026)는 민지 60·철수 40·영희 12, 작년(2025)은 그 절반쯤.
+ * 가장 뜨거운 날은 2026-07-19, 마지막 줄에 고유 문장이 있다
+ */
+export function recapChat(): string {
+  const lines: string[] = [];
+  const day = (y: number, mo: number, d: number, rows: [string, number][]) => {
+    lines.push(`${y}년 ${mo}월 ${d}일 오후 8:00`);
+    let i = 0;
+    for (const [who, n] of rows) for (let k = 0; k < n; k++, i++) lines.push(`${y}년 ${mo}월 ${d}일 오후 8:${String(i % 60).padStart(2, "0")}, ${who} : 말 ${i}`);
+  };
+  day(2024, 12, 30, [["민지", 5], ["철수", 5]]);
+  day(2025, 5, 5, [["민지", 30], ["철수", 26]]);
+  day(2026, 2, 3, [["철수", 20]]);
+  day(2026, 7, 19, [["민지", 40], ["철수", 15]]);
+  day(2026, 7, 20, [["영희", 12]]);
+  day(2026, 12, 20, [["민지", 20], ["철수", 5]]);
+  return ["\uFEFF테스트방 님과 카카오톡 대화", "저장한 날짜 : 2026년 12월 21일 오전 9:00", "", ...lines, `2026년 12월 20일 오후 9:02, 영희 : ${UNIQUE_SENTENCE}`, ""].join("\n");
+}
+
 /** 이름 정리 단계에서 사람 하나를 분석에서 뺀다 */
 export async function excludeMember(page: Page, name: string): Promise<void> {
   await page.getByRole("checkbox", { name: `${name} 분석에서 빼기`, exact: true }).check();

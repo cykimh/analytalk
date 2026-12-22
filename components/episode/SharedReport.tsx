@@ -1,9 +1,11 @@
 // /s/[token] 공유 화면 본문: 리포트(표지 → 폴라로이드 → 섹션 → 근거)가 #report-capture 안이고 [나도 해보기]만 그 바깥 아래다.
 // 리포트가 없으면(쓰는 중·실패) 표지 + 안내만 보인다. 훅이 없어 서버 컴포넌트에서 그린다(dev 미리보기·/demo도 같은 것을 쓴다).
 // v2.8: notice가 있으면(/demo의 "가짜 대화로 만든 데모예요") 리포트 위 바깥에 둔다(DESIGN.md: 알림은 위쪽 바깥)
+// v4.0: recap이 있으면(10월~이듬해 2월 대화) 퀴즈 안내 앞에 연말결산 안내(RecapInvite)
 // v3.17: quiz가 있으면 notice 다음, 리포트 위 바깥에 '누가 한 말일까?' 퀴즈 안내(QuizInvite)
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { RecapInvite } from "@/components/recap/RecapInvite";
 import { Highlight } from "@/components/scrap/Highlight";
 import { Paper } from "@/components/scrap/Paper";
 import { tapeAt } from "@/components/scrap/tilt";
@@ -45,7 +47,18 @@ function QuizInvite({ href, count }: { href: string; count: number }) {
   );
 }
 
-export function SharedReport({ view, notice, quiz }: { view: SharedReportData; notice?: ReactNode; quiz?: { href: string; count: number } }) {
+export function SharedReport({
+  view,
+  notice,
+  quiz,
+  recap,
+}: {
+  view: SharedReportData;
+  notice?: ReactNode;
+  quiz?: { href: string; count: number };
+  /** 연말결산 화면 주소와 제목. 결산이 없으면 넘기지 않는다 */
+  recap?: { href: string; title: string };
+}) {
   const kicker = `${SERIES_TITLE[view.concept]} · ${AI_NOTICE}`;
   // 리포트가 있으면 이름 칩이 그 사람 분석 카드로 간다(v3.4)
   const targets = view.report ? memberTargets(view.report.sections, view.stats.byPerson) : undefined;
@@ -54,6 +67,7 @@ export function SharedReport({ view, notice, quiz }: { view: SharedReportData; n
   return (
     <PageFrame width="report">
       {notice}
+      {recap && <RecapInvite {...recap} />}
       {view.report && quiz && quiz.count > 0 && <QuizInvite href={quiz.href} count={quiz.count} />}
       <ReportCapture>
         {view.report ? (
@@ -84,7 +98,8 @@ export function SharedReport({ view, notice, quiz }: { view: SharedReportData; n
 
       {view.report && <ImageSave people={personSections(view.report.sections, view.stats.byPerson)} />}
 
-      <Link href="/" className={buttonVariants({ size: "lg", className: "md:min-w-64 md:justify-self-center" })}>
+      {/* v4.0: 초대 코드가 없는 사람도 막히지 않게 무료 통계 체험으로 간다(거기서 초대 코드 입력으로 이어진다) */}
+      <Link href="/try" className={buttonVariants({ size: "lg", className: "md:min-w-64 md:justify-self-center" })}>
         나도 해보기
       </Link>
     </PageFrame>

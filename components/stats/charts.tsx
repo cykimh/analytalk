@@ -30,7 +30,7 @@ export const PALETTE = {
  * 사람 색(v3.4): 메시지 많은 순으로 CRAYON_SERIES를 붙이고(대화 통계 화면과 같은 순서라 같은 사람이 같은 색), 아홉째부터는 rest.
  * 리포트의 부록 막대·1:1 칭호 막대가 쓴다
  */
-export function personColor(stats: ChatStats): (name: string) => string {
+export function personColor(stats: Pick<ChatStats, "byPerson">): (name: string) => string {
   const order = new Map(topPeople(stats, CRAYON_SERIES.length).people.map((p, i) => [p, CRAYON_SERIES[i]]));
   return (name) => order.get(name) ?? PALETTE.rest;
 }

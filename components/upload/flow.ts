@@ -3,7 +3,9 @@ import { LADDER_NAME, type LadderTone, ladderWho, type PickableTone, TONE_LADDER
 import { toneLabel } from "@/lib/llm/toneLabel";
 import { memberCodes, type Payload } from "@/lib/payload/build";
 import { checkNameMap, defaultNames, isBotOrUnknown, type NameError, type NameMap } from "@/lib/payload/names";
+import { yearRange } from "@/lib/payload/period";
 import type { ParseResult } from "@/lib/parse/parse";
+import { RECAP_RULES, recapYearOf } from "@/lib/recap/build";
 
 export type Kind = Payload["kind"];
 
@@ -123,8 +125,25 @@ export const NAME_PROBLEM_TEXT: Record<NameProblem, string> = {
   invalid: "이름은 20자까지, | . { } < > 와 줄바꿈 같은 쓸 수 없는 글자 없이 정해 주세요. 전화번호·계좌 같은 숫자는 이름에 쓸 수 없어요.",
   collision: "두 사람에게 같은 이름을 줄 수 없어요. 같은 사람이면 [같은 사람]으로 합쳐 주세요.",
   unmapped: "이름을 정하지 않은 사람이 있어요.",
-  too_few: "분석할 사람이 2명 이상 남아야 AI 리포트를 만들 수 있어요.",
+  too_few: "분석할 사람이 2명 이상 남아야 해요.",
 };
+
+/**
+ * v4.0 '올해만 · 연말결산'으로 고를 수 있는 해. 분석에 넣은 사람들의 마지막 메시지가 10월~이듬해 2월이고,
+ * 그해에 두 사람 이상이 RECAP_RULES.minMessages개 이상 말했을 때만(아니면 null이고 고르는 칸이 없다)
+ */
+export function recapYearFor(parse: Pick<ParseResult, "messages">, state: NameState, targets: string[]): number | null {
+  const root = new Map(targets.filter((t) => !state.excluded.includes(rootOf(state.sameAs, t))).map((t) => [t, rootOf(state.sameAs, t)]));
+  const said = parse.messages.filter((m) => m.sender !== null && m.kind !== "system" && root.has(m.sender));
+  let last = -Infinity;
+  for (const m of said) if (m.ts > last) last = m.ts;
+  if (last === -Infinity) return null;
+  const year = recapYearOf(new Date(last + 9 * 3_600_000).toISOString().slice(0, 10));
+  if (year === null) return null;
+  const { from, to } = yearRange(year);
+  const inYear = said.filter((m) => m.ts >= from && m.ts < to);
+  return inYear.length >= RECAP_RULES.minMessages && new Set(inYear.map((m) => root.get(m.sender!))).size >= RECAP_RULES.minPeople ? year : null;
+}
 
 export interface SendSummary {
   /** 첫·마지막 메시지의 KST 날짜 `시작 ~ 끝` */

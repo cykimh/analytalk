@@ -18,7 +18,7 @@ export async function requestOrigin(): Promise<URL | null> {
   }
 }
 
-export function ogMetadata(facts: OgFacts, origin: URL | null, opts: { titlePrefix?: string } = {}): Metadata {
+export function ogMetadata(facts: Pick<OgFacts, "title" | "description">, origin: URL | null, opts: { titlePrefix?: string } = {}): Metadata {
   const title = `${opts.titlePrefix ?? ""}${facts.title}`;
   return {
     ...(origin ? { metadataBase: origin } : {}),

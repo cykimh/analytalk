@@ -3,8 +3,11 @@
 import { buildPayload, buildPayloadForBudget, type Payload } from "@/lib/payload/build";
 import { applyDisplayNames, isBotOrUnknown, type NameError, type NameMap } from "@/lib/payload/names";
 import { dropSafetyFlagged } from "@/lib/payload/safety";
+import { filterYear } from "@/lib/payload/period";
 import { type ChatMessage, type ParseResult, parseExport } from "@/lib/parse/parse";
 import { readUploads } from "@/lib/parse/uploads";
+import { buildRecap, type Recap } from "@/lib/recap/build";
+import { type ChatStats, computeStats } from "@/lib/stats/compute";
 
 export interface RenameInput {
   messages: ChatMessage[];
@@ -24,12 +27,24 @@ export type RenameResult = { ok: true; messages: ChatMessage[]; safetyDropped: n
 /** 첫 요청은 inputBudget(buildPayloadForBudget), 413 뒤 한 번 다시 만들 때는 tokenBudget(buildPayload) */
 export type BuildRequest = Parameters<typeof buildPayload>[0] | Parameters<typeof buildPayloadForBudget>[0];
 
-export type WorkerRequest = { op: "parse"; files: File[] } | { op: "rename"; input: RenameInput } | { op: "build"; input: BuildRequest };
+/**
+ * v4.0 초대 없이 통계 체험(/try): 이름 정리 → 전체 통계와 연말결산. 페이로드를 만들지 않고 아무 데도 보내지 않는다.
+ * 원본 메시지가 있어서 결산 해만 따로 센 통계(yearStats)로 시간대·칭호까지 정확하게 낸다. 결산 철이 아니면 recap은 null
+ */
+export type TrialResult = { ok: true; stats: ChatStats; recap: Recap | null } | { ok: false; reason: NameError };
+
+export type WorkerRequest =
+  | { op: "parse"; files: File[] }
+  | { op: "rename"; input: RenameInput }
+  | { op: "trial"; input: RenameInput }
+  | { op: "build"; input: BuildRequest };
 export type WorkerResult<R extends WorkerRequest> = R extends { op: "parse" }
   ? ParseResult
   : R extends { op: "rename" }
     ? RenameResult
-    : Payload;
+    : R extends { op: "trial" }
+      ? TrialResult
+      : Payload;
 export type WorkerResponse = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string };
 
 /** 이름 정리(뺀 멤버·봇 제외) 뒤 위험 신호가 있는 메시지를 뺀다. 막지 않는다 */
@@ -41,13 +56,25 @@ function rename(input: RenameInput): RenameResult {
   return { ok: true, messages, safetyDropped: dropped, hiddenNames: [...new Set([...input.excluded, ...bots])] };
 }
 
+function trial(input: RenameInput): TrialResult {
+  const r = rename(input);
+  if (!r.ok) return r;
+  const opts = { hiddenNames: r.hiddenNames };
+  const stats = computeStats(r.messages, opts);
+  const plain = buildRecap(stats);
+  const recap = plain && buildRecap(stats, { year: plain.year, yearStats: computeStats(filterYear(r.messages, plain.year), opts) });
+  return { ok: true, stats, recap };
+}
+
 export async function runOp<R extends WorkerRequest>(req: R): Promise<WorkerResult<R>>;
-export async function runOp(req: WorkerRequest): Promise<ParseResult | RenameResult | Payload> {
+export async function runOp(req: WorkerRequest): Promise<ParseResult | RenameResult | TrialResult | Payload> {
   switch (req.op) {
     case "parse":
       return parseExport(await readUploads(req.files));
     case "rename":
       return rename(req.input);
+    case "trial":
+      return trial(req.input);
     case "build":
       return "inputBudget" in req.input ? buildPayloadForBudget(req.input) : buildPayload(req.input);
   }

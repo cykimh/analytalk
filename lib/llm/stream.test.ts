@@ -146,6 +146,9 @@ describe("runReport", () => {
     expect(refused).toMatchObject({ kind: "refused", stopReason: "refusal", startedStream: true });
     const truncated = await runReport(client(sse(whole(BODY, "max_tokens")).fetch), REQ, opts());
     expect(truncated).toMatchObject({ kind: "truncated", stopReason: "max_tokens", raw: BODY });
+    // v4.0: Sonnet 5.6의 새 stop_reason. 끝까지 쓴 것으로 치지 않고 받은 데까지만 살린다
+    const unmatched = await runReport(client(sse(whole(BODY, "schema_enforcement_failed")).fetch), REQ, opts());
+    expect(unmatched).toMatchObject({ kind: "truncated", stopReason: "schema_enforcement_failed", raw: BODY });
   });
 
   it("거절 분류(stop_details.category)는 stopCategory로, 없으면 null. 생각 토큰(thinking_tokens)도 넘긴다", async () => {

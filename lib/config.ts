@@ -19,6 +19,7 @@ export const TOKENS_PER_CHAR = 1.0;
  * 응답 몫(REPORT_MAX_TOKENS 32,000)을 더해도 977,000이라 넘지 않는다. 실측(121,463건 단톡방)은 보낸 메시지 24% → 약 31%, 리포트 원가 약 $2.2 → $2.8
  */
 export const INPUT_TOKEN_BUDGET_BY_MODEL: readonly (readonly [string, number])[] = [
+  ["claude-sonnet-5-6", 900_000], // v4.0: 컨텍스트 1M·단가가 5.5와 같다. 기본 모델은 비교 실측을 승인받을 때까지 5.5 그대로다
   ["claude-sonnet-5-5", 900_000],
   ["claude-opus-5-5", 128_000],
 ];

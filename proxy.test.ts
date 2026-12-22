@@ -55,6 +55,15 @@ describe("proxy CSP", () => {
 });
 
 describe("proxy 초대 게이트", () => {
+  it("v4.0 카톡 공유로 온 /new?shared=…는 쿠키가 없으면 통계 체험 /try로 넘긴다(다른 주소는 그대로 /)", () => {
+    expect(getRedirectUrl(proxy(request("/new?shared=1")))).toBe(`${ORIGIN}/try?shared=1`);
+    expect(getRedirectUrl(proxy(request("/new?shared=missing")))).toBe(`${ORIGIN}/try?shared=missing`);
+    expect(getRedirectUrl(proxy(request("/new?x=1")))).toBe(`${ORIGIN}/`);
+    expect(getRedirectUrl(proxy(request("/c/abc?shared=1")))).toBe(`${ORIGIN}/`);
+    expect(getRedirectUrl(proxy(request("/try")))).toBeNull();
+    expect(getRedirectUrl(proxy(request("/new?shared=1", validCookie())))).toBeNull();
+  });
+
   it.each(["/new", "/c/x", "/c/abc/report", "/admin"])("쿠키가 없으면 %s를 /로 보낸다", (path) => {
     const res = proxy(request(path));
     expect(res.status).toBe(307);

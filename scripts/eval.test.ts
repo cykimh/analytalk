@@ -40,7 +40,7 @@ describe("parseArgs", () => {
     });
   });
   it("--compare는 Sonnet 5.5와 Opus 5.5 둘", () => {
-    expect(parseArgs(["--dir", "g", "--compare"]).models).toEqual(["claude-sonnet-5-5", "claude-opus-5-5"]);
+    expect(parseArgs(["--dir", "g", "--compare"]).models).toEqual(["claude-sonnet-5-5", "claude-sonnet-5-6"]);
   });
   it.each([
     [[], /--dir/],

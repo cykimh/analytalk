@@ -5,7 +5,7 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import type { OgFacts } from "./facts";
+import type { OgFacts, RecapOgFacts } from "./facts";
 
 export const OG_SIZE = { width: 1200, height: 630 } as const;
 export const OG_CONTENT_TYPE = "image/png";
@@ -52,13 +52,55 @@ function Polaroid({ value, unit, caption, bg, rotate }: { value: string; unit: s
   );
 }
 
-export async function ogImage(facts: OgFacts): Promise<ImageResponse> {
+interface CardSpec {
+  /** 맨 위 작은 줄 */
+  kicker: string;
+  /** 형광펜 제목 */
+  title: string;
+  /** 제목 아래 칩 */
+  chip: string;
+  polaroids: { value: string; unit: string; caption: string }[];
+  /** 오른쪽 동그라미. 없으면 왼쪽이 끝까지 넓어진다 */
+  badge: { label: string; value: string } | null;
+}
+
+const POLAROID_LOOK = [
+  { bg: "#fff1b8", rotate: -2 },
+  { bg: "#d4f0e4", rotate: 1.5 },
+  { bg: "#ffdde3", rotate: -1 },
+] as const;
+
+export function ogImage(facts: OgFacts): Promise<ImageResponse> {
+  return scrapImage({
+    kicker: "analytalk · AI 생성, 재미·참고용",
+    title: facts.series,
+    chip: facts.tone,
+    polaroids: [
+      { value: ko(facts.total), unit: "개", caption: "주고받은 메시지" },
+      ...(facts.days !== null ? [{ value: ko(facts.days), unit: "일", caption: "함께한 날" }] : []),
+      ...(facts.busiest !== null ? [{ value: ko(facts.busiest), unit: "개", caption: "가장 뜨거웠던 날" }] : []),
+    ],
+    badge: facts.chemistry === null ? null : { label: "케미 온도", value: `${facts.chemistry}°` },
+  });
+}
+
+/** 연말결산 미리보기(v4.0). 숫자만 있고 이름은 없다(RecapOgFacts) */
+export function recapOgImage(facts: RecapOgFacts): Promise<ImageResponse> {
+  return scrapImage({
+    kicker: "analytalk · 코드가 센 우리 방 숫자",
+    title: facts.title,
+    chip: "올해의 수다왕은 누구?",
+    polaroids: [
+      { value: ko(facts.total), unit: "개", caption: "올해 메시지" },
+      { value: ko(facts.activeDays), unit: "일", caption: "대화한 날" },
+      { value: ko(facts.streak), unit: "일", caption: "최장 연속" },
+    ],
+    badge: { label: "시끄러운 달", value: `${facts.topMonth}월` },
+  });
+}
+
+async function scrapImage(card: CardSpec): Promise<ImageResponse> {
   const [regular, bold] = await loadFonts();
-  const polaroids = [
-    { value: ko(facts.total), unit: "개", caption: "주고받은 메시지", bg: "#fff1b8", rotate: -2 },
-    ...(facts.days !== null ? [{ value: ko(facts.days), unit: "일", caption: "함께한 날", bg: "#d4f0e4", rotate: 1.5 }] : []),
-    ...(facts.busiest !== null ? [{ value: ko(facts.busiest), unit: "개", caption: "가장 뜨거웠던 날", bg: "#ffdde3", rotate: -1 }] : []),
-  ];
   return new ImageResponse(
     (
       <div style={{ display: "flex", width: "100%", height: "100%", background: "#f3f1ec", fontFamily: "Pretendard", color: INK, position: "relative" }}>
@@ -79,9 +121,9 @@ export async function ogImage(facts: OgFacts): Promise<ImageResponse> {
         {/* 마스킹 테이프(표지 카드에만) */}
         <div style={{ display: "flex", position: "absolute", left: 480, top: 26, width: 190, height: 44, background: "rgba(244,168,186,0.7)", transform: "rotate(-3deg)" }} />
         <div style={{ display: "flex", position: "absolute", left: 96, top: 92, width: 1008, height: 460, justifyContent: "space-between" }}>
-          <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: facts.chemistry !== null ? 700 : 1008 }}>
+          <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: card.badge ? 700 : 1008 }}>
             <div style={{ display: "flex", flexDirection: "column" }}>
-              <div style={{ display: "flex", fontSize: 26, color: INK_SOFT }}>analytalk · AI 생성, 재미·참고용</div>
+              <div style={{ display: "flex", fontSize: 26, color: INK_SOFT }}>{card.kicker}</div>
               <div style={{ display: "flex", marginTop: 14 }}>
                 <span
                   style={{
@@ -94,20 +136,20 @@ export async function ogImage(facts: OgFacts): Promise<ImageResponse> {
                     marginLeft: -8,
                   }}
                 >
-                  {facts.series}
+                  {card.title}
                 </span>
               </div>
               <div style={{ display: "flex", marginTop: 22 }}>
-                <span style={{ fontSize: 30, fontWeight: 700, background: "#ebe2f8", padding: "6px 22px", borderRadius: 999 }}>{facts.tone}</span>
+                <span style={{ fontSize: 30, fontWeight: 700, background: "#ebe2f8", padding: "6px 22px", borderRadius: 999 }}>{card.chip}</span>
               </div>
             </div>
             <div style={{ display: "flex", gap: 22, paddingBottom: 6 }}>
-              {polaroids.map((p) => (
-                <Polaroid key={p.caption} {...p} />
+              {card.polaroids.map((p, i) => (
+                <Polaroid key={p.caption} {...p} {...POLAROID_LOOK[i % POLAROID_LOOK.length]} />
               ))}
             </div>
           </div>
-          {facts.chemistry !== null && (
+          {card.badge && (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", width: 280 }}>
               <div
                 style={{
@@ -122,8 +164,8 @@ export async function ogImage(facts: OgFacts): Promise<ImageResponse> {
                   border: "5px solid #2d2926",
                 }}
               >
-                <span style={{ fontSize: 28, fontWeight: 700 }}>케미 온도</span>
-                <span style={{ fontSize: 100, fontWeight: 700, lineHeight: 1.05 }}>{facts.chemistry}°</span>
+                <span style={{ fontSize: 28, fontWeight: 700 }}>{card.badge.label}</span>
+                <span style={{ fontSize: 100, fontWeight: 700, lineHeight: 1.05 }}>{card.badge.value}</span>
               </div>
             </div>
           )}

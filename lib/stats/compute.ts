@@ -106,6 +106,11 @@ export interface ChatStats {
   replyPairs?: ReplyPairs;
   /** 월별 키워드 연대기: 최근 24달까지, 달 순서. lib/stats/keywords */
   monthKeywords?: MonthKeyword[];
+  /**
+   * v4.0 한 해만 센 통계('올해만 · 연말결산' 리포트)에만: 대화 전체의 첫·마지막 날짜(KST YYYY-MM-DD). 결산(lib/recap/build)이 결산 철과
+   * 방이 있던 달을 전체 대화로 가른다. buildPayload가 넣고 모델에게는 보이지 않는다
+   */
+  wholeSpan?: { start: string; end: string };
   /** 텍스트 메시지 중 물음표가 든 비율 */
   questionRate: Record<string, number>;
   media: Record<string, { photo: number; emoticon: number; link: number }>;

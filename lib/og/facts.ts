@@ -5,6 +5,7 @@ import { SERIES_TITLE } from "@/components/episode/model";
 import type { Tone } from "@/lib/llm/concepts";
 import { toneLabel } from "@/lib/llm/toneLabel";
 import type { StoredReport } from "@/lib/llm/schema";
+import { type Recap, recapTitle } from "@/lib/recap/build";
 import type { ChatStats } from "@/lib/stats/compute";
 
 export interface OgSource {
@@ -47,5 +48,28 @@ export function ogFacts(src: OgSource): OgFacts {
     days,
     busiest: src.stats.busiestDay?.count ?? null,
     chemistry,
+  };
+}
+
+/** 연말결산 미리보기(v4.0)에 들어가는 것. 카톡 서버로 나가므로 순위·이름은 빼고 숫자만 고른다 */
+export interface RecapOgFacts {
+  /** "2026 우리 방 결산" */
+  title: string;
+  /** "메시지 12,345개 · 대화한 날 301일 · 최장 연속 45일" */
+  description: string;
+  total: number;
+  activeDays: number;
+  streak: number;
+  topMonth: number;
+}
+
+export function recapOgFacts(r: Recap, concept: OgSource["concept"]): RecapOgFacts {
+  return {
+    title: recapTitle(r.year, concept),
+    description: `메시지 ${ko(r.total)}개 · 대화한 날 ${ko(r.activeDays)}일 · 최장 연속 ${ko(r.streak.days)}일`,
+    total: r.total,
+    activeDays: r.activeDays,
+    streak: r.streak.days,
+    topMonth: r.topMonth.month,
   };
 }

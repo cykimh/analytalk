@@ -69,6 +69,8 @@ const statsSchema = z.strictObject({
   called: z.record(z.string(), count).optional(),
   replyPairs: z.record(z.string(), z.record(z.string(), count)).optional(),
   monthKeywords: z.array(z.strictObject({ month: z.string().regex(MONTH), word: z.string().regex(WORD), count: count.min(1) })).max(KEYWORD_RULES.maxMonths).optional(),
+  // v4.0 한 해만 고른 리포트의 대화 전체 첫·마지막 날짜(결산 화면용)
+  wholeSpan: z.strictObject({ start: z.string().regex(DAY), end: z.string().regex(DAY) }).optional(),
   questionRate: byPerson,
   media: z.record(z.string(), z.strictObject({ photo: z.number(), emoticon: z.number(), link: z.number() })),
   addressTerms: z.record(z.string(), z.record(z.string(), z.number())),
@@ -93,6 +95,7 @@ const payloadSchema = z.strictObject({
   members: z.array(z.string()).min(2),
   period: z.strictObject({ start: z.string().regex(DAY), end: z.string().regex(DAY) }),
   chatStart: z.string().regex(DAY).optional(),
+  recapYear: z.number().int().min(2010).max(2100).optional(),
   cutoffAt: z.string().regex(ISO_KST),
   msgTotal: count,
   msgSent: count.min(1),
@@ -167,6 +170,10 @@ export function validatePayload(raw: unknown): { ok: true; payload: Payload } | 
   if (CONCEPT_KIND[p.concept] !== p.kind) return fail("concept·kind 불일치");
   // 대화 전체 첫 날은 분석 기간 시작보다 앞이어야 한다(같거나 뒤면 자른 기간이 아니다)
   if (p.chatStart !== undefined && p.chatStart >= p.period.start) return fail("chatStart가 기간 시작보다 앞이 아니다");
+  // v4.0 연말결산은 그해 안의 대화만이다
+  if (p.recapYear !== undefined && [p.period.start, p.period.end].some((d) => d.slice(0, 4) !== String(p.recapYear))) return fail("recapYear가 기간과 다르다");
+  const whole = p.stats.wholeSpan;
+  if (whole && (p.recapYear === undefined || whole.start > p.period.start || whole.end < p.period.end)) return fail("wholeSpan이 기간을 담지 않는다");
 
   const members = new Set(p.members);
   if (members.size !== p.members.length || p.members.some((n) => checkDisplayName(n) !== null)) {

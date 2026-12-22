@@ -26,6 +26,9 @@ describe("estimateCostUsd", () => {
     expect(estimateCostUsd(m, "claude-sonnet-5-5")).toBeCloseTo(2 + 10 + 2.5 + 0.1, 6);
     expect(estimateCostUsd(m, "claude-opus-5")).toBeCloseTo(5 + 25 + 6.25 + 0.5, 6);
     expect(estimateCostUsd(m, "claude-opus-4-8")).toBeCloseTo(5 + 25 + 6.25 + 0.5, 6);
+    // v4.0: 5.6은 5.5와 같은 단가(앞부분이 같은 claude-sonnet-5·claude-opus-5로 세지 않는다)
+    expect(estimateCostUsd(m, "claude-sonnet-5-6")).toBeCloseTo(2 + 10 + 2.5 + 0.1, 6);
+    expect(estimateCostUsd(m, "claude-opus-5-6")).toBeCloseTo(4 + 20 + 5 + 0.2, 6);
     // 날짜가 붙은 스냅샷 id도 같은 단가
     expect(estimateCostUsd(m, "claude-opus-5-5-20261101")).toBeCloseTo(29.2, 6);
   });

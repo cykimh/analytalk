@@ -4,6 +4,7 @@
 // 한 번에 한 문제: 리포트 속 실제 메시지(보낸 사람 자리는 '?')를 보여 주고 보기 중 하나를 누르면 바로 정답을 알린다 → [다음 문제] → 결과.
 // v3.18: 사이사이 기록 문제(칭호·버릇 1위·단짝·대화 지분)는 말풍선 대신 기록 카드(이모지 + 이름 + 기준 한 줄)를 보이고, 고른 뒤 화면 카드와 같은 값 한 줄을 알린다.
 // 결과는 점수와 칭호(quizVerdict), [결과 공유](공유 시트, 없으면 링크 복사)·[리포트 보기]·[다시 풀기]. 점수는 어디에도 보내지 않는다.
+// v4.0: 결과 아래 [우리 방도 해보기](초대 없이 여는 통계 체험 /try).
 // 움직임은 넣지 않는다(DESIGN.md). 정답·오답은 색만이 아니라 글자(정답·내 답)로도 알린다. 문제가 바뀌면 그 문제 제목으로 포커스를 옮긴다
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -170,6 +171,9 @@ export function QuizView({
             </p>
           )}
         </Paper>
+        <Link href="/try" className={buttonVariants({ variant: "outline", size: "lg", className: "md:min-w-64 md:justify-self-center" })}>
+          우리 방도 해보기
+        </Link>
       </PageFrame>
     );
   }

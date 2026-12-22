@@ -53,7 +53,7 @@ export function ReviewStep({
   busy: boolean;
   onBack: () => void;
   onCreate: () => void;
-  /** 분석 기간(최근 MAX_ANALYSIS_MONTHS개월) 앞이라 빼는 메시지 수. 0이면 대화 전체다 */
+  /** 분석 기간(최근 MAX_ANALYSIS_MONTHS개월, 연말결산이면 그해) 밖이라 빼는 메시지 수. 0이면 대화 전체다 */
   cut: number;
   /** 최근 5년에 두 사람 이상 말하지 않아 대화 전체로 만든 경우 */
   wholeFallback?: boolean;
@@ -86,7 +86,9 @@ export function ReviewStep({
         <Row
           label="기간"
           note={
-            cut > 0
+            payload.recapYear !== undefined
+              ? `${payload.recapYear}년 연말결산${cut > 0 ? `(다른 해 ${formatCount(cut)}개 메시지는 빼요)` : ""}`
+              : cut > 0
               ? `최근 ${MAX_ANALYSIS_MONTHS / 12}년(그 앞 ${formatCount(cut)}개 메시지는 빼요)`
               : wholeFallback
                 ? `최근 ${MAX_ANALYSIS_MONTHS / 12}년에는 두 사람 이상 말하지 않아서 대화 전체로 만들어요.`

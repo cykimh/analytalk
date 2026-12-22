@@ -5,6 +5,7 @@ import {
   expectNoHorizontalScroll,
   fakeTurnstile,
   login,
+  recapChat,
   recordOutgoing,
   textUpload,
   UNIQUE_SENTENCE,
@@ -250,6 +251,33 @@ test.describe("업로드 흐름", () => {
     await next(page).click();
     await expect(page.getByRole("heading", { name: "보낼 내용 확인" })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("방", { exact: true }).locator("..")).toContainText("애정 · 연애 상담사");
+  });
+
+  test("v4.0 결산 철 대화면 [2026년만 · 연말결산]을 고를 수 있고(기본은 전체), 고르면 그해 대화만 보낸다", async ({ page }) => {
+    await upload(page, textUpload("KakaoTalkChats.txt", recapChat()));
+    await next(page).click();
+    const range = page.getByRole("group", { name: "분석 기간" });
+    await expect(range.getByRole("radio", { name: "전체 · 최근 5년까지" })).toBeChecked();
+    await range.getByRole("radio", { name: "2026년만 · 연말결산" }).check();
+    await next(page).click();
+    await expect(page.getByRole("heading", { name: "보낼 내용 확인" })).toBeVisible({ timeout: 15_000 });
+    const period = page.getByText("기간", { exact: true }).locator("..");
+    await expect(period).toContainText("2026-02-03 ~ 2026-12-20");
+    await expect(period).toContainText("2026년 연말결산(다른 해 66개 메시지는 빼요)");
+    const p = await sentPayload(page);
+    const sent = JSON.parse(p.json) as { recapYear?: number; chatStart?: string; msgTotal: number };
+    expect([sent.recapYear, sent.chatStart, sent.msgTotal]).toEqual([2026, "2024-12-30", 113]);
+    expect(p.transcript).not.toMatch(/# 202[45]-/);
+  });
+
+  test("v4.0 결산 철이 아닌 대화에는 분석 기간 칸이 없고 페이로드에 recapYear도 없다", async ({ page }) => {
+    await upload(page, textUpload("KakaoTalkChats.txt", androidChat()));
+    await next(page).click();
+    await expect(page.getByRole("heading", { name: "방 종류와 말투" })).toBeVisible();
+    await expect(page.getByRole("group", { name: "분석 기간" })).toHaveCount(0);
+    await next(page).click();
+    await expect(page.getByRole("heading", { name: "보낼 내용 확인" })).toBeVisible({ timeout: 15_000 });
+    expect((await sentPayload(page)).json).not.toContain("recapYear");
   });
 
   test.describe("카카오톡 인앱 브라우저", () => {

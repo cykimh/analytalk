@@ -6,8 +6,9 @@ import Link from "next/link";
 import { SharedReport, type SharedReportData } from "@/components/episode/SharedReport";
 import { ogFacts } from "@/lib/og/facts";
 import { ogMetadata, requestOrigin } from "@/lib/og/metadata";
-import { demoNames, demoReport, demoStats } from "@/lib/demo/report";
+import { DEMO_RECAP_YEAR, demoNames, demoReport, demoStats } from "@/lib/demo/report";
 import { buildQuiz } from "@/lib/quiz/build";
+import { recapTitle } from "@/lib/recap/build";
 
 const view: SharedReportData = { concept: "group", tone: "fact", displayNames: demoNames, stats: demoStats, report: demoReport };
 
@@ -19,6 +20,7 @@ export default function DemoPage() {
   return (
     <SharedReport
       view={view}
+      recap={{ href: "/demo/recap", title: recapTitle(DEMO_RECAP_YEAR, "group") }}
       quiz={{ href: "/demo/quiz", count: buildQuiz(demoReport, demoStats).length }}
       notice={
         <div className="grid gap-1">
