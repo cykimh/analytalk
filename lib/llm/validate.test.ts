@@ -221,7 +221,7 @@ describe("validateReport", () => {
     );
     expect(r.content?.sections[0].paragraphs.map((p) => p.text)).toEqual([
       "민지는 \"집에서 쉬는 중\"이라고 답했어요",
-      "철수는 “영화 볼래? ⏎ 내일 저녁”이라고 물었어요",
+      "철수는 “영화 볼래? 내일 저녁”이라고 물었어요",
       "민지는 나는 철수가 제일 좋아라고 했어요",
       "철수는 내일 꼭 만나자라고 했어요",
       "답은 늘 \"좋아\"였고, 별명은 '저녁 8시 담당'이에요",
@@ -881,13 +881,31 @@ describe("validateReport", () => {
       "민지는 \"집에서 쉬는 중...!\"이라고 답했다.",
       // 연속한 두 메시지를 합쳤다(철수 m2 "영화 볼래?\n내일 저녁"은 한 메시지, m0 "오늘 뭐해?"와 m2를 합침)
       "철수는 \"오늘 뭐해? 영화 볼래?\"라고 물었다.",
-      // 글자 겹침 80% 이상(ㅋ과 ㅎ 한 글자 다름)
-      "민지는 \"집에서 쉬는 중 ㅎㅎ\"이라고 했다.",
     ];
     const r = run(report([sec("민지", texts.map((t, i) => para(`p${i + 1}`, t, ["e1"])), [ev("e1", "m1", "쉬는 중")], "민지")]));
     expect(r.content?.sections[0].paragraphs.map((p) => p.text)).toEqual(texts);
     expect(r.content?.checks).toMatchObject({ unquoted: 0, dropped_by: {} });
     expect(r.status).toBe("done");
+  });
+
+  it("v4.0.2: 본문에 옮겨 쓴 줄바꿈 표시(⏎)는 빈칸으로 바꾼다", () => {
+    const r = run(report([sec("민지", [para("p1", "철수는 “영화 볼래? ⏎ 내일 저녁”이라고 물었다.", ["e1"])], [ev("e1", "m1", "쉬는 중")], "민지")]));
+    expect(r.content?.sections[0].paragraphs[0].text).toBe("철수는 “영화 볼래? 내일 저녁”이라고 물었다.");
+    expect(r.content?.checks).toMatchObject({ unquoted: 0 });
+  });
+
+  it("v4.0.2: 한두 글자 고쳐 쓴 따옴표 대사는 따옴표를 두고 그 메시지의 실제 글자로 바꾼다", () => {
+    const r = run(
+      report([
+        sec("민지", [para("p1", "철수는 “영화 볼래? 내일 저역”이라고 물었다. 민지는 “집에서 쉬는 줌”이라고 했다.", ["e1"])], [ev("e1", "m1", "쉬는 중")], "민지"),
+      ]),
+    );
+    const text = r.content?.sections[0].paragraphs[0].text ?? "";
+    const said = [...text.matchAll(/“([^”]+)”/g)].map((m) => m[1]);
+    // 짧은 말(정규화 8자 미만)은 한 글자만 달라도 다른 말이라 바꾸지 않고 따옴표를 뗀다
+    expect(said).toEqual(["영화 볼래? 내일 저녁"]);
+    expect(text).toContain("민지는 집에서 쉬는 줌이라고 했다.");
+    expect(r.content?.checks).toMatchObject({ unquoted: 1, quote_snapped: 1 });
   });
 
   it("리뷰 I1: 뜻을 뒤집은 따옴표 대사(부정어를 더함·글자 순서를 바꿈)는 비슷해도 따옴표를 뗀다", () => {

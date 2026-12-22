@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesSpeech, normalizeQuote, originalSpan, OVERLAP_MIN, overlapRatio, SPEECH_SIMILARITY_MIN, speechSimilarity } from "./quoteMatch";
+import { closestSpeech, isSpeech, matchesSpeech, normalizeQuote, originalSpan, OVERLAP_MIN, overlapRatio, SPEECH_SIMILARITY_MIN, speechIndex, speechSimilarity } from "./quoteMatch";
 
 describe("normalizeQuote (v2.5: 따옴표 대사를 원문과 대 보기 전 정규화)", () => {
   it("공백·줄바꿈·문장부호·말줄임·물결·이모티콘 기호를 지우고 대소문자를 무시한다", () => {
@@ -123,5 +123,27 @@ describe("originalSpan (리뷰 minor 5: UTF-16 두 칸 글자)", () => {
     expect(originalSpan("𠀀𠀁 오늘 뭐해 진짜", normalizeQuote("오늘 뭐해"))).toBe("오늘 뭐해");
     expect(originalSpan("𝐀𝐁 오늘 뭐해", normalizeQuote("뭐해"))).toBe("뭐해");
     expect(originalSpan("오늘 𠀀 뭐해", normalizeQuote("𠀀 뭐해"))).toBe("𠀀 뭐해");
+  });
+});
+
+describe("closestSpeech(v4.0.2): 고쳐 쓴 대사를 실제 메시지의 글자로", () => {
+  const raw = ["어제 진짜 허리가 너무 아프네요 ㅠㅠ", "허리가 너무 아팠다 정말", "내일 운동 갈사람 손들어보자"];
+  const idx = [speechIndex(raw.map(normalizeQuote), raw)];
+  it("가장 비슷한 구간을 낱말 끝까지 넓혀 돌려준다", () => {
+    expect(isSpeech(normalizeQuote("허리가 너무 아프다 정말"), idx)).toBe(false);
+    expect(closestSpeech(normalizeQuote("허리가 너무 아프다 정말"), idx)).toBe("허리가 너무 아팠다 정말");
+    expect(closestSpeech(normalizeQuote("운동 갈사람 손들어라"), idx)).toBe("운동 갈사람 손들어보자");
+  });
+  it("비슷한 말이 없거나 뜻을 뒤집었으면 null, 원문이 없는 색인도 null", () => {
+    expect(closestSpeech(normalizeQuote("점심에 짜장면 먹었다"), idx)).toBeNull();
+    expect(closestSpeech(normalizeQuote("허리가 안 아팠다 정말"), idx)).toBeNull();
+    // 짧은 말은 한 글자만 달라도 다른 말이다
+    const short = ["머리가 아프다"];
+    expect(closestSpeech(normalizeQuote("허리가 아프다"), [speechIndex(short.map(normalizeQuote), short)])).toBeNull();
+    expect(closestSpeech(normalizeQuote("허리가 너무 아프다 정말"), [speechIndex(raw.map(normalizeQuote))])).toBeNull();
+  });
+  it("띄어 쓰지 않은 긴 글은 넓히지 않는다", () => {
+    const long = ["가나다라마바사아자차카타파하허리가너무아팠다정말가나다라마바사아자차카타파하"];
+    expect(closestSpeech(normalizeQuote("허리가너무아프다정말"), [speechIndex(long.map(normalizeQuote), long)])).toBe("허리가너무아팠다정말");
   });
 });

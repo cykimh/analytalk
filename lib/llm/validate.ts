@@ -54,7 +54,7 @@ import type { ChatStats } from "@/lib/stats/compute";
 import { resolveStat } from "@/lib/stats/paths";
 import { type Tone, TONES } from "./concepts";
 import { sanitizeNotes } from "./notes";
-import { matchesSpeech, normalizeQuote, OVERLAP_MIN, originalSpan, overlapRatio, type SpeechIndex, speechIndex } from "./quoteMatch";
+import { closestSpeech, isSpeech, normalizeQuote, OVERLAP_MIN, originalSpan, overlapRatio, type SpeechIndex, speechIndex } from "./quoteMatch";
 import {
   type Chemistry,
   DECLINED_TOPICS,
@@ -71,7 +71,7 @@ import {
 type Index = ReturnType<typeof payloadIndex>;
 type IndexLine = Index extends Map<string, infer L> ? L : never;
 type StoredSection = StoredReport["sections"][number];
-type Paragraph = Report["sections"][number]["paragraphs"][number];
+type Paragraph = StoredReport["sections"][number]["paragraphs"][number];
 
 export interface ValidateResult {
   status: "done" | "partial" | "safety" | "failed";
@@ -197,10 +197,10 @@ function corpusOf(idx: Index): Corpus {
       const lists = new Map<string, string[]>();
       for (const line of idx.values()) {
         const list = lists.get(line.sender) ?? [];
-        list.push(normalizeQuote(toNewlines(line.text)));
+        list.push(toNewlines(line.text));
         lists.set(line.sender, list);
       }
-      bySender = new Map(Array.from(lists, ([name, sent]) => [name, speechIndex(sent)]));
+      bySender = new Map(Array.from(lists, ([name, sent]) => [name, speechIndex(sent.map(normalizeQuote), sent)]));
     }
     return bySender;
   };
@@ -291,24 +291,37 @@ function speakersFor(masked: string, quotes: { start: number; end: number }[], i
  * 글 안의 인용(따옴표 대사)을 원문과 대 보고, 맞지 않는 인용은 따옴표 문자만 뗀다(v2.5). 고친 글과 뗀 인용 수를 돌려준다.
  * 인용이 든 문장에 멤버 이름이 나오면 그 멤버(들) 중 누군가의 메시지와, 없으면 아무 멤버의 메시지와 대 본다(Fix 3, 대 볼 멤버는 speakersFor).
  * 한 문장에 두 사람이 나오면 둘 중 누구의 말이든 맞으면 된다. 길이 하한은 없다(빈 칸만 든 것은 건너뛴다). owner는 사람 섹션 문단의 주인이다
+ * v4.0.2: 조금 고쳐 쓴 인용은 따옴표를 두고 속을 그 메시지의 실제 글자로 바꾼다(snapped)
  */
-function unquoteUnmatched(text: string, corpus: Corpus, members: string[], owner: string | null = null): { text: string; unquoted: number } {
+function unquoteUnmatched(
+  text: string,
+  corpus: Corpus,
+  members: string[],
+  owner: string | null = null,
+): { text: string; unquoted: number; snapped: number } {
   const { quotes, masked } = findQuotes(text);
   const ordered = [...quotes].sort((a, b) => a.start - b.start);
-  const wrong = ordered.filter((q, i) => {
+  // 고칠 인용: said가 null이면 원문에 없는 말(따옴표를 뗀다), 글이면 그 메시지의 실제 글자(속을 바꾼다)
+  const wrong = ordered.flatMap((q, i) => {
     const quote = toNewlines(q.quote).trim();
-    if (quote === "") return false;
+    if (quote === "") return [];
     const speakers = speakersFor(masked, ordered, i, members, owner);
     const nq = normalizeQuote(quote);
-    return !matchesSpeech(nq, speakers === null ? corpus.all() : corpus.of(speakers));
+    const sources = speakers === null ? corpus.all() : corpus.of(speakers);
+    if (isSpeech(nq, sources)) return [];
+    // 바꿔 넣는 글에 따옴표·줄바꿈이 있으면 글 속 따옴표 짝이 어긋난다
+    const said = closestSpeech(nq, sources)?.replace(/["“”＂]/g, "").replace(/\s+/g, " ").trim();
+    return [{ ...q, said: said ? said : null }];
   });
-  if (wrong.length === 0) return { text, unquoted: 0 };
-  // 따옴표는 모두 한 글자(UTF-16 한 칸)다. 뒤에서부터 떼어 앞쪽 자리가 밀리지 않게 한다
+  if (wrong.length === 0) return { text, unquoted: 0, snapped: 0 };
+  // 따옴표는 모두 한 글자(UTF-16 한 칸)다. 뒤에서부터 고쳐 앞쪽 자리가 밀리지 않게 한다
   let out = text;
   for (const q of [...wrong].sort((a, b) => b.start - a.start)) {
-    out = out.slice(0, q.start) + out.slice(q.start + 1, q.end - 1) + out.slice(q.end);
+    const inner = q.said === null ? out.slice(q.start + 1, q.end - 1) : out[q.start] + q.said + out[q.end - 1];
+    out = out.slice(0, q.start) + inner + out.slice(q.end);
   }
-  return { text: out, unquoted: wrong.length };
+  const snapped = wrong.filter((q) => q.said !== null).length;
+  return { text: out, unquoted: wrong.length - snapped, snapped };
 }
 
 /** report-30: 따옴표 밖의 '제일 먼저'·'가장 먼저'(붙여 쓴 것도)에서 최상급만 뗀다 */
@@ -366,6 +379,7 @@ function clean(text: string, max: number, stats: ChatStats, corpus: Corpus, memb
   const plain = trimFirstSuperlative(fixed.text);
   if (unstorable(plain.text, max, stats, members) !== null) return "";
   checks.unquoted += fixed.unquoted;
+  if (fixed.snapped > 0) checks.quote_snapped = (checks.quote_snapped ?? 0) + fixed.snapped;
   if (plain.trimmed > 0) checks.first_trimmed = (checks.first_trimmed ?? 0) + plain.trimmed;
   return plain.text;
 }
@@ -382,8 +396,8 @@ const cleanIcon = (icon: string) => {
 const ABOUT_FIXED = new Set(["pair", "group"]);
 const toNewlines = (text: string) => text.replaceAll(LINE_BREAK_MARK, "\n");
 
-/** 모델 글에 옮겨 쓴 묶음 경계(앞뒤 빈칸 포함). 빈칸 하나로 바꾼다(v3.6) */
-const LEAKED_SEP = new RegExp(`[ \\t]*${BUNDLE_SEP.trim()}[ \\t]*`, "gu");
+/** 모델 글에 옮겨 쓴 묶음 경계와 줄바꿈 표시 ⏎(v4.0.2)(앞뒤 빈칸 포함). 빈칸 하나로 바꾼다(v3.6) */
+const LEAKED_SEP = new RegExp(`[ \\t]*[${BUNDLE_SEP.trim()}${LINE_BREAK_MARK.trim()}][ \\t]*`, "gu");
 
 /**
  * {{stat:경로}}의 점(.)으로 나뉜 조각 중 범례 기호와 같은 것을 그 표시 이름으로 바꾼다.
@@ -739,8 +753,9 @@ export function validateReport(
         return [];
       }
       checks.unquoted += fixed.unquoted;
+      if (fixed.snapped > 0) checks.quote_snapped = (checks.quote_snapped ?? 0) + fixed.snapped;
       if (plain.trimmed > 0) checks.first_trimmed = (checks.first_trimmed ?? 0) + plain.trimmed;
-      return [{ ...p, text, evidence_ids: p.evidence_ids.filter((id) => verified.has(id)) }];
+      return [{ key: p.key, text, evidence_ids: p.evidence_ids.filter((id) => verified.has(id)) }];
     });
     // 남는 문단이 쓰는 근거만 몫을 센다(고아 근거는 버린다)
     const used = new Set(paragraphs.flatMap((p) => p.evidence_ids));

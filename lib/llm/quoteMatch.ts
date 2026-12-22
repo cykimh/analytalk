@@ -106,17 +106,19 @@ const addsFlip = (nq: string, window: string) => FLIPS.some((t) => countOf(nq, t
 /** 한 사람이 보낸 메시지(정규화본, 보낸 순서)와 그것을 이어 붙인 글. 이어 붙인 글에서 메시지 경계를 찾으려고 시작 위치를 둔다 */
 export interface SpeechIndex {
   sent: readonly string[];
+  /** 같은 순서의 원문(정규화하기 전). 고쳐 쓴 대사를 실제 글자로 바꿀 때만 쓴다(closestSpeech) */
+  raw?: readonly string[];
   joined: string;
   starts: number[];
 }
-export function speechIndex(sent: readonly string[]): SpeechIndex {
+export function speechIndex(sent: readonly string[], raw?: readonly string[]): SpeechIndex {
   const starts: number[] = [];
   let at = 0;
   for (const m of sent) {
     starts.push(at);
     at += m.length;
   }
-  return { sent, joined: sent.join(""), starts };
+  return { sent, raw, joined: sent.join(""), starts };
 }
 /** 이어 붙인 글의 pos가 든 메시지 번호(빈 메시지는 건너뛴다) */
 function messageAt(starts: number[], pos: number): number {
@@ -134,7 +136,7 @@ function messageAt(starts: number[], pos: number): number {
  * quote 전체를 메시지의 어느 구간으로 바꾸는 최소 편집 수(앞뒤는 공짜, Sellers). limit보다 큰 줄이 나오면 그만둔다.
  * limit 이하인 끝 위치마다 편집 수와 그 구간을 돌려준다(뜻 뒤집기 검사에 구간이 필요하다)
  */
-function alignments(q: string, m: string, limit: number): { d: number; window: string }[] {
+function alignments(q: string, m: string, limit: number): { d: number; window: string; from: number; to: number }[] {
   const cols = m.length + 1;
   let dPrev = new Int32Array(cols);
   let sPrev = new Int32Array(cols);
@@ -165,8 +167,8 @@ function alignments(q: string, m: string, limit: number): { d: number; window: s
     [dPrev, dCur] = [dCur, dPrev];
     [sPrev, sCur] = [sCur, sPrev];
   }
-  const out: { d: number; window: string }[] = [];
-  for (let j = 0; j < cols; j++) if (dPrev[j] <= limit) out.push({ d: dPrev[j], window: m.slice(sPrev[j], j) });
+  const out: { d: number; window: string; from: number; to: number }[] = [];
+  for (let j = 0; j < cols; j++) if (dPrev[j] <= limit) out.push({ d: dPrev[j], window: m.slice(sPrev[j], j), from: sPrev[j], to: j });
   return out;
 }
 
@@ -181,15 +183,19 @@ export function speechSimilarity(nq: string, nm: string): number {
 const WANT = new Int32Array(65_536);
 const HAVE = new Int32Array(65_536);
 
-/** 정규화한 quote가 sources(보낸 사람마다 SpeechIndex, 또는 한 사람의 정규화한 메시지 목록) 어딘가의 같은 말인가 */
-function fuzzyMatch(nq: string, sources: readonly SpeechIndex[]): boolean {
+/** 비슷한 말을 찾은 곳: source의 k번째 메시지, 정규화한 글자 구간 [from, to) */
+type Close = { d: number; source: SpeechIndex; k: number; from: number; to: number };
+/** 정규화한 quote가 sources 어딘가의 비슷한 말이면 그 자리. best면 편집 수가 가장 적은 곳, 아니면 처음 맞은 곳. 없으면 null */
+function fuzzyFind(nq: string, sources: readonly SpeechIndex[], best: boolean): Close | null {
   const limit = Math.floor(nq.length * (1 - SPEECH_SIMILARITY_MIN) + 1e-9);
-  if (limit === 0) return false;
+  if (limit === 0) return null;
+  let found: Close | null = null;
   const need = nq.length - limit;
   for (let k = 0; k < nq.length; k++) WANT[nq.charCodeAt(k)]++;
   try {
     for (const source of sources) {
-      for (const m of source.sent) {
+      for (let at = 0; at < source.sent.length; at++) {
+        const m = source.sent[at];
         // 메시지가 quote의 0.8배보다 짧으면 편집 수가 이미 한도를 넘는다
         if (m.length < need) continue;
         // 맞춘 글자가 need개 이상이어야 하므로 글자 수 표로 먼저 거른다
@@ -200,10 +206,14 @@ function fuzzyMatch(nq: string, sources: readonly SpeechIndex[]): boolean {
         }
         for (let k = 0; k < m.length; k++) HAVE[m.charCodeAt(k)] = 0;
         if (shared < need) continue;
-        if (alignments(nq, m, limit).some((a) => !addsFlip(nq, a.window))) return true;
+        for (const a of alignments(nq, m, limit)) {
+          if ((found !== null && a.d >= found.d) || addsFlip(nq, a.window)) continue;
+          found = { d: a.d, source, k: at, from: a.from, to: a.to };
+          if (!best) return found;
+        }
       }
     }
-    return false;
+    return found;
   } finally {
     for (let k = 0; k < nq.length; k++) WANT[nq.charCodeAt(k)] = 0;
   }
@@ -215,13 +225,38 @@ function fuzzyMatch(nq: string, sources: readonly SpeechIndex[]): boolean {
  * SPEECH_SIMILARITY_MIN 이상이고 뜻을 뒤집는 글자(FLIPS)를 더하지 않았으면 맞다. 빈 quote(문장부호·이모티콘뿐)는 맞는 것으로 본다
  */
 export function matchesSpeech(nq: string, sources: readonly string[] | readonly SpeechIndex[]): boolean {
-  if (nq === "") return true;
   const indexes: readonly SpeechIndex[] =
     sources.length > 0 && typeof sources[0] === "string" ? [speechIndex(sources as readonly string[])] : (sources as readonly SpeechIndex[]);
+  return isSpeech(nq, indexes) || fuzzyFind(nq, indexes, false) !== null;
+}
+
+/** 원문 그대로인가(정규화한 글자로): 메시지 하나나 연속한 두세 메시지를 이어 붙인 것의 부분 문자열. 빈 quote는 맞는 것으로 본다 */
+export function isSpeech(nq: string, indexes: readonly SpeechIndex[]): boolean {
+  if (nq === "") return true;
   for (const { joined, starts } of indexes) {
     for (let at = joined.indexOf(nq); at >= 0; at = joined.indexOf(nq, at + 1)) {
       if (messageAt(starts, at + nq.length - 1) - messageAt(starts, at) <= 2) return true;
     }
   }
-  return fuzzyMatch(nq, indexes);
+  return false;
+}
+
+/** 낱말 가운데에서 끊긴 구간을 띄어쓰기까지 넓히는 글자 수 상한. 넘으면(띄어 쓰지 않은 긴 글) 넓히지 않는다 */
+const WORD_REACH = 8;
+/** 고쳐 쓴 대사를 원문으로 바꿀 글자 수 하한(정규화한 글자). 짧은 말은 한 글자만 달라도 다른 말이다('허리가 아프다' ↔ '머리가 아프다') */
+export const SNAP_MIN = 8;
+/**
+ * v4.0.2: 원문 그대로는 아니지만 비슷한 대사(고쳐 쓴 말)를 그 메시지의 실제 글자로. 가장 비슷한 구간을 낱말 끝까지 넓혀 돌려준다.
+ * 비슷한 말이 없거나 SNAP_MIN자보다 짧으면 null(따옴표를 뗀다). report-44 실측에서 따옴표 65개 중 4개가 한두 글자씩 고쳐 쓴 말이었다
+ */
+export function closestSpeech(nq: string, indexes: readonly SpeechIndex[]): string | null {
+  const hit = nq.length < SNAP_MIN ? null : fuzzyFind(nq, indexes, true);
+  const text = hit?.source.raw?.[hit.k];
+  if (!hit || text === undefined || hit.to <= hit.from) return null;
+  const map = normalizeWithMap(text);
+  const start = map.start[hit.from];
+  const end = map.end[hit.to - 1];
+  const before = /\S*$/.exec(text.slice(0, start))![0].length;
+  const after = /^\S*/.exec(text.slice(end))![0].length;
+  return text.slice(before <= WORD_REACH ? start - before : start, after <= WORD_REACH ? end + after : end);
 }

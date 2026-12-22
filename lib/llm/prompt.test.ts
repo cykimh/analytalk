@@ -238,8 +238,8 @@ describe("CONCEPTS·TONES", () => {
       // report-32: 애정·위로는 제 꼬리(SOFT_COMMON)로 같은 규칙을 말한다
       expect(line, t).toContain(
         t === "love" || t === "warm"
-          ? "틀려도 좋은 것은 판정뿐이다: 멤버가 겪은 일(결혼·출산·이직)과 누가 한 말인지, 몇 번 했는지는 대화에 보인 대로만 쓴다."
-          : "틀려도 좋은 것은 판정뿐이다: 결혼·출산·이직처럼 멤버가 겪은 일과 누가 한 말인지는 대화에서 그 사람의 것으로 보인 것만 쓴다.",
+          ? "틀려도 좋은 것은 판정뿐이다: 멤버가 겪은 일(결혼·출산·이직), 경기·약속의 결과, 언제 있었는지, 누가 한 말인지, 몇 번 했는지는 대화에 보인 대로만 쓴다."
+          : "틀려도 좋은 것은 판정뿐이다: 결혼·출산·이직처럼 멤버가 겪은 일, 경기·약속의 결과, 언제 있었는지, 누가 한 말인지는 대화에 보인 것만 쓴다.",
       );
       expect(line.endsWith("예시와 구성 줄의 (예: …)는 모양만 보여 준다: 그 문장·비유·판정 문구를 헤드라인·제목·문단에 그대로 옮기지 않고 이 방 대화의 장면과 말로 새로 짓는다."), t).toBe(true);
       // report-32: 명대사 고르는 법은 사람 호출의 따로 한 줄(줄 그대로·m번호, 기간 전체에서 되풀이한 말이나 방이 크게 반응한 말)
@@ -507,7 +507,7 @@ describe("buildRequest", () => {
   });
 
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-44");
+    expect(PROMPT_VERSION).toBe("2026-12-report-45");
   });
 
   it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -742,7 +742,9 @@ describe("buildRequest", () => {
     expect(s).toContain("다봄");
     expect(s).toContain("리포트 한 편");
     expect(s).toContain("3인칭");
-    expect(s).toContain("보인 장면은 인용으로, 판정은 과감하게. 틀려도 좋다.");
+    expect(s).toContain("보인 장면은 인용으로, 판정은 과감하게. 판정은 틀려도 좋다. 사실은 적힌 만큼만.");
+    // report-45: 세지 않은 횟수·결과·날짜를 지어내지 않는다
+    for (const w of ["코드가 세지 않은 횟수·빠르기·사람 수·순위는", "headline·dek·제목도 같다", "결과(이겼다·졌다·갔다·취소됐다)는 그 말이 적힌 줄이 있을 때만", "날짜 헤더가 다른 일은 한날의 일로 묶지 않는다"]) expect(s).toContain(w);
     expect(s).not.toContain("속마음은 추측 안 해");
     expect(s).toContain("참여자는 <members>에 있는 사람뿐이다. 목록에 없는 사람은 대화에 이름이 나와도 분석·평가하지 않는다.");
     expect(s).toContain("멤버의 성적 지향을 단정하거나 추측해 붙이기(공유 링크로 퍼진다). 대화에 나온 이야기를 그대로 전하는 것은 된다.");
