@@ -120,7 +120,10 @@ export async function renderRecapCard(key: string): Promise<Blob> {
 
 /** 연말결산 한 장(v4.1, RecapPoster): 화면 밖에 432×768로 놓인 것을 1080×1920으로 그린다 */
 export async function renderRecapPoster(): Promise<Blob> {
-  const el = document.querySelector<HTMLElement>("[data-recap-poster]");
+  // 결산 화면은 마지막 장면 가까이 와서야 한 장을 그려 둔다. 끝으로 넘기자마자 누르면 아직 없으므로 잠깐(2초까지) 기다린다
+  const find = () => document.querySelector<HTMLElement>("[data-recap-poster]");
+  for (let i = 0; i < 40 && !find(); i++) await new Promise((r) => setTimeout(r, 50));
+  const el = find();
   if (!el) throw new Error("poster not found");
   await document.fonts.ready;
   return render(el, undefined, 2.5);
