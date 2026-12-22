@@ -106,7 +106,7 @@ describe("prepareCases", () => {
     expect(cases.map((c) => `${c.tone}/${c.model}`)).toEqual(PICKABLE_TONES.flatMap((t) => models.map((m) => `${t}/${m}`)));
     expect(cases.every((c) => c.label === "group-1-injection" && c.concept === "group" && c.injection)).toBe(true);
     expect(cases.every((c, i) => c.payload.tone === cases[i].tone)).toBe(true);
-  }, 30_000);
+  });
   it("페이로드는 모델 예산마다 따로 만든다: Sonnet이 Opus보다 많이 보낸다", () => {
     const cases = prepareCases(files, [parsed], models, ["fact"]);
     const [sonnet, opus] = cases;

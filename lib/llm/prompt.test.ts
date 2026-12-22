@@ -634,7 +634,7 @@ describe("buildRequest", () => {
     expect(cards).not.toContain("+ 인정 1");
     expect(cards).not.toContain("마지막 문단은 그래도 인정할 점");
     expect(cards).toContain("잔소리에 하나·둘·셋 번호를 매기지 않고, 사람마다 같은 맺음말로 섹션을 닫지 않는다.");
-  }, 30_000); // 말투 × 호출마다 프롬프트를 통째로 만든다 — CI 러너에서 5초를 넘긴다(로컬 1~2초)
+  });
 
   it("v3.3 별명 칩: system이 persona.title(2~14자)을 알리고 스키마 페르소나 맨 앞에 title이 있다", () => {
     const s = systemOf(buildRequest(payload()));
@@ -1038,7 +1038,7 @@ describe("buildRequest", () => {
     expect(ins(warm, "intro")).toMatch(/- care_open 「학급 개요」: /);
     expect(ins(warm, "outro")).toMatch(/- care_letter 「담임의 편지」: /);
     expect(allIns(warm).join("\n")).not.toContain("rec_");
-  }, 30_000);
+  });
 
   it("마무리 구성(잔소리·편지·클로징)만 멤버를 이름으로 불러 말을 건다: '우리' 없이, 한쪽 편 없이, 질문으로 끝내지 않는다", () => {
     const closing = { fact: "nag_last", warm: "care_letter", show: "show_close" } as const;
@@ -1179,7 +1179,7 @@ describe("buildRequest", () => {
         }
       }
     }
-  }, 30_000);
+  });
 
   it("마감 어림(v2.5, v3.3, v3.15): 출력 120 tok/s·첫 토큰 25초·생각 2,500토큰. ①의 출력 창은 230초, 나머지는 205초이고, 개인별 호출 하나(2명 + 그 밖의 12명)도 창 안이다", () => {
     expect(DEADLINE_ESTIMATE).toEqual({
@@ -1408,7 +1408,7 @@ describe("buildRequest", () => {
     const bodies = PICKABLE_TONES.flatMap((t) => [payload("couple", t), payload("group", t), bigPayload(t), hugePayload(t), longPair(t)].flatMap(allIns));
     const longest = Math.max(...bodies.map((b) => b.length));
     expect((systemOf(buildRequest(payload())).length + longest) * TOKENS_PER_CHAR).toBeLessThanOrEqual(PROMPT_RESERVE_TOKENS);
-  }, 30_000);
+  });
 
   it("지시 자리: system이면 messages 2개(마지막이 role system), user면 messages 1개에 글 블록 2개(데이터 뒤)", () => {
     const asSystem = requestMessages("DATA", "지시", "system");
