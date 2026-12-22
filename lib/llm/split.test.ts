@@ -113,6 +113,21 @@ describe("v3.3 개인별 호출 n개 돌리고 합치기", () => {
     expect(c.checks?.off_stage).toBe(3);
   });
 
+  it("사람 카드의 about이 별명이거나 group이면, 그 호출에서 카드가 없는 사람이 하나일 때만 그 사람의 카드로 본다", async () => {
+    const calls = buildRequests(payload);
+    const run = async (abouts: (string | null)[]) => {
+      const replies = Object.fromEntries(calls.slice(1, -1).map((c, k) => [c.part, whole(JSON.stringify(reportJson({ ...blank, sections: c.people.map((n, i) => ({ ...person(n), about: (k === 0 && abouts[i]) || n })) })))]));
+      const { client } = fakeAnthropic(staged(payload, { ...replies, intro: whole(JSON.stringify(reportJson({ sections: [block("nag_open")] }))), outro: whole(JSON.stringify(reportJson({ ...blank, sections: [block("nag_last")] }))) }));
+      const merged = mergeReportCalls(payload, await runReportCalls(client, calls, { deadlineAt: Date.now() + 60_000, now: Date.now, retryWindowMs: 60_000, onNotes: () => {} }));
+      return merged.content!.sections.filter((x) => calls[1].people.some((n) => x.title === `${n} 카드`)).map((x) => [x.about, !!x.persona]);
+    };
+    const [a, b] = calls[1].people;
+    expect(await run([null, "별명이"])).toEqual([[a, true], [b, true]]);
+    expect(await run(["group", null])).toEqual([[a, true], [b, true]]);
+    // 둘 다 모르면 누구 것인지 알 수 없어 그대로 둔다
+    expect((await run(["별명이", "딴별명"])).every(([about]) => about === "group")).toBe(true);
+  });
+
   it("스키마에 못 맞춰 멈춘 호출(Sonnet 5.6)은 끝난 섹션만 살리고, 길이 초과(max_tokens)가 아니라 invalid_output으로 남긴다", async () => {
     const calls = buildRequests(payload);
     const cut = (stop: string) => whole(JSON.stringify(reportJson({ ...blank, sections: calls[1].people.map((n) => person(n)) })).slice(0, -2), { stop });

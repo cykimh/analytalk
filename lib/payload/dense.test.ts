@@ -171,11 +171,11 @@ describe("같은 글 반복 접기", () => {
 
 describe("비밀번호가 든 대화", () => {
   it("transcript에는 [비번]만 있고 maskCounts.password가 센다", () => {
-    const rows: Raw[] = [["A", kst(2026, 1, 1, 9), "범스바 비번 120958*"], ["B", kst(2026, 1, 1, 9, 5), "도어락 4521# 야"], ["A", kst(2026, 1, 1, 9, 6), "2024년 12000원"]];
+    const rows: Raw[] = [["A", kst(2026, 1, 1, 9), "아지트 비번 907315*"], ["B", kst(2026, 1, 1, 9, 5), "도어락 4521# 야"], ["A", kst(2026, 1, 1, 9, 6), "2024년 12000원"]];
     const p = build(chat(rows), 10_000);
-    expect(p.transcript).not.toContain("120958");
+    expect(p.transcript).not.toContain("907315");
     expect(p.transcript).not.toContain("4521");
-    expect(p.transcript).toContain("범스바 비번 [비번]");
+    expect(p.transcript).toContain("아지트 비번 [비번]");
     expect(p.transcript).toContain("2024년 12000원");
     expect(p.maskCounts.password).toBe(2);
     expect(validatePayload(p).ok).toBe(true);

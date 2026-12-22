@@ -275,6 +275,11 @@ export function mergeReportCalls(payload: Payload, results: CallResult[]): Merge
       const name = aboutName(s.about);
       return name === null || name === s.about ? s : { ...s, about: name };
     });
+    // v4.0.1: 모델이 about에 별명을 적으면(2026-12-22 실측) 사람 카드가 방 섹션으로 바뀌고 페르소나가 빠졌다.
+    // 그 호출이 맡은 사람 중 카드가 없는 사람이 하나, 주인을 못 찾은 사람 카드도 하나면 그 사람의 카드다
+    const left = x.call.people.filter((n) => !named.some((s) => s.about === n));
+    const lost = named.filter((s) => stageOf.get(s.part) === "people" && !members.has(s.about) && s.persona);
+    if (left.length === 1 && lost.length === 1) named[named.indexOf(lost[0])] = { ...lost[0], about: left[0] };
     const kept = named.filter((s) => {
       const stage = stageOf.get(s.part);
       const person = x.call.stages.includes("people") && members.has(s.about);
