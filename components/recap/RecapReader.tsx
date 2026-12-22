@@ -9,6 +9,8 @@ import { blocking, PageFrame, PageState } from "@/components/episode/PageState";
 import { ShareButton } from "@/components/episode/SharePanel";
 import { useConversation } from "@/components/episode/useConversation";
 import { buildRecap } from "@/lib/recap/build";
+import { topPeople } from "@/components/stats/format";
+import { RecapStage } from "./RecapStage";
 import { RecapEmpty, RecapView } from "./RecapView";
 
 export function RecapReader({ id }: { id: string }) {
@@ -17,7 +19,7 @@ export function RecapReader({ id }: { id: string }) {
   useDoneAlert(id, c?.report.status ?? "");
   const recap = useMemo(() => (c ? buildRecap(c.stats) : null), [c]);
   if (!c || blocking(error, true)) return <PageState error={error} onReload={reload} />;
-  return (
+  const page = (
     <PageFrame width="page">
       <nav className="-mb-5 flex items-center justify-between gap-3">
         <Link href={`/c/${id}`} className="inline-flex min-h-11 items-center text-base text-ink-soft underline-offset-4 hover:underline">
@@ -27,5 +29,17 @@ export function RecapReader({ id }: { id: string }) {
       </nav>
       {recap ? <RecapView recap={recap} stats={c.stats} concept={c.concept} link={false} /> : <RecapEmpty />}
     </PageFrame>
+  );
+  if (!recap) return page;
+  return (
+    <RecapStage
+      recap={recap}
+      people={topPeople(c.stats, 8).people}
+      pair={c.concept === "couple"}
+      link={false}
+      share={<ShareButton id={id} conversation={c} onChanged={reload} />}
+    >
+      {page}
+    </RecapStage>
   );
 }

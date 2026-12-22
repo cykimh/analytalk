@@ -39,6 +39,11 @@ export interface Recap {
   topHour: number | null;
   /** '누가 더 ___?' 칭호. 한 해만 센 통계가 있을 때만(없으면 빈 목록) */
   titles: TitleCard[];
+  // ── v4.1 넘겨 보는 결산(components/recap/RecapDeck)이 쓰는 것
+  /** 1~12월 × 1일부터 그달 끝 날까지. 기록이 시작하기 전이거나 아직 오지 않은 날은 null */
+  calendar: (number | null)[][];
+  /** 시각(0~23)마다 메시지 수. topHour와 같은 조건 */
+  hours: number[] | null;
 }
 
 /** 마지막 메시지 날짜(KST YYYY-MM-DD)로 결산할 해: 10~12월이면 그해, 1~2월이면 지난해, 그 밖에는 null */
@@ -128,6 +133,12 @@ export function buildRecap(stats: ChatStats, opts: { year?: number; yearStats?: 
   const before = first < `${year - 1}-01-01` ? sum(all.filter((d) => d.startsWith(`${year - 1}-`) && d.slice(5) <= until).map((d) => stats.dailyCounts[d])) : 0;
 
   const exact = opts.yearStats ?? (onlyIn(year, stats) ? stats : null);
+  const calendar = Array.from({ length: 12 }, (_, m) =>
+    Array.from({ length: new Date(Date.UTC(year, m + 1, 0)).getUTCDate() }, (_, d) => {
+      const day = `${year}-${String(m + 1).padStart(2, "0")}-${String(d + 1).padStart(2, "0")}`;
+      return day < first || day > last ? null : (stats.dailyCounts[day] ?? 0);
+    }),
+  );
   return {
     year,
     from: days[0],
@@ -144,6 +155,8 @@ export function buildRecap(stats: ChatStats, opts: { year?: number; yearStats?: 
     lastYear: before > 0 ? { before, now: total, until } : null,
     topHour: exact ? peakHour(exact.hourHistogram) : null,
     titles: exact ? titleCards(exact) : [],
+    calendar,
+    hours: exact ? Array.from({ length: 24 }, (_, h) => exact.hourHistogram[h] ?? 0) : null,
   };
 }
 

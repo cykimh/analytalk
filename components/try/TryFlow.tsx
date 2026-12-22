@@ -6,12 +6,13 @@
 import Link from "next/link";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { PageFrame } from "@/components/episode/PageState";
+import { RecapStage } from "@/components/recap/RecapStage";
 import { RecapView } from "@/components/recap/RecapView";
 import { Highlight } from "@/components/scrap/Highlight";
 import { Paper } from "@/components/scrap/Paper";
 import { tapeAt } from "@/components/scrap/tilt";
 import { personColor } from "@/components/stats/charts";
-import { formatCount } from "@/components/stats/format";
+import { formatCount, topPeople } from "@/components/stats/format";
 import { HighlightCards } from "@/components/stats/HighlightCards";
 import { KpiPolaroids } from "@/components/stats/KpiPolaroids";
 import { StatsDashboard } from "@/components/stats/StatsDashboard";
@@ -36,12 +37,12 @@ const errorText = (error: unknown) => (error instanceof Error && error.message ?
 export function TryResult({ stats, recap, invited, onReset }: Result & { invited: boolean; onReset: () => void }) {
   const pair = Object.keys(stats.byPerson).length <= 2;
   const people = Object.keys(stats.byPerson).length;
-  // 단계가 바뀌면 제목으로 포커스를 옮긴다(StepFrame과 같다). 화면은 맨 위부터 보인다
+  // 단계가 바뀌면 제목으로 포커스를 옮긴다(StepFrame과 같다). 화면은 맨 위부터 보인다. 결산이 있으면 넘겨 보는 결산이 덮으며 포커스를 가져간다
   useEffect(() => {
     document.getElementById("recap-title")?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }, []);
-  return (
+  const page = (
     <PageFrame width="page">
       <nav className="-mb-5">
         <button type="button" onClick={onReset} className="inline-flex min-h-11 items-center text-base text-ink-soft underline-offset-4 hover:underline">
@@ -84,6 +85,12 @@ export function TryResult({ stats, recap, invited, onReset }: Result & { invited
         </div>
       </Paper>
     </PageFrame>
+  );
+  if (!recap) return page;
+  return (
+    <RecapStage recap={recap} people={topPeople(stats, 8).people} pair={pair} link={false}>
+      {page}
+    </RecapStage>
   );
 }
 

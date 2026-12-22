@@ -991,6 +991,11 @@ test.describe("AI 리포트", () => {
 
       await page.getByRole("complementary", { name: "연말결산" }).getByRole("link", { name: "결산 보기" }).click();
       await expect(page).toHaveURL(`/c/${ID}/recap`);
+      // v4.1: 넘겨 보는 결산이 먼저 덮는다. 마지막 장면에는 링크 보내기 대신 같은 [공유] 팝업
+      const deck = page.getByRole("region", { name: "2026 우리 둘 결산", exact: true });
+      await expect(deck).toBeFocused();
+      await expect(deck.getByRole("button", { name: "공유" })).toHaveCount(1);
+      await page.getByRole("button", { name: "카드로 보기 ✕" }).click();
       await expect(page.getByRole("heading", { level: 1, name: "2026 우리 둘 결산" })).toBeVisible();
       // 이 주소는 초대 코드가 있어야 열려서 [결산 링크 보내기]가 없다. 보내기는 [공유] 팝업에서
       await expect(page.getByRole("button", { name: "결산 링크 보내기" })).toHaveCount(0);

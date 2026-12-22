@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import nextConfig from "@/next.config";
 
 describe("OG 글꼴 묶음(리뷰 I4)", () => {
-  it("글꼴 woff 두 개와 라이선스가 저장소 안에 있다", () => {
-    for (const f of ["Pretendard-Regular.subset.woff", "Pretendard-Bold.subset.woff", "LICENSE.txt"]) {
+  it("글꼴 woff 세 개와 라이선스가 저장소 안에 있다", () => {
+    for (const f of ["Pretendard-Regular.subset.woff", "Pretendard-Bold.subset.woff", "Pretendard-Black.subset.woff", "LICENSE.txt"]) {
       expect(existsSync(join(process.cwd(), "lib/og/fonts", f)), f).toBe(true);
     }
   });

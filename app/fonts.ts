@@ -29,3 +29,18 @@ export const pretendardBold = localFont({
   declarations: [{ prop: "font-family", value: "pretendard" }],
   variable: "--font-pretendard-bold",
 });
+
+/**
+ * 같은 글꼴의 900(v4.1). 넘겨 보는 연말결산(components/recap/deck.css)의 큰 글자만 쓴다. 미리 받지 않아서 결산을 열 때만 받는다.
+ * html에 달지 않고 결산 화면(RecapDeck)이 이 모듈을 부르는 것으로 @font-face가 들어온다
+ */
+export const pretendardBlack = localFont({
+  src: "../node_modules/pretendard/dist/web/static/woff2-subset/Pretendard-Black.subset.woff2",
+  weight: "900",
+  style: "normal",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false,
+  declarations: [{ prop: "font-family", value: "pretendard" }],
+  variable: "--font-pretendard-black",
+});

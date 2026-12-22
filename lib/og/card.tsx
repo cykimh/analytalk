@@ -16,11 +16,12 @@ export const OG_CACHE_CONTROL = "public, max-age=300, s-maxage=300";
 // 저장소 안의 사본(lib/og/fonts, SIL OFL 1.1 — LICENSE.txt 같이). node_modules의 심볼릭 링크는 배포 묶음에 안 들어갈 수 있다
 const FONT_DIR = join(process.cwd(), "lib/og/fonts");
 
-let fonts: Promise<[Buffer, Buffer]> | undefined;
+let fonts: Promise<[Buffer, Buffer, Buffer]> | undefined;
 function loadFonts() {
   fonts ??= Promise.all([
     readFile(join(FONT_DIR, "Pretendard-Regular.subset.woff")),
     readFile(join(FONT_DIR, "Pretendard-Bold.subset.woff")),
+    readFile(join(FONT_DIR, "Pretendard-Black.subset.woff")),
   ]);
   return fonts;
 }
@@ -84,19 +85,63 @@ export function ogImage(facts: OgFacts): Promise<ImageResponse> {
   });
 }
 
-/** 연말결산 미리보기(v4.0). 숫자만 있고 이름은 없다(RecapOgFacts) */
-export function recapOgImage(facts: RecapOgFacts): Promise<ImageResponse> {
-  return scrapImage({
-    kicker: "analytalk · 코드가 센 우리 방 숫자",
-    title: facts.title,
-    chip: "올해의 수다왕은 누구?",
-    polaroids: [
-      { value: ko(facts.total), unit: "개", caption: "올해 메시지" },
-      { value: ko(facts.activeDays), unit: "일", caption: "대화한 날" },
-      { value: ko(facts.streak), unit: "일", caption: "최장 연속" },
-    ],
-    badge: { label: "시끄러운 달", value: `${facts.topMonth}월` },
-  });
+const RECAP_YEAR_COLORS = ["#5b8cff", "#22d3a6", "#ffd84d", "#ff5fa2"] as const;
+const RECAP_BUBBLES = [
+  { text: "ㅋㅋㅋㅋㅋ", bg: "#5b8cff", right: 56, top: 48, rotate: 5, radius: "40px 40px 10px 40px" },
+  { text: "수다왕은 누구?", bg: "#ff5fa2", right: 118, top: 176, rotate: -4, radius: "40px 40px 40px 10px" },
+  { text: "ㅇㅇ ㄱㄱ", bg: "#ffd84d", right: 300, top: 306, rotate: 4, radius: "40px 40px 10px 40px" },
+] as const;
+
+/** 연말결산(v4.1): 넘겨 보는 결산의 표지와 같은 모습. 어두운 잉크 바탕, 해마다 색이 다른 숫자, 말풍선, 아래에 숫자 넷. 이름은 없다 */
+export async function recapOgImage(facts: RecapOgFacts): Promise<ImageResponse> {
+  const [, bold, black] = await loadFonts();
+  const [year, ...rest] = facts.title.split(" ");
+  const cells = [
+    ["올해 메시지", `${ko(facts.total)}개`],
+    ["떠든 날", `${ko(facts.activeDays)}일`],
+    ["최장 연속", `${ko(facts.streak)}일`],
+    ["시끄러운 달", `${facts.topMonth}월`],
+  ];
+  return new ImageResponse(
+    (
+      <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: "100%", height: "100%", padding: "44px 64px 48px", background: "#0b1020", color: "#ffffff", fontFamily: "Pretendard", position: "relative" }}>
+        {RECAP_BUBBLES.map((b) => (
+          <div
+            key={b.text}
+            style={{ display: "flex", position: "absolute", right: b.right, top: b.top, padding: "12px 34px 16px", background: b.bg, borderRadius: b.radius, color: "#0b1020", fontSize: 46, fontWeight: 900, transform: `rotate(${b.rotate}deg)` }}
+          >
+            {b.text}
+          </div>
+        ))}
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <div style={{ display: "flex", fontSize: 250, fontWeight: 900, lineHeight: 1, letterSpacing: -8 }}>
+            {[...year].map((d, i) => (
+              <span key={i} style={{ color: RECAP_YEAR_COLORS[i % RECAP_YEAR_COLORS.length] }}>
+                {d}
+              </span>
+            ))}
+          </div>
+          <div style={{ display: "flex", marginTop: 6, fontSize: 80, fontWeight: 900, letterSpacing: -2 }}>{rest.join(" ")}</div>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", padding: "20px 34px 24px", background: "#f6f4ee", borderRadius: 32, color: "#0b1020" }}>
+          {cells.map(([label, value]) => (
+            <div key={label} style={{ display: "flex", flexDirection: "column" }}>
+              <span style={{ fontSize: 26, fontWeight: 700, color: "#4d5470" }}>{label}</span>
+              <span style={{ fontSize: value.length > 8 ? 42 : 52, fontWeight: 900, letterSpacing: -1 }}>{value}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    ),
+    {
+      ...OG_SIZE,
+      fonts: [
+        { name: "Pretendard", data: bold, weight: 700, style: "normal" },
+        { name: "Pretendard", data: black, weight: 900, style: "normal" },
+      ],
+      headers: { "Cache-Control": OG_CACHE_CONTROL },
+    },
+  );
 }
 
 async function scrapImage(card: CardSpec): Promise<ImageResponse> {

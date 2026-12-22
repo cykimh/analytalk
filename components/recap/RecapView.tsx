@@ -1,7 +1,7 @@
-// 연말결산 화면(v4.0, 2026-12-22 사용자: "연말결산이랑 올해 recap 으로 공유할 수 있게해줘"): 공유 링크(/s/[token]/recap)·데모·대화 홈(/c/[id]/recap)·무료 체험(/try)이 쓴다.
-// 휴대폰에서 위아래로 넘겨 보는 카드 줄이다: 표지 → 폴라로이드 → 뜨거웠던 날 → 월별 → 수다왕 순위 → 이달의 수다왕 → 연속 → 작년과 비교 → (한 해만 센 통계면) 시간대·칭호
+// 연말결산의 카드 보기(v4.0). v4.1부터는 넘겨 보는 결산(RecapDeck)이 먼저 화면을 덮고, 거기서 [카드로 보기]를 누르면 나온다(RecapStage).
+// 공유 링크(/s/[token]/recap)·데모·대화 홈(/c/[id]/recap)·무료 체험(/try)이 쓴다. 사람 모두의 순위와 카드별 이미지 저장은 여기에만 있다. 카드 줄: 표지 → 폴라로이드 → 뜨거웠던 날 → 월별 → 수다왕 순위 → 이달의 수다왕 → 연속 → 작년과 비교 → (한 해만 센 통계면) 시간대·칭호
 // → 한 장 요약. 칭호 묶음을 뺀 카드마다 data-recap-card가 있어 하나씩 이미지로 저장한다(RecapActions). 값은 모두 lib/recap/build가 센 것이고 AI가 쓴 글은 없다.
-// 움직임·가로 넘기기는 넣지 않는다(DESIGN.md). 사람 목록은 줄이지 않고 세로로만 늘어난다. 훅이 없어 서버·클라이언트 어디서나 쓴다
+// 이 화면은 스크랩북 규칙대로 움직임이 없다. 사람 목록은 줄이지 않고 세로로만 늘어난다. 훅이 없어 서버·클라이언트 어디서나 쓴다
 import type { ReactNode } from "react";
 import { Highlight } from "@/components/scrap/Highlight";
 import { Paper } from "@/components/scrap/Paper";
@@ -15,6 +15,7 @@ import { dayWithWeekday, type Recap, recapTitle, shortDay, streakQuip, yearChang
 import type { ChatStats } from "@/lib/stats/compute";
 import { hourLabel, messageQuip } from "@/lib/stats/quips";
 import { RecapActions } from "./RecapActions";
+import { RecapReplay } from "./RecapStage";
 
 export type RecapConcept = "group" | "couple";
 
@@ -119,6 +120,7 @@ export function RecapView({ recap: r, stats, concept, link }: { recap: Recap; st
         <h1 id="recap-title" tabIndex={-1} className="text-[1.75rem] leading-tight font-bold tracking-tight outline-none">
           <Highlight>{title}</Highlight>
         </h1>
+        <RecapReplay />
         <ul role="list" className="flex min-w-0 flex-wrap gap-x-1.5 gap-y-2">
           <li className="min-w-0">
             <Sticker>

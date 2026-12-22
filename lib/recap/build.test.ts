@@ -84,6 +84,19 @@ describe("buildRecap", () => {
     expect(r.streak.days).toBe(1);
   });
 
+  it("v4.1 달력: 달마다 날 수만큼, 합은 전체와 같고, 기록 앞과 오지 않은 날은 null이다. 시각별 수는 한 해만 센 통계가 있을 때만", () => {
+    const r = recap(rows)!;
+    expect(r.calendar.map((m) => m.length)).toEqual([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]);
+    expect(r.calendar.flat().reduce<number>((n, x) => n + (x ?? 0), 0)).toBe(r.total);
+    expect([r.calendar[0][0], r.calendar[0][2], r.calendar[2][9], r.calendar[10][19], r.calendar[10][20]]).toEqual([10, 0, 30, 9, null]);
+    expect(r.hours).toBeNull();
+    expect(recap([["2028-02-29", "민지", 20], ["2028-12-01", "철수", 20]])!.calendar[1]).toHaveLength(29);
+    const only = buildRecap(demoStats, { year: 2025 })!;
+    expect(only.hours).toHaveLength(24);
+    expect(only.hours!.reduce((n, x) => n + x, 0)).toBe(only.total);
+    expect(only.calendar.flat().reduce<number>((n, x) => n + (x ?? 0), 0)).toBe(only.total);
+  });
+
   it("철이 아니거나, 메시지·사람이 모자라면 없다", () => {
     expect(recap([["2026-05-05", "민지", 50], ["2026-05-06", "철수", 50]])).toBeNull();
     expect(recap([["2026-11-05", "민지", 10], ["2026-11-06", "철수", 10]])).toBeNull();

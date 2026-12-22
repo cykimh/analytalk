@@ -26,6 +26,7 @@
 - 본문은 고치지 않는다(이름 치환 없음, 민감 주제 가림 없음). 전화·이메일·계좌·카드·주민번호·비밀번호(`[비번]`)는 가리고, 링크는 `[링크:host]`만 남긴다
 - 유료 실행(`pnpm measure`의 기본·`--check-limits`, `pnpm eval`)은 실행마다 사용자 승인이고, 스크립트도 추정 원가·남은 주간 한도·DB 호스트를 찍고 y/N을 받는다(남은 한도가 모자라면 `--yes`여도 막는다). 쓴 돈은 케이스마다 원장(`record_script_usage`)에 바로 남는다. 결과 파일은 `~/Developer/analytalk-samples/`에만
 - 연말결산(v4.0)은 통계만으로 `lib/recap/build.ts`가 센다. 통계 전체가 여러 해면 날짜·달로 나뉜 값만 쓰고, 시간대·칭호는 그해만 센 통계가 있을 때만 싣는다. AI 리포트의 "올해만"은 페이로드 `recapYear`
+- 넘겨 보는 결산(v4.1): 결산 주소를 열면 `RecapStage`가 전체 화면 `RecapDeck`(장면 `components/recap/scenes.tsx`, 차례 `lib/recap/deck.ts`)을 먼저 띄우고 뒤에 카드 화면 `RecapView`가 있다. 결산에 값을 더하면 두 화면을 함께 고친다
 - `/try`(v4.0)는 초대 코드 없이 열리고 서버로 아무것도 보내지 않는다. API·DB·AI 호출을 붙이지 않는다
 - 되돌리기: Vercel env `ANTHROPIC_MODEL`·`INPUT_TOKEN_BUDGET`·`REPORT_MAX_TOKENS`·`ANTHROPIC_EFFORT`(Config 타입, 재배포 필요). 비우면 기본값(`lib/llm/settings.ts`)
 - 실제 대화 파일은 커밋하지 않는다(공개 저장소). 테스트 파일은 줄 모양만 남긴 가짜 대화다

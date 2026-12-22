@@ -4,7 +4,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageFrame } from "@/components/episode/PageState";
+import { RecapStage } from "@/components/recap/RecapStage";
 import { RecapEmpty, RecapView } from "@/components/recap/RecapView";
+import { topPeople } from "@/components/stats/format";
 import { buttonVariants } from "@/components/ui/button";
 import { ogFacts, recapOgFacts } from "@/lib/og/facts";
 import { ogMetadata, requestOrigin } from "@/lib/og/metadata";
@@ -31,7 +33,7 @@ export default async function SharedRecapPage({ params }: Props) {
   const view = await loadSharedView(getRepo(), token);
   if (!view) notFound();
   const recap = buildRecap(view.stats);
-  return (
+  const page = (
     <PageFrame width="page">
       {view.report && (
         <nav className="-mb-5">
@@ -45,5 +47,17 @@ export default async function SharedRecapPage({ params }: Props) {
         우리 방도 결산해 보기
       </Link>
     </PageFrame>
+  );
+  if (!recap) return page;
+  return (
+    <RecapStage
+      recap={recap}
+      people={topPeople(view.stats, 8).people}
+      pair={view.concept === "couple"}
+      link
+      more={{ href: "/try", label: "우리 방도 결산해 보기" }}
+    >
+      {page}
+    </RecapStage>
   );
 }

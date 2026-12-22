@@ -89,8 +89,8 @@ function embeddedFontCss(): Promise<string> {
 
 const isSafari = () => /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
 
-async function render(node: HTMLElement, style?: Partial<CSSStyleDeclaration>): Promise<Blob> {
-  const options = { fontEmbedCSS: await embeddedFontCss(), pixelRatio: PIXEL_RATIO, backgroundColor: PAPER, style: style as Record<string, string> | undefined };
+async function render(node: HTMLElement, style?: Partial<CSSStyleDeclaration>, pixelRatio = PIXEL_RATIO): Promise<Blob> {
+  const options = { fontEmbedCSS: await embeddedFontCss(), pixelRatio, backgroundColor: PAPER, style: style as Record<string, string> | undefined };
   // Safari는 처음 한 번은 글꼴이 안 들어간 그림이 나온다(알려진 문제). 버리는 한 번을 먼저 그린다
   if (isSafari()) await toBlob(node, options).catch(() => null);
   const blob = await toBlob(node, options);
@@ -116,6 +116,14 @@ export async function renderRecapCard(key: string): Promise<Blob> {
   const el = document.querySelector<HTMLElement>(`[data-recap-card="${key}"]`);
   if (!el) throw new Error("card not found");
   return renderOnSheet([el], COVER_WIDTH);
+}
+
+/** 연말결산 한 장(v4.1, RecapPoster): 화면 밖에 432×768로 놓인 것을 1080×1920으로 그린다 */
+export async function renderRecapPoster(): Promise<Blob> {
+  const el = document.querySelector<HTMLElement>("[data-recap-poster]");
+  if (!el) throw new Error("poster not found");
+  await document.fonts.ready;
+  return render(el, undefined, 2.5);
 }
 
 /** 조각을 복제해 종이 바탕의 임시 판에 세로로 쌓아 그린다. 판은 화면 밖에 두었다가 끝나면 치운다 */
