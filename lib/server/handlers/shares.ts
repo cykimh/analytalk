@@ -4,6 +4,7 @@ import { maskStoredReport } from "@/lib/llm/maskStored";
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
+import { NO_REPORT } from "@/lib/config";
 import type { Tone } from "@/lib/llm/concepts";
 import type { StoredReport } from "@/lib/llm/schema";
 import { resolveBaseUrl } from "@/lib/server/baseUrl";
@@ -71,6 +72,8 @@ export interface SharedView {
   displayNames: string[];
   stats: ChatStats;
   report: StoredReport | null;
+  /** AI 리포트 없이 결산만 만든 대화(v4.3). 공유 화면 대신 /recap으로 보낸다 */
+  recapOnly: boolean;
 }
 
 /** 토큰으로 지금 공유 중인 대화를 읽는다. 폐기·만료·삭제·모르는 토큰이면 null. 매번 저장소를 읽는다(캐시 없음) */
@@ -78,5 +81,12 @@ export async function loadSharedView(repo: AppRepo, token: string): Promise<Shar
   if (!TOKEN_SHAPE.test(token)) return null;
   const row = await repo.getByShareHash(sha256(token));
   if (!row) return null;
-  return { concept: row.concept, tone: row.tone, displayNames: row.displayNames, stats: row.stats, report: maskStoredReport(row.report.content) };
+  return {
+    concept: row.concept,
+    tone: row.tone,
+    displayNames: row.displayNames,
+    stats: row.stats,
+    report: maskStoredReport(row.report.content),
+    recapOnly: row.report.status === NO_REPORT,
+  };
 }

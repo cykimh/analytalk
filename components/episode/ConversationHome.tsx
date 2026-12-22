@@ -2,6 +2,7 @@
 
 // /c/[id] 대화 홈: 표지(제목·스티커·읽은 범위·삭제 예정일) + 폴라로이드 → AI 리포트 카드(상태·쓰는 중 움직임·진행 메모·[리포트 읽기]·[다시 쓰기]) → 연말결산 안내(v4.0, 철에만) → 공유 → 통계 → [지금 삭제].
 // 표지와 폴라로이드만 #report-capture 안이다. 버튼이 든 리포트 카드·공유·삭제는 그 바깥 아래에 둔다(DESIGN.md).
+// v4.3: AI 리포트 없이 결산만 만든 대화면(report.status "none") 결산 표지 → 공유 → 삭제만 보인다(RecapOnlyHome).
 // v4.0: 쓰는 동안 [다 되면 알려 주기](DoneAlert, 이 탭이 열려 있을 때만).
 // 만들면 바로 이 화면으로 온다. 탭을 다시 열어도 API에서 상태를 불러오고, 쓰는 동안 폴링해 끝나면 [리포트 읽기]를 연다.
 import Link from "next/link";
@@ -9,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { LimitDialog } from "@/components/LimitDialog";
 import { RecapInvite } from "@/components/recap/RecapInvite";
+import { RecapEmpty } from "@/components/recap/RecapView";
 import { Highlight } from "@/components/scrap/Highlight";
 import { Paper } from "@/components/scrap/Paper";
 import { alternate, tapeAt } from "@/components/scrap/tilt";
@@ -17,6 +19,7 @@ import { StatsDashboard } from "@/components/stats/StatsDashboard";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DELETE_FAILED, removeSeries } from "@/lib/client/removeSeries";
 import type { SubmitResult } from "@/lib/client/submit";
+import { NO_REPORT } from "@/lib/config";
 import { hasStatText } from "@/lib/episode/statText";
 import { buildRecap, recapTitle } from "@/lib/recap/build";
 import type { ChatStats } from "@/lib/stats/compute";
@@ -131,7 +134,7 @@ function ReportCard({
 }
 
 /** [지금 삭제] → 한 번 더 묻고 DELETE. 이 브라우저의 페이로드도 지운다 */
-function DeleteBox({ id }: { id: string }) {
+function DeleteBox({ id, note = "리포트와 통계가 모두 지워지고 되돌릴 수 없어요." }: { id: string; note?: string }) {
   const router = useRouter();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -154,7 +157,7 @@ function DeleteBox({ id }: { id: string }) {
       <h2 id="delete-title" className="text-base font-bold">
         대화 지우기
       </h2>
-      <p className="text-base text-muted-foreground">리포트와 통계가 모두 지워지고 되돌릴 수 없어요.</p>
+      <p className="text-base text-muted-foreground">{note}</p>
       {asking ? (
         <div className="flex flex-wrap gap-2">
           <Button variant="destructive" disabled={busy} onClick={remove}>
@@ -175,6 +178,27 @@ function DeleteBox({ id }: { id: string }) {
         </p>
       )}
     </section>
+  );
+}
+
+const HomeLink = () => (
+  <nav className="-mb-5">
+    <Link href="/" className="inline-flex min-h-11 items-center text-base text-ink-soft underline-offset-4 hover:underline">
+      ← 처음 화면
+    </Link>
+  </nav>
+);
+
+/** 결산만 만든 대화 홈(v4.3): 결산 표지 → 공유 → 삭제. 연재 제목·말투·통계 카드는 없다 */
+function RecapOnlyHome({ id, conversation: c, reload }: { id: string; conversation: ConversationView; reload: () => Promise<void> }) {
+  const recap = useMemo(() => buildRecap(c.stats), [c.stats]);
+  return (
+    <PageFrame width="page">
+      <HomeLink />
+      {recap ? <RecapInvite main href={`/c/${id}/recap`} title={recapTitle(recap.year, c.concept)} /> : <RecapEmpty />}
+      <SharePanel id={id} conversation={c} onChanged={reload} />
+      <DeleteBox id={id} note={`결산과 공유 링크가 모두 지워지고 되돌릴 수 없어요. 그냥 두면 ${kstDay(c.expiresAt)}에 저절로 지워져요.`} />
+    </PageFrame>
   );
 }
 
@@ -199,11 +223,7 @@ export function ConversationHomeView({
   return (
     <PageFrame width="page">
       {/* v3.6(2026-12-02 사용자): 처음 화면으로 가는 링크를 왼쪽 위에. 이동 링크는 위쪽 바깥에 두고 아래 카드와는 붙여 둔다(DESIGN) */}
-      <nav className="-mb-5">
-        <Link href="/" className="inline-flex min-h-11 items-center text-base text-ink-soft underline-offset-4 hover:underline">
-          ← 처음 화면
-        </Link>
-      </nav>
+      <HomeLink />
       <ReportCapture>
         <Paper as="header" tilt="left" tape={tapeAt(0)} className="grid gap-3 px-5 pt-7 pb-5">
           <p className="text-[0.8125rem] text-ink-soft">{AI_NOTICE}</p>
@@ -242,5 +262,6 @@ export function ConversationHomeView({
 export function ConversationHome({ id }: { id: string }) {
   const { conversation, status, notes, error, retry, reload } = useConversation(id);
   if (blocking(error, conversation !== null)) return <PageState error={error} onReload={reload} />;
+  if (conversation!.report.status === NO_REPORT) return <RecapOnlyHome id={id} conversation={conversation!} reload={reload} />;
   return <ConversationHomeView id={id} conversation={conversation!} status={status} notes={notes} retry={retry} reload={reload} />;
 }

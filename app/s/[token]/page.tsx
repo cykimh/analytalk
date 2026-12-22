@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { SharedReport } from "@/components/episode/SharedReport";
-import { ogFacts } from "@/lib/og/facts";
+import { ogFacts, recapOgFacts } from "@/lib/og/facts";
 import { ogMetadata, requestOrigin } from "@/lib/og/metadata";
 import { buildQuiz } from "@/lib/quiz/build";
 import { buildRecap, recapTitle } from "@/lib/recap/build";
@@ -18,13 +18,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const view = await loadSharedView(getRepo(), token);
   if (!view) return { title: "공유된 리포트 · analytalk", robots: { index: false, follow: false } };
   // 미리보기는 이름 없이 연재 제목·말투·숫자만이다(R4). 이미지는 같은 폴더의 opengraph-image가 붙인다
-  return ogMetadata(ogFacts(view), await requestOrigin());
+  const only = view.recapOnly ? buildRecap(view.stats) : null;
+  return ogMetadata(only ? recapOgFacts(only, view.concept) : ogFacts(view), await requestOrigin());
 }
 
 export default async function SharedPage({ params }: Props) {
   const { token } = await params;
   const view = await loadSharedView(getRepo(), token);
   if (!view) notFound();
+  // v4.3: 결산만 만든 대화는 보여 줄 리포트가 없다
+  if (view.recapOnly) redirect(`/s/${token}/recap`);
 
   // v3.17: 리포트 속 인용으로 퀴즈를 낼 수 있으면 리포트 위에 [퀴즈 풀기] 안내
   const count = view.report ? buildQuiz(view.report, view.stats).length : 0;

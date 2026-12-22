@@ -7,6 +7,7 @@ import { filterYear } from "@/lib/payload/period";
 import { type ChatMessage, type ParseResult, parseExport } from "@/lib/parse/parse";
 import { readUploads } from "@/lib/parse/uploads";
 import { buildRecap, type Recap } from "@/lib/recap/build";
+import { recapStats } from "@/lib/recap/only";
 import { type ChatStats, computeStats } from "@/lib/stats/compute";
 
 export interface RenameInput {
@@ -33,10 +34,14 @@ export type BuildRequest = Parameters<typeof buildPayload>[0] | Parameters<typeo
  */
 export type TrialResult = { ok: true; stats: ChatStats; recap: Recap | null } | { ok: false; reason: NameError };
 
+/** v4.3 결산만 만들기: 이름 정리 → 서버에 저장할 통계(이름·횟수·날짜만). 결산을 낼 수 없으면 no_recap */
+export type RecapStatsResult = { ok: true; stats: ChatStats } | { ok: false; reason: NameError | "no_recap" };
+
 export type WorkerRequest =
   | { op: "parse"; files: File[] }
   | { op: "rename"; input: RenameInput }
   | { op: "trial"; input: RenameInput }
+  | { op: "recap"; input: RenameInput }
   | { op: "build"; input: BuildRequest };
 export type WorkerResult<R extends WorkerRequest> = R extends { op: "parse" }
   ? ParseResult
@@ -44,7 +49,9 @@ export type WorkerResult<R extends WorkerRequest> = R extends { op: "parse" }
     ? RenameResult
     : R extends { op: "trial" }
       ? TrialResult
-      : Payload;
+      : R extends { op: "recap" }
+        ? RecapStatsResult
+        : Payload;
 export type WorkerResponse = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string };
 
 /** 이름 정리(뺀 멤버·봇 제외) 뒤 위험 신호가 있는 메시지를 뺀다. 막지 않는다 */
@@ -66,8 +73,15 @@ function trial(input: RenameInput): TrialResult {
   return { ok: true, stats, recap };
 }
 
+function recapOnly(input: RenameInput): RecapStatsResult {
+  const r = rename(input);
+  if (!r.ok) return r;
+  const stats = recapStats(r.messages, r.hiddenNames);
+  return stats ? { ok: true, stats } : { ok: false, reason: "no_recap" };
+}
+
 export async function runOp<R extends WorkerRequest>(req: R): Promise<WorkerResult<R>>;
-export async function runOp(req: WorkerRequest): Promise<ParseResult | RenameResult | TrialResult | Payload> {
+export async function runOp(req: WorkerRequest): Promise<ParseResult | RenameResult | TrialResult | RecapStatsResult | Payload> {
   switch (req.op) {
     case "parse":
       return parseExport(await readUploads(req.files));
@@ -75,6 +89,8 @@ export async function runOp(req: WorkerRequest): Promise<ParseResult | RenameRes
       return rename(req.input);
     case "trial":
       return trial(req.input);
+    case "recap":
+      return recapOnly(req.input);
     case "build":
       return "inputBudget" in req.input ? buildPayloadForBudget(req.input) : buildPayload(req.input);
   }

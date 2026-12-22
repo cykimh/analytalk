@@ -2,9 +2,9 @@
 // 파일·메시지는 postMessage로 워커에 넘길 뿐 브라우저 밖으로 나가지 않는다.
 import type { Payload } from "@/lib/payload/build";
 import type { ParseResult } from "@/lib/parse/parse";
-import type { BuildRequest, RenameInput, RenameResult, TrialResult, WorkerRequest, WorkerResponse } from "./parse.worker";
+import type { BuildRequest, RecapStatsResult, RenameInput, RenameResult, TrialResult, WorkerRequest, WorkerResponse } from "./parse.worker";
 
-export type { BuildRequest, RenameInput, RenameResult, TrialResult } from "./parse.worker";
+export type { BuildRequest, RecapStatsResult, RenameInput, RenameResult, TrialResult } from "./parse.worker";
 
 type BudgetInput = Extract<BuildRequest, { inputBudget: number }>;
 
@@ -54,6 +54,11 @@ export function renameInWorker(input: RenameInput): Promise<RenameResult> {
 /** 초대 없이 통계 체험(v4.0): 이름 정리 → 전체 통계·연말결산. 페이로드를 만들지 않고, 결과도 이 브라우저 안에만 있다 */
 export function trialInWorker(input: RenameInput): Promise<TrialResult> {
   return call({ op: "trial", input });
+}
+
+/** 결산만 만들기(v4.3): 이름 정리 → 서버에 저장할 통계(이름·횟수·날짜만) */
+export function recapInWorker(input: RenameInput): Promise<RecapStatsResult> {
+  return call({ op: "recap", input });
 }
 
 /**

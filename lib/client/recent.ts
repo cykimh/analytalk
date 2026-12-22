@@ -16,6 +16,8 @@ export interface RecentSeries {
    * 다음 저장 때 지워지지 않게). 제목은 toneLabel이 모르는 키를 "AI 리포트"로 보인다
    */
   tone?: string;
+  /** v4.3 AI 리포트 없이 결산만 만든 것이면 그 해 */
+  recapYear?: number;
   /** 만든 시각(ms) */
   createdAt: number;
 }
@@ -29,7 +31,8 @@ const isEntry = (v: unknown): v is RecentSeries =>
   typeof (v as RecentSeries).id === "string" &&
   ((v as RecentSeries).concept === "group" || (v as RecentSeries).concept === "couple") &&
   typeof (v as RecentSeries).createdAt === "number" &&
-  ((v as RecentSeries).tone === undefined || isToneKey((v as RecentSeries).tone));
+  ((v as RecentSeries).tone === undefined || isToneKey((v as RecentSeries).tone)) &&
+  ((v as RecentSeries).recapYear === undefined || Number.isInteger((v as RecentSeries).recapYear));
 
 function read(): RecentSeries[] {
   try {
@@ -63,7 +66,8 @@ export function rememberSeries(entry: RecentSeries): void {
   const before = all.find((e) => e.id === entry.id);
   // 같은 요청으로 다시 받은 연재(중복 200)는 처음 만든 시각을 지킨다(서버 보관 30일과 맞춘다)
   const createdAt = before ? Math.min(before.createdAt, entry.createdAt) : entry.createdAt;
-  const next = [{ id: entry.id, concept: entry.concept, ...(entry.tone ? { tone: entry.tone } : {}), createdAt }, ...all.filter((e) => e.id !== entry.id)];
+  const kept = { ...(entry.tone ? { tone: entry.tone } : {}), ...(entry.recapYear ? { recapYear: entry.recapYear } : {}) };
+  const next = [{ id: entry.id, concept: entry.concept, ...kept, createdAt }, ...all.filter((e) => e.id !== entry.id)];
   write(next.sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_ENTRIES));
 }
 

@@ -53,6 +53,13 @@ export const MONTHLY_BUDGET_USD = 90;
  */
 export const DEFAULT_EST_COST_USD = 2.2;
 export const MAX_REPORT_RUNS = 3; // 리포트의 유료 실행 상한(처음 1번 + [다시 쓰기] 2번). 넘으면 retry가 429 retry_limit
+/** v4.3 AI 없이 연말결산만 만들기: 원가가 없어 월 한도에 세지 않는 대신, 저장 공간을 지키려고 초대 코드마다 하루 개수와 통계 크기만 막는다 */
+export const MAX_RECAPS_PER_DAY = 20;
+export const MAX_RECAP_BYTES = 1_000_000;
+/** conversations.prompt_version에 넣는 값. 리포트 행(episodes)이 없는 대화 중 이 값인 것만 '결산만'으로 읽는다(lib/server/repo) */
+export const RECAP_ONLY_VERSION = "recap-1";
+/** 결산만 만든 대화의 리포트 상태. DB의 상태값이 아니라 리포트 행이 없다는 뜻이다 */
+export const NO_REPORT = "none";
 export const CYCLE_ANCHOR_DAY = 1; // 크레딧 주기 기준일(서울 00:00 시작). settings.cycle_anchor_day 기본값과 같다
 
 // 관리자 화면(/admin, v3.5). 관리자는 초대 코드의 속성(invites.admin)이다

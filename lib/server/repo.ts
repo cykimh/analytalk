@@ -2,11 +2,22 @@
 // memoryRepo는 sideinfra/supabase/migrations/20261123063000_analytalk_core.sql + 20261126090000_analytalk_v2.sql의 함수 규칙을 그대로 재현한다.
 // 규칙을 바꾸면 SQL·pgTAP과 이 파일·repo.test.ts를 함께 고친다.
 // v2: 대화당 리포트 한 편. DB는 episodes 표의 n = 1 한 행에 두고(SQL 함수의 p_n은 늘 REPORT_N), 남은 v1 대화의 2~4편 행은 읽지 않는다.
+// v4.3 결산만(lib/recap/only): 리포트 행 없이 대화 1행만 둔다(createRecap). SQL 함수를 거치지 않아 claim 원장·원가·진행 중 셈에 들지 않는다.
 // v3.5 관리자(20261201120000_analytalk_admin.sql): invites.admin, 관리자 화면의 admin_invites()·admin_overview()도 재현한다.
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { ApiKeySlot } from "@/lib/admin/view";
-import { CYCLE_ANCHOR_DAY, E2E_ADMIN_CODE, E2E_INVITE_CODE, isE2E, MONTHLY_BUDGET_USD, RETENTION_DAYS, WEEKLY_CAP_USD } from "@/lib/config";
+import {
+  CYCLE_ANCHOR_DAY,
+  E2E_ADMIN_CODE,
+  E2E_INVITE_CODE,
+  isE2E,
+  MONTHLY_BUDGET_USD,
+  NO_REPORT,
+  RECAP_ONLY_VERSION,
+  RETENTION_DAYS,
+  WEEKLY_CAP_USD,
+} from "@/lib/config";
 import { hashCode } from "@/lib/invite/code";
 import { TONE_KEYS, type Tone } from "@/lib/llm/concepts";
 import type { Usage } from "@/lib/llm/cost";
@@ -19,6 +30,7 @@ const REPORT_N = 1;
 
 /** 리포트(episodes n = 1 행) 중 앱이 읽는 열 */
 export interface ReportRow {
+  /** episodes.status. 결산만 만든 대화(v4.3)는 리포트 행이 없어 NO_REPORT("none")다 */
   status: string;
   content: StoredReport | null;
   progress: unknown;
@@ -81,6 +93,9 @@ export type ClaimResult =
   | { id: string; outcome: "created" | "duplicate" }
   | { id: null; outcome: Exclude<ClaimOutcome, "created" | "duplicate"> };
 
+/** createRecap 결과. 같은 결산이 이미 있으면 그 id */
+export type RecapResult = { id: string; outcome: "created" | "duplicate" } | { id: null; outcome: "recap_limit" };
+
 export interface AppRepo {
   ping(): Promise<boolean>;
   findInvite(codeHash: string): Promise<{ id: string; revoked: boolean } | null>;
@@ -92,7 +107,12 @@ export interface AppRepo {
    * tone은 채우지 않는다(빠지거나 TONE_KEYS 7개 밖이면 던진다)
    */
   claim(a: { inviteId: string; concept: string; payloadSha256: string; meta: Record<string, unknown>; estCost: number }): Promise<ClaimResult>;
-  /** 만료됐거나 리포트 행(n = 1)이 없는 대화는 null */
+  /**
+   * v4.3 AI 없이 결산만 저장한다: 대화 1행만 만들고 리포트 행·claim 원장은 만들지 않는다(월 한도·원가와 상관없다).
+   * meta는 claim과 같은 키이고 prompt_version은 RECAP_ONLY_VERSION이다. 그 코드로 24시간 안에 만들어 남아 있는 결산이 maxPerDay개면 recap_limit
+   */
+  createRecap(a: { inviteId: string; concept: string; payloadSha256: string; meta: Record<string, unknown>; maxPerDay: number }): Promise<RecapResult>;
+  /** 만료됐거나, 리포트 행(n = 1)이 없는데 결산만 만든 대화도 아니면 null */
   getConversation(id: string): Promise<ConversationRow | null>;
   /** queued·failed·partial 리포트를 running으로 바꾸면 true */
   startReport(id: string): Promise<boolean>;
@@ -229,8 +249,12 @@ interface MemConversation {
   shareTokenHash: string | null;
   createdAt: number;
   expiresAt: number;
-  report: MemReport;
+  /** null이면 결산만 만든 대화(episodes 행이 없다) */
+  report: MemReport | null;
 }
+
+/** 결산만 만든 대화의 리포트 자리 */
+const noReport = (): ReportRow => ({ status: NO_REPORT, content: null, progress: null, errorCode: null });
 
 function toRow(c: MemConversation): ConversationRow {
   return clone({
@@ -249,7 +273,7 @@ function toRow(c: MemConversation): ConversationRow {
     payloadSha256: c.payloadSha256,
     shareTokenHash: c.shareTokenHash,
     expiresAt: new Date(c.expiresAt).toISOString(),
-    report: { status: c.report.status, content: c.report.content, progress: c.report.progress, errorCode: c.report.errorCode },
+    report: c.report ?? noReport(),
   }) as ConversationRow;
 }
 
@@ -330,7 +354,7 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
   /** episodes_sync_claim 트리거: 리포트가 refused이거나 error_code = 'limit'이면 원장에서 뺀다 */
   function syncExcluded(id: string) {
     const c = conversations.get(id);
-    if (!c) return;
+    if (!c?.report) return;
     const excluded = c.report.status === "refused" || c.report.errorCode === "limit";
     for (const k of claims) if (k.conversationId === id) k.excluded = excluded;
   }
@@ -350,11 +374,51 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
     return best?.id ?? null;
   }
 
+  /** conversations 1행. report가 null이면 리포트 행이 없다(결산만) */
+  function insert(
+    a: { inviteId: string; concept: string; payloadSha256: string; meta: Record<string, unknown> },
+    report: MemReport | null,
+    now: number,
+  ): string {
+    // 열 제약(check·not null)을 넣기 전에 확인한다. 걸리면 SQL처럼 아무것도 만들지 않는다
+    const kind = text(a.meta.kind);
+    const tone = text(a.meta.tone);
+    const promptVersion = text(a.meta.prompt_version);
+    if (!CONCEPTS.has(a.concept) || (kind !== null && !KINDS.has(kind))) throw new Error("[memoryRepo] concept/kind check");
+    // tone not null + check(말투 7개, 20261201090000_analytalk_roast). SQL처럼 기본값으로 채우지 않는다
+    if (tone === null || !TONES.has(tone)) throw new Error("[memoryRepo] tone check");
+    if (promptVersion === null || a.meta.display_names == null || a.meta.stats == null) {
+      throw new Error("[memoryRepo] prompt_version/display_names/stats not null");
+    }
+    const id = randomUUID();
+    conversations.set(id, {
+      id,
+      inviteId: a.inviteId,
+      concept: a.concept,
+      tone,
+      kind,
+      promptVersion,
+      periodStart: text(a.meta.period_start),
+      periodEnd: text(a.meta.period_end),
+      cutoffAt: isoOf(a.meta.cutoff_at),
+      msgTotal: num(a.meta.msg_total),
+      msgSent: num(a.meta.msg_sent),
+      displayNames: clone(a.meta.display_names),
+      stats: clone(a.meta.stats),
+      payloadSha256: a.payloadSha256,
+      shareTokenHash: null,
+      createdAt: now,
+      expiresAt: now + RETENTION_DAYS * DAY_MS,
+      report,
+    });
+    return id;
+  }
+
   /** 진행 중 대화: 리포트가 running이거나, queued이고 만든 지 24시간 안 */
   function inProgressCount(now: number): number {
     let count = 0;
     for (const c of conversations.values()) {
-      if (!live(c, now)) continue;
+      if (!live(c, now) || !c.report) continue;
       const { status } = c.report;
       if (status === "running" || (status === "queued" && c.createdAt > now - DAY_MS)) count++;
     }
@@ -363,7 +427,7 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
 
   /** avg_conversation_cost: 최근 30일에 만든 대화 중 리포트가 끝난 대화의 대화당 원가 평균(1만분의 1달러). 표본 3건 미만이거나 0 이하면 추정값 */
   function averageUnits(now: number, estCost: number): number {
-    const samples = [...conversations.values()].filter((c) => c.createdAt >= now - 30 * DAY_MS && FINISHED.has(c.report.status));
+    const samples = [...conversations.values()].filter((c) => c.createdAt >= now - 30 * DAY_MS && c.report !== null && FINISHED.has(c.report.status));
     const avg = samples.length ? samples.reduce((s, c) => s + sumUnits(usage.filter((u) => u.conversationId === c.id)), 0) / samples.length : 0;
     return samples.length < 3 || avg <= 0 ? estCost * 10_000 : avg;
   }
@@ -421,37 +485,21 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
         if (todayCount >= perDay) return { id: null, outcome: "daily_limit" };
       }
 
-      // 열 제약(check·not null)을 넣기 전에 확인한다. 걸리면 SQL처럼 아무것도 만들지 않는다
-      const kind = text(a.meta.kind);
-      if (!CONCEPTS.has(a.concept) || (kind !== null && !KINDS.has(kind))) throw new Error("[memoryRepo] concept/kind check");
-      // tone not null + check(말투 7개, 20261201090000_analytalk_roast). SQL처럼 기본값으로 채우지 않는다
-      if (tone === null || !TONES.has(tone)) throw new Error("[memoryRepo] tone check");
-      if (promptVersion === null || a.meta.display_names == null || a.meta.stats == null) {
-        throw new Error("[memoryRepo] prompt_version/display_names/stats not null");
-      }
-      const id = randomUUID();
-      conversations.set(id, {
-        id,
-        inviteId: a.inviteId,
-        concept: a.concept,
-        tone,
-        kind,
-        promptVersion,
-        periodStart: text(a.meta.period_start),
-        periodEnd: text(a.meta.period_end),
-        cutoffAt: isoOf(a.meta.cutoff_at),
-        msgTotal: num(a.meta.msg_total),
-        msgSent: num(a.meta.msg_sent),
-        displayNames: clone(a.meta.display_names),
-        stats: clone(a.meta.stats),
-        payloadSha256: a.payloadSha256,
-        shareTokenHash: null,
-        createdAt: now,
-        expiresAt: now + RETENTION_DAYS * DAY_MS,
-        report: { status: "queued", content: null, progress: null, errorCode: null },
-      });
+      const id = insert(a, { status: "queued", content: null, progress: null, errorCode: null }, now);
       claims.push({ inviteId: a.inviteId, conversationId: id, createdAt: now, excluded: false, unlimited: invite.unlimited });
       return { id, outcome: "created" };
+    },
+
+    async createRecap(a) {
+      const now = Date.now();
+      const same = { inviteId: a.inviteId, sha: a.payloadSha256, concept: a.concept, tone: text(a.meta.tone), promptVersion: RECAP_ONLY_VERSION };
+      const duplicate = duplicateOf(same, now);
+      if (duplicate) return { id: duplicate, outcome: "duplicate" };
+      const recent = [...conversations.values()].filter(
+        (c) => c.inviteId === a.inviteId && c.promptVersion === RECAP_ONLY_VERSION && c.createdAt > now - DAY_MS,
+      );
+      if (recent.length >= a.maxPerDay) return { id: null, outcome: "recap_limit" };
+      return { id: insert({ ...a, meta: { ...a.meta, prompt_version: RECAP_ONLY_VERSION } }, null, now), outcome: "created" };
     },
 
     async getConversation(id) {
@@ -473,7 +521,7 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
       const now = Date.now();
       if (pausedAt(now)) return "paused";
       const c = conversations.get(a.id);
-      if (!c || !live(c, now) || !STARTABLE.has(c.report.status)) return "not_startable";
+      if (!c?.report || !live(c, now) || !STARTABLE.has(c.report.status)) return "not_startable";
       if (usage.filter((u) => u.conversationId === a.id).length >= a.maxRuns) return "retry_limit";
       const weekUnits = sumUnits(usage.filter((u) => u.at > now - 7 * DAY_MS));
       if (weekUnits + averageUnits(now, a.estCost) > toUnits(settings.weeklyCapUsd)) return "global_limit";
@@ -491,7 +539,7 @@ export function memoryRepo(seed: { invites?: SeedInvite[] } = {}): AppRepo {
       if (!STATUSES.has(a.status)) throw new Error("[memoryRepo] episode status check");
       const now = Date.now();
       const c = conversations.get(a.id);
-      if (c) {
+      if (c?.report) {
         // partial 다시 쓰기가 실패하면 앞의 글을 남긴다(finish_episode와 같다)
         const keep = a.status === "failed" && c.report.content != null;
         Object.assign(c.report, {
@@ -625,12 +673,13 @@ function check<T>(op: string, r: { data: T; error: { code?: string } | null }): 
 
 // share_scope·share_hidden은 v1 호환으로 남긴 열이라 읽지 않는다. 남은 v1 대화의 2~4편 행도 임베드에 오지만 fromDb가 버린다
 const CONVERSATION_COLUMNS =
-  "id, invite_id, concept, tone, kind, period_start, period_end, cutoff_at, msg_total, msg_sent, display_names, stats, payload_sha256, " +
+  "id, invite_id, prompt_version, concept, tone, kind, period_start, period_end, cutoff_at, msg_total, msg_sent, display_names, stats, payload_sha256, " +
   "share_token_hash, expires_at, episodes(n, status, content, progress, error_code)";
 
 interface DbConversation {
   id: string;
   invite_id: string | null;
+  prompt_version: string;
   concept: ConversationRow["concept"];
   tone: Tone;
   kind: ConversationRow["kind"];
@@ -647,10 +696,10 @@ interface DbConversation {
   episodes: { n: number; status: string; content: StoredReport | null; progress: unknown; error_code: string | null }[];
 }
 
-/** 리포트 행(n = 1)이 없으면 null */
+/** 리포트 행(n = 1)이 없으면 null. 결산만 만든 대화(prompt_version이 RECAP_ONLY_VERSION)는 원래 없으므로 그대로 돌려준다 */
 function fromDb(row: DbConversation): ConversationRow | null {
   const report = row.episodes.find((e) => e.n === REPORT_N);
-  if (!report) return null;
+  if (!report && row.prompt_version !== RECAP_ONLY_VERSION) return null;
   return {
     id: row.id,
     inviteId: row.invite_id,
@@ -667,7 +716,7 @@ function fromDb(row: DbConversation): ConversationRow | null {
     payloadSha256: row.payload_sha256,
     shareTokenHash: row.share_token_hash,
     expiresAt: isoOf(row.expires_at) as string,
-    report: { status: report.status, content: report.content, progress: report.progress, errorCode: report.error_code },
+    report: report ? { status: report.status, content: report.content, progress: report.progress, errorCode: report.error_code } : noReport(),
   };
 }
 
@@ -740,6 +789,40 @@ function supabaseRepo(db: PrivilegedDb): AppRepo {
         }),
       ) as { out_id: string | null; out_outcome: ClaimOutcome }[];
       return { id: rows[0].out_id, outcome: rows[0].out_outcome } as ClaimResult;
+    },
+
+    // SQL 함수 없이 세 번 부른다: 같은 결산 찾기 → 하루 개수 → 넣기. 동시에 눌러 한두 개 넘거나 같은 결산이 둘 생겨도 원가가 없어 잠그지 않는다
+    async createRecap(a) {
+      const meta = { ...a.meta, prompt_version: RECAP_ONLY_VERSION };
+      const duplicate = check(
+        "createRecap",
+        await db.rpc("find_duplicate", {
+          p_invite_id: a.inviteId,
+          p_payload_sha256: a.payloadSha256,
+          p_concept: a.concept,
+          p_tone: a.meta.tone,
+          p_prompt_version: RECAP_ONLY_VERSION,
+        }),
+      ) as string | null;
+      if (duplicate) return { id: duplicate, outcome: "duplicate" };
+      const recent = check(
+        "createRecap",
+        await conversations()
+          .select("id")
+          .eq("invite_id", a.inviteId)
+          .eq("prompt_version", RECAP_ONLY_VERSION)
+          .gt("created_at", new Date(Date.now() - DAY_MS).toISOString())
+          .limit(a.maxPerDay),
+      );
+      if ((recent ?? []).length >= a.maxPerDay) return { id: null, outcome: "recap_limit" };
+      const data = check(
+        "createRecap",
+        await conversations()
+          .insert({ ...meta, invite_id: a.inviteId, concept: a.concept, payload_sha256: a.payloadSha256 })
+          .select("id")
+          .single(),
+      ) as { id: string };
+      return { id: data.id, outcome: "created" };
     },
 
     async getConversation(id) {

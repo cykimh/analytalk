@@ -30,6 +30,13 @@ describe("내 연재 목록 (이 브라우저의 localStorage)", () => {
     else delete (globalThis as { localStorage?: unknown }).localStorage;
   });
 
+  it("v4.3 결산만 만든 것은 결산 해를 기억한다. 해가 숫자가 아니면 버린다", () => {
+    rememberSeries({ id: A, concept: "group", recapYear: 2026, createdAt: Date.now() });
+    expect(listSeries()).toEqual([{ id: A, concept: "group", recapYear: 2026, createdAt: Date.now() }]);
+    map.set("analytalk:recent", JSON.stringify([{ id: B, concept: "group", recapYear: "올해", createdAt: Date.now() }]));
+    expect(listSeries()).toEqual([]);
+  });
+
   it("만든 연재를 최근 것부터 돌려주고, 같은 id는 한 번만 둔다. 이름·대화 내용은 넣지 않는다", () => {
     rememberSeries({ id: A, concept: "couple", createdAt: Date.now() - DAY });
     rememberSeries({ id: B, concept: "group", createdAt: Date.now() });

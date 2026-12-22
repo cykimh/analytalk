@@ -1,7 +1,7 @@
 // 서버가 받은 페이로드를 다시 검사한다(PRD 4장: 줄 형식, 크기, 가리기 누락). DOM 없이 브라우저·node 공용.
 // 오류 문구에는 본문·이름·키 값을 싣지 않는다. 응답이나 로그에 남을 수 있어서다.
 import { z } from "zod";
-import { MAX_PAYLOAD_BYTES, TOP_WORDS } from "@/lib/config";
+import { MAX_PAYLOAD_BYTES, MAX_RECAP_BYTES, TOP_WORDS } from "@/lib/config";
 import { PICKABLE_TONES } from "@/lib/llm/concepts";
 import type { ChatStats } from "@/lib/stats/compute";
 import { FUN_RULES, PHRASE_KEYS } from "@/lib/stats/fun";
@@ -130,6 +130,11 @@ const statsSchema = z.strictObject({
     .optional(),
 }) satisfies z.ZodType<ChatStats>;
 
+/** v4.3 결산만 저장할 때(lib/recap/only): 대화에서 나온 말이 들어가는 칸은 아예 받지 않는다 */
+const recapStatsSchema = statsSchema
+  .omit({ habits: true, unanswered: true, topWords: true, nicknames: true, monthKeywords: true, wholeSpan: true })
+  .extend({ addressTerms: z.strictObject({}) }) satisfies z.ZodType<ChatStats>;
+
 const payloadSchema = z.strictObject({
   v: z.literal(2),
   concept: z.enum(["group", "couple"]),
@@ -201,6 +206,27 @@ function fail(error: string): { ok: false; error: string } {
   return { ok: false, error };
 }
 
+/** zod 오류를 문구로. 세 번째 마디부터는 사람 이름·날짜 같은 키라서 싣지 않는다 */
+const structureError = (error: z.ZodError) => {
+  const [issue] = error.issues;
+  return `구조: ${issue.path.slice(0, 2).map(String).join(".") || "(전체)"} ${issue.code}`;
+};
+
+/**
+ * v4.3 결산만 만들 때 서버가 받은 통계를 다시 검사한다: 크기(1MB)·구조(말이 든 칸 없음)·이름 형식·사람 키.
+ * 결산을 낼 수 있는지는 부르는 쪽이 buildRecap으로 본다
+ */
+export function validateRecapStats(raw: unknown): { ok: true; stats: ChatStats } | { ok: false; error: string } {
+  const parsed = recapStatsSchema.safeParse(raw);
+  if (!parsed.success) return fail(structureError(parsed.error));
+  const stats = parsed.data;
+  if (new TextEncoder().encode(JSON.stringify(stats)).length > MAX_RECAP_BYTES) return fail("크기 초과");
+  const members = new Set(Object.keys(stats.byPerson));
+  if ([...members].some((n) => checkDisplayName(n) !== null)) return fail("이름 형식");
+  if (statsPeople(stats).some((n) => !members.has(n))) return fail("byPerson 밖의 stats 키");
+  return { ok: true, stats };
+}
+
 /**
  * 크기(4MB)·구조(zod, v2·tone·members 2명 이상·me 없음)·꺾쇠 괄호·concept와 kind·members 이름·줄 형식·
  * 날짜 헤더(메시지 줄 앞에 있어야 한다)·msg_id 순서·묶음 칸 수·기호(범례 안)·가리기 누락·msgSent·stats의 사람 키를 차례로 본다. msg_id는 anchors에서 transcript까지 이어서 커지기만 해야 하고
@@ -217,11 +243,7 @@ export function validatePayload(raw: unknown): { ok: true; payload: Payload } | 
   if (new TextEncoder().encode(json).length > MAX_PAYLOAD_BYTES) return fail("크기 초과");
 
   const parsed = payloadSchema.safeParse(raw);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    // 세 번째 마디부터는 사람 이름·날짜 같은 키라서 싣지 않는다
-    return fail(`구조: ${issue.path.slice(0, 2).map(String).join(".") || "(전체)"} ${issue.code}`);
-  }
+  if (!parsed.success) return fail(structureError(parsed.error));
   const p = parsed.data;
 
   // 프롬프트의 <stats>·<conversation> 태그를 닫거나 열 수 없게 한다

@@ -3,6 +3,7 @@
 // 읽은 내용·이름 정리(한 화면, 2026-12-01): 맨 위에 읽은 내용 요약(ParseSummary), 그 아래 이름 정리 — 사람마다 리포트와 공유 링크에 보일 표시 이름을 정하고(기본은 성을 뺀 카톡 이름), 분석에서 뺄 사람을 고른다.
 // 봇·알 수 없음은 목록에 없다(nameTargets).
 // 한 사람의 여러 이름은 [같은 사람]으로 합친다. 쓸 수 없는 이름이면 [다음]을 막고 이유를 보여 준다.
+import type { ReactNode } from "react";
 import type { ParseResult } from "@/lib/parse/parse";
 import { checkDisplayName } from "@/lib/payload/names";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,7 @@ export function NamesStep({
   problem,
   busy,
   note = "아래 이름이 리포트와 공유 링크에 보여요. 기본은 성을 뺀 카톡 이름이고, 대화 본문은 바꾸지 않고 그대로 보내요.",
+  choice,
   onChange,
   onBack,
   onNext,
@@ -28,6 +30,8 @@ export function NamesStep({
   busy: boolean;
   /** 이름이 어디에 쓰이는지 한 줄(무료 체험은 보내는 것이 없어 다르다) */
   note?: string;
+  /** [다음] 대신 맨 아래에 둘 것(v4.3 결산 철의 MakeChoice) */
+  choice?: ReactNode;
   onChange: (state: NameState) => void;
   onBack: () => void;
   onNext: () => void;
@@ -117,7 +121,7 @@ export function NamesStep({
       title="읽은 내용 · 이름 정리"
       onBack={onBack}
       busy={busy}
-      action={<NextButton onClick={onNext} disabled={problem !== null || busy} describedBy={problem ? "name-problem" : undefined} />}
+      action={choice ? undefined : <NextButton onClick={onNext} disabled={problem !== null || busy} describedBy={problem ? "name-problem" : undefined} />}
     >
       <ParseSummary parse={parse} />
       <p className="text-base leading-relaxed text-muted-foreground">
@@ -130,6 +134,7 @@ export function NamesStep({
           {NAME_PROBLEM_TEXT[problem]}
         </p>
       )}
+      {choice}
     </StepFrame>
   );
 }

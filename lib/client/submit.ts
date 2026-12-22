@@ -1,6 +1,8 @@
 // 브라우저가 AI 리포트를 요청한다: [AI 리포트 만들기](POST /api/conversations)와 [다시 쓰기](POST /api/episodes/retry, 리포트 한 편).
+// v4.3: [연말결산만 만들기](POST /api/recaps)는 페이로드 없이 이름·횟수 통계만 보낸다(createRecap).
 // 페이로드는 이 두 요청의 본문으로만 나가고, 재시도용으로 이 브라우저의 IndexedDB에 둔다(lib/client/idb).
 import type { Payload } from "@/lib/payload/build";
+import type { ChatStats } from "@/lib/stats/compute";
 
 export const SUBMIT_TEXT = {
   paused: "이번 달 AI 마감",
@@ -16,6 +18,8 @@ export const SUBMIT_TEXT = {
   notStartable: "리포트를 지금 다시 쓸 수 없어요. 화면을 새로 고쳐 주세요.",
   session: "초대 코드 확인이 만료됐어요. 처음 화면에서 코드를 다시 넣어 주세요.",
   notReady: "아직 AI 리포트를 만들 준비가 안 됐어요. 잠시 뒤 다시 시도해 주세요.",
+  recapLimit: "연말결산은 초대 코드 하나로 하루에 20개까지 만들 수 있어요. 내일 다시 만들어 주세요.",
+  noRecap: "이 대화로는 연말결산을 만들 수 없어요. 분석에서 뺀 사람이 있으면 다시 넣어 보세요.",
   generic: "보내지 못했어요. 잠시 뒤 다시 시도해 주세요.",
 } as const;
 
@@ -99,6 +103,24 @@ export async function createSeries(payload: Payload, deps: CreateDeps): Promise<
     }
     return failed(commonText(res.status, body, SUBMIT_TEXT.cannotSend), isLimit(res.status, body));
   }
+}
+
+/** AI 없이 연말결산만 저장한다(v4.3). 201(새 결산)·200(같은 결산이 이미 있음)이면 id */
+export async function createRecap(stats: ChatStats, post: (body: { stats: ChatStats }) => Promise<Response>): Promise<{ ok: true; id: string } | SubmitFailure> {
+  let res: Response;
+  try {
+    res = await post({ stats });
+  } catch {
+    return failed(SUBMIT_TEXT.generic);
+  }
+  if (res.status === 201 || res.status === 200) {
+    const { id } = await readBody(res);
+    return typeof id === "string" && id !== "" ? { ok: true, id } : failed(SUBMIT_TEXT.generic);
+  }
+  if (res.status === 401) return failed(SUBMIT_TEXT.session);
+  if (res.status === 429) return failed(SUBMIT_TEXT.recapLimit);
+  if (res.status === 400) return failed(SUBMIT_TEXT.noRecap);
+  return failed(SUBMIT_TEXT.generic);
 }
 
 export interface RetryDeps {

@@ -252,3 +252,106 @@ test.describe("375px", () => {
     await expectNoHorizontalScroll(page);
   });
 });
+
+// v4.3 AI를 부르지 않아 테스트 모드 서버에서도 진짜로 저장하고 공유할 수 있다
+test.describe("연말결산만 만들기(초대 코드)", () => {
+  const MAKE = "2026 연말결산만 만들기";
+  /** 파일마다 다른 대화가 되게 줄을 하나 더한다(같은 결산이면 있던 것을 돌려준다) */
+  const chatOf = (tag: number) => `${recapChat()}${Array.from({ length: tag }, (_, i) => `2026년 12월 20일 오후 9:${10 + i}, 철수 : 덧붙인 말`).join("\n")}\n`;
+
+  async function toNames(page: Page, text: string) {
+    await login(page);
+    await page.goto("/new");
+    await page.getByLabel("대화 파일").setInputFiles(textUpload("KakaoTalkChats.txt", text));
+    await expect(page.getByRole("heading", { name: "읽은 내용 · 이름 정리" })).toBeVisible();
+  }
+
+  test("방 종류·말투 없이 만들고, 링크를 받은 사람은 코드 없이 결산을 본다. 폐기하면 404, 대화 내용과 뺀 사람은 나가지 않는다", async ({ page, browser, baseURL }) => {
+    await toNames(page, chatOf(1));
+    const sent = recordOutgoing(page);
+    await expect(next(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "AI 리포트 만들기" })).toBeVisible();
+    await excludeMember(page, "영희");
+    await page.getByRole("button", { name: MAKE }).click();
+
+    await expect(page).toHaveURL(/\/c\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole("heading", { level: 1, name: /2026\s*우리 둘 결산/ })).toBeVisible();
+    for (const gone of ["AI 리포트", "잔소리", "인용된 대화 원문"]) await expect(page.getByText(gone)).toHaveCount(0);
+    expect(sent.some((s) => s.endsWith("/api/recaps"))).toBe(true);
+    expect(sent.filter((s) => s.endsWith("/api/conversations"))).toEqual([]);
+    for (const secret of [UNIQUE_SENTENCE, "덧붙인 말", "영희", "topWords"]) expect(sent.filter((s) => s.includes(secret)), secret).toEqual([]);
+
+    const panel = page.getByRole("region", { name: "공유" });
+    await expect(panel).toContainText("대화 내용은 없어요");
+    await panel.getByRole("button", { name: "링크 만들기" }).click();
+    const link = panel.getByText(/\/s\/[A-Za-z0-9_-]{22}\/recap$/);
+    await expect(link).toBeVisible();
+    await expect(panel.getByRole("button", { name: "연말결산 보내기" })).toHaveCount(0);
+    const path = new URL((await link.textContent())!).pathname;
+
+    // 받은 사람: 쿠키 없는 새 브라우저
+    const guest = await browser.newContext({ baseURL });
+    const friend = await guest.newPage();
+    await friend.goto(path.replace(/\/recap$/, ""));
+    await expect(friend).toHaveURL(new RegExp(`${path}$`));
+    await expect(deck(friend, "2026 우리 둘 결산")).toBeFocused();
+    await expect(scene(friend, "hours")).toHaveCount(1);
+    await toCards(friend);
+    await expect(friend.getByRole("link", { name: "← 리포트 보기" })).toHaveCount(0);
+    const html = await (await guest.request.get(path)).text();
+    const meta = (key: string) => new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`).exec(html)?.[1] ?? "";
+    expect(meta("og:title")).toBe("2026 우리 둘 결산");
+    expect(meta("og:description")).not.toMatch(/민지|철수|영희/);
+    for (const image of [`${path}/opengraph-image`, `${path.replace(/\/recap$/, "")}/opengraph-image`]) expect((await guest.request.get(image)).status()).toBe(200);
+
+    await panel.getByRole("button", { name: "링크 폐기" }).click();
+    await panel.getByRole("button", { name: "정말 폐기" }).click();
+    await expect(panel.getByRole("button", { name: "링크 만들기" })).toBeVisible();
+    expect((await guest.request.get(path)).status()).toBe(404);
+    await guest.close();
+  });
+
+  test("[결산 보기]에서도 공유할 수 있고, 처음 화면 목록에 결산 제목으로 남고, 지우면 사라진다", async ({ page }) => {
+    await toNames(page, chatOf(2));
+    await page.getByRole("button", { name: MAKE }).click();
+    await page.getByRole("link", { name: "결산 보기" }).click();
+    await expect(deck(page, "2026 우리 방 결산")).toBeFocused();
+    await toCards(page);
+    await page.getByRole("button", { name: "공유", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "공유" });
+    await dialog.getByRole("button", { name: "링크 만들기" }).click();
+    await expect(dialog.getByText(/\/s\/[A-Za-z0-9_-]{22}\/recap$/)).toBeVisible();
+    await dialog.getByRole("button", { name: "닫기" }).click();
+    // 리포트 주소를 직접 열어도 멈춘 화면이 아니라 까닭을 보여 준다
+    const home = page.url().replace(/\/recap$/, "");
+    await page.goto(`${home}/report`);
+    await expect(page.getByText("AI 리포트 없이 연말결산만 만든 대화예요")).toBeVisible();
+
+    await page.goto("/");
+    await expect(page.getByRole("link", { name: /2026 우리 방 결산/ })).toHaveAttribute("href", new URL(home).pathname);
+    await page.goto(home);
+    await page.getByRole("button", { name: "지금 삭제" }).click();
+    await expect(page.getByText("결산과 공유 링크가 모두 지워지고 되돌릴 수 없어요", { exact: false })).toBeVisible();
+    await page.getByRole("button", { name: "정말 지우기" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("link", { name: /2026 우리 방 결산/ })).toHaveCount(0);
+  });
+
+  test("이름에 문제가 있으면 두 버튼을 막고, 서버가 거절하면 그 자리에서 알린다. 결산 철이 아니면 [다음]만 있다", async ({ page }) => {
+    await toNames(page, chatOf(3));
+    await expectNoHorizontalScroll(page);
+    const cheolsu = page.getByLabel("철수의 표시 이름", { exact: true });
+    await cheolsu.fill("");
+    for (const name of [MAKE, "AI 리포트 만들기"]) await expect(page.getByRole("button", { name })).toBeDisabled();
+    await expect(page.getByText(/비어 있는 이름/)).toBeVisible();
+    await cheolsu.fill("철수");
+    await page.route("**/api/recaps", (r) => r.fulfill({ status: 429, json: { reason: "recap_limit" } }));
+    await page.getByRole("button", { name: MAKE }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "하루에 20개까지" })).toBeVisible();
+    await expect(page.getByRole("button", { name: MAKE })).toBeEnabled();
+
+    await toNames(page, androidChat());
+    await expect(next(page)).toBeVisible();
+    await expect(page.getByRole("button", { name: /연말결산만 만들기/ })).toHaveCount(0);
+  });
+});

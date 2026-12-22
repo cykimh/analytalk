@@ -73,7 +73,7 @@ export function TryResult({ stats, recap, invited, onReset }: Result & { invited
       <Paper as="aside" aria-label="AI 리포트 안내" className="grid gap-3 px-5 py-5">
         <p className="text-[1.125rem] font-bold">AI 리포트도 받아 보세요</p>
         <p className="text-base">
-          멤버마다 어떤 사람인지 실제 메시지를 인용해 써 주는 리포트예요. {invited ? "대화 파일을 한 번 더 고르면 돼요." : "비용이 들어서 초대 코드가 있어야 만들 수 있어요."}
+          멤버마다 어떤 사람인지 실제 메시지를 인용해 써 주는 리포트예요. {invited ? "대화 파일을 한 번 더 고르면 돼요. 연말결산을 링크로 보내는 것도 거기서 돼요." : "비용이 들어서 초대 코드가 있어야 만들 수 있어요."}
         </p>
         <div className="flex flex-wrap gap-2">
           <Link href={invited ? "/new" : "/"} className={buttonVariants()}>

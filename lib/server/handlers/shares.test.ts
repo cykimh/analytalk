@@ -176,10 +176,10 @@ describe("공유 화면 읽기(loadSharedView)", () => {
     expect(await loadSharedView(h.repo, "x".repeat(22))).toBeNull();
   });
 
-  it("원문 대화·앵커·토큰 해시 같은 열은 넘기지 않는다(컨셉·tone·표시 이름·통계·리포트 내용만)", async () => {
+  it("원문 대화·앵커·토큰 해시 같은 열은 넘기지 않는다(컨셉·tone·표시 이름·통계·리포트 내용·결산만 여부만)", async () => {
     const { h, token } = await shared();
     const view = await loadSharedView(h.repo, token);
-    expect(Object.keys(view!).sort()).toEqual(["concept", "displayNames", "report", "stats", "tone"]);
+    expect(Object.keys(view!).sort()).toEqual(["concept", "displayNames", "recapOnly", "report", "stats", "tone"]);
   });
 });
 

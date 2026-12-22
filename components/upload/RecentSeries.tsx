@@ -14,8 +14,10 @@ import { sweepPayloads } from "@/lib/client/idb";
 import { listSeries, type RecentSeries as Entry } from "@/lib/client/recent";
 import { DELETE_FAILED, DELETE_GONE, removeSeries } from "@/lib/client/removeSeries";
 import { toneLabel } from "@/lib/llm/toneLabel";
+import { recapTitle } from "@/lib/recap/build";
 
-const titleOf = (e: Entry) => `${SERIES_TITLE[e.concept]}${e.tone ? ` · ${toneLabel(e.tone, e.concept)}` : ""}`;
+const titleOf = (e: Entry) =>
+  e.recapYear ? recapTitle(e.recapYear, e.concept) : `${SERIES_TITLE[e.concept]}${e.tone ? ` · ${toneLabel(e.tone, e.concept)}` : ""}`;
 
 export function RecentSeries() {
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -82,7 +84,7 @@ export function RecentSeries() {
                 </div>
                 {asking === e.id && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-base">리포트와 통계가 모두 지워지고 되돌릴 수 없어요.</p>
+                    <p className="text-base">{e.recapYear ? "결산과 공유 링크가" : "리포트와 통계가"} 모두 지워지고 되돌릴 수 없어요.</p>
                     <Button variant="destructive" disabled={busy} onClick={() => remove(e.id)}>
                       정말 지우기
                     </Button>

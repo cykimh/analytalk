@@ -22,7 +22,8 @@ async function upload(page: Page, file: Parameters<ReturnType<Page["getByLabel"]
 /** 읽은 내용·이름 정리(한 화면, 기본 이름) → 방 종류·말투 → 보낼 내용 확인까지 */
 async function toReview(page: Page) {
   await expect(page.getByRole("heading", { name: "이름 정리" })).toBeVisible();
-  await next(page).click();
+  // v4.3: 결산 철 대화면 [다음] 자리가 [연말결산만 만들기]·[AI 리포트 만들기]다
+  await page.getByRole("button", { name: /^(다음|AI 리포트 만들기)$/ }).click();
   await expect(page.getByRole("heading", { name: "방 종류와 말투" })).toBeVisible();
   await next(page).click();
   await expect(page.getByRole("heading", { name: "보낼 내용 확인" })).toBeVisible({ timeout: 15_000 });
@@ -255,7 +256,8 @@ test.describe("업로드 흐름", () => {
 
   test("v4.0 결산 철 대화면 [2026년만 · 연말결산]을 고를 수 있고(기본은 전체), 고르면 그해 대화만 보낸다", async ({ page }) => {
     await upload(page, textUpload("KakaoTalkChats.txt", recapChat()));
-    await next(page).click();
+    // v4.3: 결산 철이면 [다음] 자리에서 무엇을 만들지 고른다
+    await page.getByRole("button", { name: "AI 리포트 만들기" }).click();
     const range = page.getByRole("group", { name: "분석 기간" });
     await expect(range.getByRole("radio", { name: "전체 · 최근 5년까지" })).toBeChecked();
     await range.getByRole("radio", { name: "2026년만 · 연말결산" }).check();

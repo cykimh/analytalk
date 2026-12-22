@@ -984,6 +984,7 @@ describe("supabaseRepo (PostgREST 요청·응답 흉내, Review Focus 4)", () =>
   const dbRow = (episodes: object[]) => ({
     id: ID,
     invite_id: INVITE,
+    prompt_version: "v1",
     concept: "group",
     tone: "fact",
     kind: "group",
@@ -1032,6 +1033,36 @@ describe("supabaseRepo (PostgREST 요청·응답 흉내, Review Focus 4)", () =>
     const { repo } = supabase(Response.json([dbRow([ep(2, "queued")])]), Response.json([dbRow([])]));
     expect(await repo.getConversation(ID)).toBeNull();
     expect(await repo.getByShareHash("hash-1")).toBeNull();
+  });
+
+  it("v4.3 결산만 만든 대화(prompt_version recap-1)는 리포트 행이 없어도 읽고 상태는 none이다", async () => {
+    const { repo } = supabase(Response.json([{ ...dbRow([]), prompt_version: "recap-1" }]));
+    expect((await repo.getConversation(ID))!.report).toEqual({ status: "none", content: null, progress: null, errorCode: null });
+  });
+
+  it("v4.3 createRecap: 같은 결산 찾기 → 24시간 개수 → conversations에만 넣는다. claim 함수는 부르지 않는다", async () => {
+    const args = { inviteId: INVITE, concept: "group", payloadSha256: "abc", meta: { tone: "fact", kind: "group", stats: { total: 1 }, display_names: ["P1", "P2"] }, maxPerDay: 2 };
+    const { repo, calls } = supabase(Response.json(null), Response.json([{ id: "x" }]), Response.json({ id: ID }));
+    expect(await repo.createRecap(args)).toEqual({ id: ID, outcome: "created" });
+    const [dup, recent, insert] = calls();
+    expect([dup.url.pathname, dup.body]).toEqual([
+      "/rest/v1/rpc/find_duplicate",
+      { p_invite_id: INVITE, p_payload_sha256: "abc", p_concept: "group", p_tone: "fact", p_prompt_version: "recap-1" },
+    ]);
+    expect(recent.url.pathname).toBe("/rest/v1/conversations");
+    expect(Object.fromEntries(recent.url.searchParams)).toMatchObject({ invite_id: `eq.${INVITE}`, prompt_version: "eq.recap-1", limit: "2" });
+    expect([insert.method, insert.url.pathname, insert.body]).toEqual([
+      "POST",
+      "/rest/v1/conversations",
+      { ...args.meta, prompt_version: "recap-1", invite_id: INVITE, concept: "group", payload_sha256: "abc" },
+    ]);
+    expect(calls()).toHaveLength(3);
+
+    const same = supabase(Response.json(ID));
+    expect(await same.repo.createRecap(args)).toEqual({ id: ID, outcome: "duplicate" });
+    const full = supabase(Response.json(null), Response.json([{ id: "x" }, { id: "y" }]));
+    expect(await full.repo.createRecap(args)).toEqual({ id: null, outcome: "recap_limit" });
+    expect(full.calls()).toHaveLength(2);
   });
 
   it("RPC 본문: find_duplicate에 p_tone, 리포트 함수는 p_n = 1", async () => {

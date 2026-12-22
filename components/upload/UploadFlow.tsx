@@ -1,6 +1,7 @@
 "use client";
 
 // /new 흐름: 파일 → (Worker) 파싱 → 읽은 내용·이름 정리(한 화면)(+분석에서 빼기, 봇·알 수 없음은 목록에 없다) → 방 종류·말투
+// v4.3: 결산 철이면 이름 정리 다음에 무엇을 만들지 고른다(MakeChoice). [연말결산만 만들기]는 이름·횟수 통계만 보내고 바로 /c/[id]로 간다(AI 없음).
 // → (Worker) 이름 적용·위험 신호 메시지 빼기·페이로드 → 보낼 내용 확인 → [리포트 만들기](페이로드만 보낸다) → /c/[id](대화 홈).
 // 업로더 본인을 고르지 않는다: 리포트는 방 밖의 제3자가 본 이야기다.
 // 원본 파일·파싱 결과·뺀 멤버·봇·위험 신호 메시지는 이 컴포넌트와 Worker(브라우저 메모리)에만 있다.
@@ -9,11 +10,12 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { savePayload, sweepPayloads } from "@/lib/client/idb";
 import { rememberSeries } from "@/lib/client/recent";
-import { createSeries, postJson } from "@/lib/client/submit";
+import { createRecap, createSeries, postJson, SUBMIT_TEXT } from "@/lib/client/submit";
 import {
   buildInWorker,
   type BuildRequest,
   parseInWorker,
+  recapInWorker,
   renameInWorker,
   retryBuildInput,
 } from "@/lib/client/worker";
@@ -41,6 +43,7 @@ import {
   recapYearFor,
 } from "./flow";
 import { KindStep } from "./KindStep";
+import { MakeChoice } from "./MakeChoice";
 import { NamesStep } from "./NamesStep";
 import { ReviewStep } from "./ReviewStep";
 import { StepFrame } from "./StepFrame";
@@ -134,6 +137,33 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
     setError(null);
     setStep("kind");
   };
+
+  /** [연말결산만 만들기]: 이름을 적용한 통계만 저장하고 대화 홈으로 간다. 성공하면 화면이 바뀔 때까지 버튼을 막아 둔다 */
+  async function makeRecap() {
+    if (!parse || problem || recapYear === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await recapInWorker({
+        messages: parse.messages,
+        map: nameMapOf(names, targets),
+        merged: mergedGroups(names.sameAs),
+        excluded: excludedNames(names, targets),
+      });
+      if (!r.ok) throw new Error(r.reason === "no_recap" ? SUBMIT_TEXT.noRecap : "이름을 다시 확인해 주세요");
+      const made = await createRecap(r.stats, postJson("/api/recaps"));
+      if (made.ok) {
+        const concept = Object.keys(r.stats.byPerson).length <= 2 ? "couple" : "group";
+        rememberSeries({ id: made.id, concept, recapYear, createdAt: Date.now() });
+        router.push(`/c/${made.id}`);
+        return;
+      }
+      setError(made.message);
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setBusy(false);
+  }
 
   /** 방 종류·말투 [다음]: 이름을 적용하고(뺀 멤버·봇·위험 신호 메시지 제외) 페이로드를 만든다 */
   const prepare = () =>
@@ -233,6 +263,10 @@ export function UploadFlow({ inApp, inputBudget, admin = false }: { inApp: boole
         state={names}
         problem={problem}
         busy={busy}
+        note={recapYear === null ? undefined : "아래 이름이 결산·리포트와 공유 링크에 보여요. 기본은 성을 뺀 카톡 이름이에요."}
+        choice={
+          recapYear !== null && <MakeChoice year={recapYear} blocked={problem !== null} busy={busy} onRecap={makeRecap} onReport={toKind} />
+        }
         onChange={setNames}
         onBack={back("upload")}
         onNext={toKind}

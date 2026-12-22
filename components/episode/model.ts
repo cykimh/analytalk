@@ -1,6 +1,7 @@
 // 대화 홈·리포트 화면의 순수 로직(API 응답 → 화면 상태·문구). DOM 없이 테스트한다.
 import { formatCount, kstDate } from "@/components/stats/format";
 import { PEOPLE_PART_KEYS, type Tone, TONES } from "@/lib/llm/concepts";
+import { NO_REPORT } from "@/lib/config";
 import type { StoredReport } from "@/lib/llm/schema";
 import type { ChatStats } from "@/lib/stats/compute";
 
@@ -94,6 +95,8 @@ export function reportPhase(status: string, hasNote: boolean): string {
       return "AI가 이 대화로는 리포트를 쓰지 않았어요";
     case "safety":
       return "리포트를 쓰지 않았어요";
+    case NO_REPORT:
+      return "AI 리포트 없이 연말결산만 만든 대화예요";
     default:
       return status;
   }

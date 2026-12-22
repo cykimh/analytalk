@@ -7,6 +7,7 @@
 // [공유]는 [← 대화 홈]처럼 링크 모양(테두리 없음)이고, 팝업에는 패널과 같은 안내 문구가 있다.
 // 상태·동작(useShareLink)과 버튼 묶음(ShareControls)은 두 곳이 같이 쓴다
 // v3.17: 리포트로 퀴즈를 낼 수 있으면 [퀴즈 보내기]가 같은 링크 뒤 /quiz('누가 한 말일까?')를 공유 시트로 보낸다(없으면 복사)
+// v4.3: AI 리포트 없이 결산만 만든 대화는 링크 자체가 /recap이다(제목도 결산 제목). 연재·말투·인용 이야기는 나오지 않는다
 // v4.0: 연말결산을 낼 수 있는 대화(10월~이듬해 2월)면 [연말결산 보내기]가 같은 링크 뒤 /recap을 보낸다(없으면 복사)
 import { useMemo, useRef, useState } from "react";
 import { Highlight } from "@/components/scrap/Highlight";
@@ -22,6 +23,7 @@ import {
   shareOrCopy,
 } from "@/lib/client/share";
 import { SUBMIT_TEXT } from "@/lib/client/submit";
+import { NO_REPORT } from "@/lib/config";
 import { toneLabel } from "@/lib/llm/toneLabel";
 import { buildQuiz } from "@/lib/quiz/build";
 import { buildRecap, recapTitle } from "@/lib/recap/build";
@@ -30,6 +32,8 @@ import { type ConversationView, kstDay, SERIES_TITLE } from "./model";
 const SHARE_TEXT = {
   notice: (expiresAt: string) =>
     `링크를 받은 사람은 초대 코드 없이 읽을 수 있어요. 표시 이름과 인용된 대화 원문이 함께 보여요. 대화와 함께 ${kstDay(expiresAt)}에 사라져요`,
+  recapNotice: (expiresAt: string) =>
+    `링크를 받은 사람은 초대 코드 없이 결산을 볼 수 있어요. 표시 이름과 횟수만 보이고 대화 내용은 없어요. ${kstDay(expiresAt)}에 사라져요`,
   otherDevice: "이 기기에서 만든 링크가 아니에요. 새 링크가 필요하면 폐기 후 다시 만드세요",
   revokeWarning: "폐기하면 이전 링크는 바로 열리지 않아요(404). 다시 공유하려면 새 링크를 만들어야 해요.",
   revoked: "링크를 폐기했어요. 이전 링크는 이제 열리지 않아요.",
@@ -50,6 +54,8 @@ const RESULT_NOTICE: Record<"shared" | "copied" | "cancelled" | "failed", Notice
   failed: { text: SHARE_TEXT.copyFailed, error: true },
 };
 
+const noticeOf = (c: ConversationView) => (c.report.status === NO_REPORT ? SHARE_TEXT.recapNotice : SHARE_TEXT.notice)(c.expiresAt);
+
 type ShareLink = ReturnType<typeof useShareLink>;
 
 /** 공유 링크 상태와 동작. 링크 원문은 이 브라우저가 기억한 것만 있다 */
@@ -63,10 +69,17 @@ function useShareLink(id: string, c: ConversationView, onChanged: () => Promise<
   /** 다시 그리기 전의 두 번째 탭도 막는다(동시 요청은 409가 된다) */
   const inFlight = useRef(false);
 
-  const title = `${SERIES_TITLE[c.concept]} · ${toneLabel(c.tone, c.concept)}`;
-  const link = c.shared ? url : null;
+  const recapOnly = c.report.status === NO_REPORT;
+  const recapName = useMemo(() => {
+    const r = buildRecap(c.stats);
+    return r && recapTitle(r.year, c.concept);
+  }, [c.stats, c.concept]);
+  const title = recapOnly && recapName ? recapName : `${SERIES_TITLE[c.concept]} · ${toneLabel(c.tone, c.concept)}`;
+  /** 보낼 주소. 결산만 만든 대화는 결산 화면을 바로 연다 */
+  const toSend = (base: string) => (recapOnly ? `${base.replace(/\/+$/, "")}/recap` : base);
+  const link = c.shared && url ? toSend(url) : null;
   // 리포트가 아직 없고 공유 중도 아니면 보여 줄 것이 없다. 공유 중이면 폐기할 수 있어야 한다
-  const visible = c.report.content !== null || c.shared;
+  const visible = c.report.content !== null || c.shared || recapOnly;
 
   async function run(task: () => Promise<Notice>) {
     if (inFlight.current) return;
@@ -97,7 +110,7 @@ function useShareLink(id: string, c: ConversationView, onChanged: () => Promise<
     if (r.url) {
       rememberShareUrl(id, r.url);
       setUrl(r.url);
-      next = RESULT_NOTICE[await shareOrCopy(r.url, title)];
+      next = RESULT_NOTICE[await shareOrCopy(toSend(r.url), title)];
     } else {
       // 다른 탭이 먼저 만들었다. 링크는 기억해 둔 것을 그대로 쓴다(없으면 다른 기기에서 만든 링크다)
       setUrl(recallShareUrl(id));
@@ -121,12 +134,8 @@ function useShareLink(id: string, c: ConversationView, onChanged: () => Promise<
   const hasQuiz = useMemo(() => (c.report.content ? buildQuiz(c.report.content, c.stats).length > 0 : false), [c.report.content, c.stats]);
   const quizLink = link && hasQuiz ? `${link.replace(/\/+$/, "")}/quiz` : null;
 
-  // 연말결산 링크(v4.0): 공유 링크 뒤 /recap. 통계만 쓰므로 리포트가 없어도 된다
-  const recapName = useMemo(() => {
-    const r = buildRecap(c.stats);
-    return r && recapTitle(r.year, c.concept);
-  }, [c.stats, c.concept]);
-  const recapLink = link && recapName ? `${link.replace(/\/+$/, "")}/recap` : null;
+  // 연말결산 링크(v4.0): 공유 링크 뒤 /recap. 결산만 만든 대화는 위 링크가 이미 결산이라 따로 없다
+  const recapLink = link && recapName && !recapOnly ? `${link.replace(/\/+$/, "")}/recap` : null;
 
   const send = async () => (link ? RESULT_NOTICE[await shareOrCopy(link, title)] : null);
   const sendQuiz = async () => (quizLink ? RESULT_NOTICE[await shareOrCopy(quizLink, `누가 한 말일까? · ${title}`)] : null);
@@ -214,7 +223,7 @@ export function SharePanel({ id, conversation: c, onChanged }: { id: string; con
       <h2 id="share-title" className="text-[1.375rem] leading-tight font-bold tracking-tight">
         <Highlight color="mint">공유</Highlight>
       </h2>
-      <p className="text-base text-muted-foreground">{SHARE_TEXT.notice(c.expiresAt)}</p>
+      <p className="text-base text-muted-foreground">{noticeOf(c)}</p>
       <ShareControls share={share} />
     </Paper>
   );
@@ -253,7 +262,7 @@ export function ShareButton({ id, conversation: c, onChanged }: { id: string; co
             </form>
           </div>
           <p id="share-dialog-notice" className="text-base text-muted-foreground">
-            {SHARE_TEXT.notice(c.expiresAt)}
+            {noticeOf(c)}
           </p>
           <ShareControls share={share} />
         </div>

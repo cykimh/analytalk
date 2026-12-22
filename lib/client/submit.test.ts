@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Payload } from "@/lib/payload/build";
-import { createSeries, retryReport, SUBMIT_TEXT } from "./submit";
+import type { ChatStats } from "@/lib/stats/compute";
+import { createRecap, createSeries, retryReport, SUBMIT_TEXT } from "./submit";
 
 const first = { v: 1, me: "멤버1", transcript: "첫 페이로드" } as unknown as Payload;
 const smaller = { v: 1, me: "멤버1", transcript: "줄인 페이로드" } as unknown as Payload;
@@ -23,6 +24,29 @@ function deps(...responses: (Response | Error)[]) {
   const save = vi.fn(async (_id: string, _p: Payload) => {});
   return { sent, post, rebuild, save };
 }
+
+describe("createRecap ([연말결산만 만들기], v4.3)", () => {
+  const stats = { total: 60 } as ChatStats;
+  it.each([201, 200])("%i {id}면 id. 통계만 보낸다", async (status) => {
+    const post = vi.fn(async (_body: { stats: ChatStats }) => json(status, { id: ID }));
+    expect(await createRecap(stats, post)).toEqual({ ok: true, id: ID });
+    expect(post.mock.calls).toEqual([[{ stats }]]);
+  });
+
+  it.each([
+    [401, { error: "unauthorized" }, SUBMIT_TEXT.session],
+    [429, { reason: "recap_limit" }, SUBMIT_TEXT.recapLimit],
+    [400, { error: "no_recap" }, SUBMIT_TEXT.noRecap],
+    [503, { error: "not_ready" }, SUBMIT_TEXT.generic],
+    [201, {}, SUBMIT_TEXT.generic],
+  ])("%i %j면 까닭을 알린다", async (status, body, message) => {
+    expect(await createRecap(stats, async () => json(status, body))).toEqual({ ok: false, message });
+  });
+
+  it("네트워크 오류", async () => {
+    expect(await createRecap(stats, async () => Promise.reject(new Error("offline")))).toEqual({ ok: false, message: SUBMIT_TEXT.generic });
+  });
+});
 
 describe("createSeries ([리포트 만들기])", () => {
   it.each([202, 200])("%i {id}면 그 페이로드를 저장하고 id를 돌려준다", async (status) => {
