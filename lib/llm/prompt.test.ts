@@ -510,7 +510,7 @@ describe("buildRequest", () => {
   });
 
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-46");
+    expect(PROMPT_VERSION).toBe("2026-12-report-47");
   });
 
   it("기본값(호출마다): Sonnet 5.6, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {

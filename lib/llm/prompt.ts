@@ -41,7 +41,7 @@ import { legendText, memberCodes, type Payload, readBlock } from "@/lib/payload/
 import { STAT_PATHS } from "@/lib/stats/paths";
 import { type PromptStats, statsForPrompt } from "@/lib/stats/view";
 import { type Concept, type Part, type PartOf, type PickableTone, type Stage, type Tone, TONES, toneLabelFor } from "./concepts";
-import { aiRecapYear, recapGuide } from "./recapGuide";
+import { aiRecapYear, awardCount, recapGuide } from "./recapGuide";
 import { reportSchema } from "./schema";
 import { type Effort, type ModelSettings, modelSettings } from "./settings";
 import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS, PERSONA_TITLE_MIN } from "./validate";
@@ -102,7 +102,7 @@ import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS, PERSONA_TITLE_MIN } f
 //   대화를 뒤지게 하는 말(찾는다·대조한다)은 쓰지 않는다(report-33·36: 생각이 길어진다)
 //   실측 뒤 원문 대조: 틀림 34 → 26건, 근거 없음 54 → 23건. 문단마다 장면이 된 대화 줄을 글 앞에 쓰게 해 본 판(출력 칸 하나 추가)은
 //   틀림 38·근거 없음 29건에 원가가 더 들어 뺐다(생성 순서로 막는 길은 여기까지다. 더 줄이려면 쓴 뒤 원문을 다시 보여 주고 고치게 한다)
-export const PROMPT_VERSION = "2026-12-report-46";
+export const PROMPT_VERSION = "2026-12-report-47";
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /**
@@ -896,7 +896,7 @@ function recapInstruction(p: Payload, year: number): string {
     periodLine(p),
     CONCEPT_MATERIAL[p.concept],
     "",
-    ...recapGuide(year, speakerCount(p), isPair(p)),
+    ...recapGuide(year, awardCount(p.stats), isPair(p)),
     "",
     `이번 응답: [연말결산]의 recap만 쓴다. sections·reading_notes는 빈 배열, headline·dek는 빈 글(""), chemistry·relationship은 null로 둔다.`,
   ].join("\n");

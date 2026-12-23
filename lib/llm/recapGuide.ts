@@ -24,11 +24,19 @@ export function aiRecapYear(stats: ChatStats): number | null {
   return recap !== null && recap.total >= RECAP_MIN_MESSAGES ? recap.year : null;
 }
 
-/** 이 호출의 몫(지시의 뒷부분). speakers는 말한 멤버 수(상 개수), pair는 1:1 */
-export function recapGuide(year: number, speakers: number, pair: boolean): string[] {
+/**
+ * 상 개수: 말한 멤버마다 하나, 많아야 12개. 방에 잠깐 불려 온 게임·퀴즈 챗봇도 말한 사람으로 세어지므로 전체의 0.1%도 말하지 않은 이름은 세지 않는다
+ * (2026-12-23 실측: 11명 가운데 셋이 메시지 3~25개짜리 챗봇이었고 셋 다 상을 받았다)
+ */
+export function awardCount(stats: Pick<ChatStats, "byPerson" | "total">): number {
+  const speakers = Object.values(stats.byPerson).filter((n) => n > 0 && n >= stats.total * 0.001).length;
+  return Math.min(RECAP_LIMITS.awards, Math.max(2, speakers));
+}
+
+/** 이 호출의 몫(지시의 뒷부분). awards는 상 개수(awardCount), pair는 1:1 */
+export function recapGuide(year: number, awards: number, pair: boolean): string[] {
   const { events, lines, prophecies } = RECAP_LIMITS;
   const c = RECAP_CHARS;
-  const awards = Math.min(RECAP_LIMITS.awards, Math.max(2, speakers));
   const room = pair ? "두 사람" : "이 방";
   return [
     `이 응답은 리포트 섹션이 아니라 ${year}년 연말결산 화면에 한 장씩 크게 뜨는 글(recap)이다. 리포트는 다른 응답이 쓴다.`,
@@ -39,7 +47,7 @@ export function recapGuide(year: number, speakers: number, pair: boolean): strin
     `- lines 「올해의 한마디」: ${room}의 ${year}년을 한마디로 보여 주는 실제 말 ${lines.ask}개를 좋은 것부터. 앞뒤를 몰라도 웃기거나 그 사람다운 말, 모두가 크게 반응한 말이다. 인사·대답·링크·뉴스 옮긴 글은 고르지 않는다. quote는 한 메시지 본문을 글자 그대로 자른 것(${c.line}자 이하), why는 뽑은 까닭 한 문장(${c.why}자 이하).`,
     pair
       ? `- awards 「AI가 주는 상」: 두 사람에게 하나씩 ${awards}개. to는 받는 사람의 표시 이름, name은 상 이름(${c.awardName}자 이하, '…상'으로 끝낸다), reason은 그 사람이 ${year}년에 한 행동으로 쓴 시상 이유 한 문장(${c.reason}자 이하), msg_id·quote는 그 사람이 직접 보낸 메시지 가운데 이유가 되는 말.`
-      : `- awards 「AI가 주는 상」: 말한 멤버 많은 순으로 한 사람에 하나씩 ${awards}개, 같은 사람에게 둘 주지 않는다. to는 받는 사람의 표시 이름, name은 상 이름(${c.awardName}자 이하, '…상'으로 끝낸다. 상마다 다르게 짓고 메시지 수·답장 속도처럼 통계로 주는 상은 만들지 않는다), reason은 그 사람이 ${year}년에 한 행동으로 쓴 시상 이유 한 문장(${c.reason}자 이하), msg_id·quote는 그 사람이 직접 보낸 메시지 가운데 이유가 되는 말.`,
+      : `- awards 「AI가 주는 상」: 말한 멤버 많은 순으로 한 사람에 하나씩 ${awards}개, 같은 사람에게 둘 주지 않는다. 게임·퀴즈·알림을 보내는 챗봇에게는 주지 않는다(그만큼 적게 쓴다). to는 받는 사람의 표시 이름, name은 상 이름(${c.awardName}자 이하, '…상'으로 끝낸다. 상마다 다르게 짓고 메시지 수·답장 속도처럼 통계로 주는 상은 만들지 않는다), reason은 그 사람이 ${year}년에 한 행동으로 쓴 시상 이유 한 문장(${c.reason}자 이하), msg_id·quote는 그 사람이 직접 보낸 메시지 가운데 이유가 되는 말.`,
     `- prophecies 「${year + 1}년 예언」: ${pair ? "두 사람 각자와 둘 사이(who는 group)" : `멤버 ${prophecies - 1}명과 방 전체(who는 group)`}에 하나씩, 많아야 ${prophecies}개. who는 표시 이름이나 group, text는 ${year}년의 버릇이 ${year + 1}년에 어디까지 갈지 뻔뻔하게 내다보는 한 문장(${c.prophecy}자 이하). 앞일이니 마음껏 지어내되 나쁜 일(사고·병·이별)은 예언하지 않는다. text 안에 who의 이름을 되풀이하지 않는다.`,
   ];
 }

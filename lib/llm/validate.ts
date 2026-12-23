@@ -57,7 +57,7 @@ import { resolveStat } from "@/lib/stats/paths";
 import { type Tone, TONES } from "./concepts";
 import { sanitizeNotes } from "./notes";
 import { closestSpeech, isSpeech, normalizeQuote, OVERLAP_MIN, originalSpan, overlapRatio, type SpeechIndex, speechIndex } from "./quoteMatch";
-import { aiRecapYear, RECAP_CHARS, RECAP_LIMITS } from "./recapGuide";
+import { aiRecapYear, awardCount, RECAP_CHARS, RECAP_LIMITS } from "./recapGuide";
 import {
   type Chemistry,
   DECLINED_TOPICS,
@@ -929,7 +929,7 @@ export function validateReport(
         }
         return [{ name, to, reason, said: proof }];
       })
-      .slice(0, RECAP_LIMITS.awards);
+      .slice(0, awardCount(stats));
 
     const told = new Set<string>();
     const prophecies = raw.prophecies

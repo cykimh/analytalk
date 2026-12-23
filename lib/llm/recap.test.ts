@@ -7,7 +7,7 @@ import { filterYear } from "@/lib/payload/period";
 import { reportJson } from "@/test/generation";
 import { PICKABLE_TONES } from "./concepts";
 import { buildRequests, recapCallYear, type ReportCall } from "./prompt";
-import { aiRecapYear, RECAP_LIMITS } from "./recapGuide";
+import { aiRecapYear, awardCount, RECAP_LIMITS } from "./recapGuide";
 import type { Report, StoredRecap } from "./schema";
 import { type CallResult, mergeReportCalls } from "./split";
 import { validateReport } from "./validate";
@@ -129,6 +129,20 @@ describe("저장 전 확인", () => {
       awards: [award("철수", "2026년 범인은 나다"), award("영희", "2026년 치킨이 사라졌다"), award("철수", "나는 내일 갈게"), award("길동", "오늘 치킨 먹자")],
     });
     expect(recap!.awards.map((x) => [x.to, x.said?.sender])).toEqual([["철수", "철수"], ["영희", undefined]]);
+  });
+
+  it("상 개수: 말한 멤버만큼, 많아야 열둘. 잠깐 불려 온 챗봇처럼 거의 말하지 않은 이름은 세지 않고, 그만큼 넘친 상은 뒤에서부터 뺀다", () => {
+    const people = (n: number, each = 500) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`멤버${i}`, each]));
+    const count = (byPerson: Record<string, number>) => awardCount({ byPerson, total: Object.values(byPerson).reduce((a, b) => a + b, 0) });
+    expect([1, 2, 8, 12, 20].map((n) => count(people(n)))).toEqual([2, 2, 8, 12, 12]);
+    expect(count({ ...people(8, 5000), 퀴즈: 25, 낚시: 3 })).toBe(8);
+    // 작은 방의 조용한 사람은 상을 받는다
+    expect(count({ ...people(3, 200), 조용이: 1 })).toBe(4);
+
+    const quiet = { ...one, stats: { ...one.stats, byPerson: { ...one.stats.byPerson, 영희: 0 } } };
+    const { recap } = check(quiet, { awards: NAMES.map((to) => ({ name: "치킨 수호상", to, reason: "끝까지 치킨을 지켰다", msg_id: "m0", quote: "없음" })) });
+    expect(recap!.awards.map((x) => x.to)).toEqual(["민지", "철수"]);
+    expect(text(recapReq(one)!.req)).toContain("챗봇에게는 주지 않는다");
   });
 
   it("예언의 주인은 멤버나 방 전체. 결산 철이 아닌 대화면 통째로 없다", () => {
