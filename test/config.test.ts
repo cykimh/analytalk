@@ -19,7 +19,7 @@ describe("config", () => {
     expect(EPISODE_DEADLINE_MS).toBe(270_000);
     expect(MAX_PAYLOAD_BYTES).toBe(4_000_000);
     expect(WEEKLY_CAP_USD).toBe(22.5);
-    expect(DEFAULT_MODEL).toBe("claude-sonnet-5-5");
+    expect(DEFAULT_MODEL).toBe("claude-sonnet-5-6");
     expect(MAX_QUOTES_PER_REPORT).toBe(30);
     expect(PROMPT_STATS_MAX_MONTHS).toBe(60);
     expect(MAX_ANALYSIS_MONTHS).toBe(60);

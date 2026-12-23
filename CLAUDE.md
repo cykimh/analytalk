@@ -31,6 +31,7 @@
 - 방 유형·떡상 잠수·칼답(v4.4): 방 유형 `lib/recap/room.ts`와 상·하반기 견주기 `lib/recap/swing.ts`는 이미 저장된 통계로 화면에서 세므로 예전 결산에도 나온다. 사람 가리는 칼답은 `stats.fun.pace`(v4.4부터 만든 대화에만, 선택 칸)라서 다시 올려야 나온다. 카톡 파일의 시각은 분 단위라 답장 간격은 중앙값이 아니라 평균으로 초를 어림한다
 - 연말결산만 만들기(v4.3): `POST /api/recaps`(`lib/server/handlers/recaps.ts`)가 이름·횟수·날짜 통계(`lib/recap/only.ts`의 `recapStats`)만 받아 `conversations` 1행을 만든다. AI·원가·월 한도·전역 정지와 상관없고 코드마다 하루 20개. 리포트 행(`episodes`)이 없고 `prompt_version`이 `recap-1`인 행이며 화면에서는 `report.status === "none"`(`NO_REPORT`)이다. 대화에서 나온 말이 든 통계 칸(`topWords`·`nicknames`·`monthKeywords`·`habits`·`unanswered`·`addressTerms`)은 보내지도 받지도 않는다(`validateRecapStats`)
 - `/try`(v4.0)는 초대 코드 없이 열리고 서버로 아무것도 보내지 않는다. API·DB·AI 호출을 붙이지 않는다
+- 기본 모델은 Sonnet 5.6(v4.5, `DEFAULT_MODEL`). 5.5로 되돌리려면 `ANTHROPIC_MODEL=claude-sonnet-5-5`
 - 되돌리기: Vercel env `ANTHROPIC_MODEL`·`INPUT_TOKEN_BUDGET`·`REPORT_MAX_TOKENS`·`ANTHROPIC_EFFORT`(Config 타입, 재배포 필요). 비우면 기본값(`lib/llm/settings.ts`)
 - 실제 대화 파일은 커밋하지 않는다(공개 저장소). 테스트 파일은 줄 모양만 남긴 가짜 대화다
 - 테스트 모드(E2E)는 `ANALYTALK_E2E === "1" && !process.env.VERCEL` 일 때만 켜진다. Vercel에서는 절대 켜지지 않는다

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CYCLE_ANCHOR_DAY, NOTES_FLUSH_MS } from "@/lib/config";
+import { CYCLE_ANCHOR_DAY, DEFAULT_MODEL, NOTES_FLUSH_MS } from "@/lib/config";
 import { hashCode } from "@/lib/invite/code";
 import { estimateCostUsd } from "@/lib/llm/cost";
 import { PROMPT_VERSION } from "@/lib/llm/prompt";
@@ -98,11 +98,11 @@ describe("runReportJob (v2.5 나눠 쓰기: ① 인트로 → ② 개인별 → 
       id: s.id,
       status: "done",
       content: e.content,
-      model: "claude-sonnet-5-5",
+      model: DEFAULT_MODEL,
       stopReason: "end_turn",
       errorCode: null,
       usage: withReads(2),
-      cost: estimateCostUsd(ONE, "claude-sonnet-5-5") + 2 * estimateCostUsd(READ_ONE, "claude-sonnet-5-5"),
+      cost: estimateCostUsd(ONE, DEFAULT_MODEL) + 2 * estimateCostUsd(READ_ONE, DEFAULT_MODEL),
     });
   });
 
@@ -361,7 +361,7 @@ describe("runReportJob (v2.5 나눠 쓰기: ① 인트로 → ② 개인별 → 
 
   it("응답 모델이 요청 모델과 다르면 호출마다 fallback_on_writer를 기록하고 실제 모델로 원가를 센다", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    // Sonnet 5.5의 기본 폴백 대상
+    // Sonnet 5.6의 기본 폴백 대상 가운데 하나(cyber. bio·cryptanalysis는 5.5)
     const s = await setup((p) => {
       const partOf = partsOf(p);
       return (_n, body) => whole(JSON.stringify(stageJson(partOf(body))), { model: "claude-sonnet-5" });
@@ -369,7 +369,7 @@ describe("runReportJob (v2.5 나눠 쓰기: ① 인트로 → ② 개인별 → 
     await s.run();
     const warned = warn.mock.calls.map(([m]) => String(m));
     expect(warned.filter((m) => m.includes("fallback_on_writer")).sort()).toEqual(
-      ["intro", "outro", "people"].map((part) => `[jobs] fallback_on_writer(${part}): claude-sonnet-5-5 → claude-sonnet-5`),
+      ["intro", "outro", "people"].map((part) => `[jobs] fallback_on_writer(${part}): ${DEFAULT_MODEL} → claude-sonnet-5`),
     );
     // 이 가짜 응답은 캐시를 읽지 않았다(폴백 모델은 캐시가 따로다): ① 뒤 호출마다 cache_miss
     expect(warned.filter((m) => m.includes("cache_miss")).sort()).toEqual(["[jobs] cache_miss(outro)", "[jobs] cache_miss(people)"]);
@@ -567,11 +567,11 @@ describe("runReportJob (v2.5 나눠 쓰기: ① 인트로 → ② 개인별 → 
       id: s.id,
       status: "failed",
       content: null,
-      model: "claude-sonnet-5-5",
+      model: DEFAULT_MODEL,
       stopReason: null,
       errorCode: "internal",
       usage: withReads(2),
-      cost: estimateCostUsd(ONE, "claude-sonnet-5-5") + 2 * estimateCostUsd(READ_ONE, "claude-sonnet-5-5"),
+      cost: estimateCostUsd(ONE, DEFAULT_MODEL) + 2 * estimateCostUsd(READ_ONE, DEFAULT_MODEL),
     });
     expect(await s.report()).toMatchObject({ status: "failed", errorCode: "internal" });
     expect(error.mock.calls.map(([m]) => m)).toEqual(["[jobs] 리포트 실행 실패: [test] DB 끊김"]);

@@ -510,9 +510,9 @@ describe("buildRequest", () => {
     expect(PROMPT_VERSION).toBe("2026-12-report-45");
   });
 
-  it("기본값(호출마다): Sonnet 5.5, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
+  it("기본값(호출마다): Sonnet 5.6, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
     for (const { req: r } of buildRequests(payload())) {
-      expect(r.model).toBe("claude-sonnet-5-5");
+      expect(r.model).toBe("claude-sonnet-5-6");
       expect(r.max_tokens).toBe(32_000);
       expect(r.output_config?.effort).toBe("medium");
       expect(r.thinking).toEqual({ type: "adaptive" });

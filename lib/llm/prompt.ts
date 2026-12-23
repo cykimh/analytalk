@@ -106,12 +106,12 @@ export const PROMPT_VERSION = "2026-12-report-45";
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /**
  * 데이터 블록에 cache_control을 다는가(v2.5 켬). 캐시는 앞부분 일치라 system + 데이터 블록까지가 캐시되고, 그 뒤 지시만 호출마다 다르다.
- * 5분 TTL: 쓰기는 입력 단가의 1.25배, 읽기는 Sonnet 5.5에서 $0.10/MTok(lib/llm/cost.ts)
+ * 5분 TTL: 쓰기는 입력 단가의 1.25배, 읽기는 Sonnet 5.5·5.6에서 $0.10/MTok(lib/llm/cost.ts)
  */
 export const CACHE_DATA_BLOCK = true;
 /**
  * 지시를 싣는 자리. "system"이면 데이터 뒤의 mid-conversation system 메시지, "user"면 같은 user 메시지의 두 번째 글 블록.
- * Sonnet 5.5 + fallbacks:"default"에서 system 자리가 막히면 "user"로 바꾼다(결정 20)
+ * Sonnet 5.5·5.6 + fallbacks:"default"에서 system 자리가 막히면 "user"로 바꾼다(결정 20)
  */
 const INSTRUCTION_ROLE: "system" | "user" = "system";
 

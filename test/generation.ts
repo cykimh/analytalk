@@ -2,7 +2,7 @@
 // 실제 API는 부르지 않는다. 대화는 줄 모양만 있는 가짜이고 이름은 ALLOWED_NAMES의 표시 이름이다.
 // memoryRepo의 하루 건수 한도는 실제 날짜로 계산돼 매달 1일에는 2건까지만 만들 수 있다. 저장소 하나에서 대화는 2건까지만 만든다.
 import Anthropic from "@anthropic-ai/sdk";
-import { SESSION_COOKIE } from "@/lib/config";
+import { DEFAULT_MODEL, SESSION_COOKIE } from "@/lib/config";
 import { hashCode } from "@/lib/invite/code";
 import { signSession } from "@/lib/invite/session";
 import type { PickableTone } from "@/lib/llm/concepts";
@@ -20,7 +20,7 @@ const frame = (e: Ev) => enc.encode(`event: ${e.type}\ndata: ${JSON.stringify(e)
 
 /** message_start의 usage. 원가가 작아서 주간·일간 한도에 걸리지 않는다 */
 export const START_USAGE = { input_tokens: 100, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
-export const messageStart = (model = "claude-sonnet-5-5", usage: Partial<typeof START_USAGE> = {}): Ev => ({
+export const messageStart = (model = DEFAULT_MODEL, usage: Partial<typeof START_USAGE> = {}): Ev => ({
   type: "message_start",
   message: {
     id: "msg_test",
