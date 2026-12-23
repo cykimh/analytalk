@@ -8,7 +8,7 @@ import { computeStats } from "@/lib/stats/compute";
 import { PHRASE_KEYS } from "@/lib/stats/fun";
 import { buildRecap } from "./build";
 import { coupleRunners, deckArrows, deckScenes } from "./deck";
-import { arrowHeadline, battingAverage, PHRASE_LABEL, rallyQuip } from "./fun";
+import { arrowHeadline, battingAverage, paceText, PHRASE_LABEL, rallyQuip, recapFun } from "./fun";
 
 const demo = buildRecap(demoStats, { year: 2025 })!;
 /** v4.2 전에 만든 통계(fun이 없다) */
@@ -147,4 +147,34 @@ describe("문구", () => {
     const arrows = [["사람0", "사람1"], ["사람1", "사람9"], ["사람9", "사람0"]].map(([from, to]) => ({ from, to, n: 10, times: 1.5, mutual: false }));
     expect(deckArrows({ ranking, fun: { ...demo.fun, arrows } }).map((x) => x.from)).toEqual(["사람0"]);
   });
+});
+
+describe("사람 가리는 칼답(v4.4)", () => {
+  const to = (name: string, sec: number) => ({ to: name, sec, n: 60 });
+  const withPace = (pace: NonNullable<NonNullable<typeof demoStats.fun>["pace"]>) => ({ ...demoStats, fun: { ...demoStats.fun!, pace } });
+  const order = ["민지", "철수", "영희"];
+
+  it("차이가 큰 순. 1.3배가 안 되거나 그해에 없던 사람이 든 줄은 뺀다. 0초는 1초로 나눈다", () => {
+    const pace = recapFun(
+      withPace({
+        민지: { fast: to("철수", 60), slow: to("영희", 77) },
+        철수: { fast: to("민지", 60), slow: to("영희", 90) },
+        영희: { fast: to("민지", 0), slow: to("철수", 30) },
+        지훈: { fast: to("민지", 10), slow: to("철수", 100) },
+      }),
+      order,
+      false,
+    ).pace;
+    expect(pace.map((x) => [x.name, x.times])).toEqual([["영희", 30], ["철수", 1.5]]);
+  });
+
+  it("둘뿐인 방과 v4.4 전에 만든 통계에는 없다", () => {
+    expect(recapFun(withPace({ 민지: { fast: to("철수", 10), slow: to("철수", 90) } }), ["민지", "철수"], false).pace).toEqual([]);
+    const { pace, ...old } = demoStats.fun!;
+    expect(Object.keys(pace!)).toHaveLength(5);
+    expect(recapFun({ ...demoStats, fun: old }, order, false).pace).toEqual([]);
+    expect(deckScenes(buildRecap({ ...demoStats, fun: old }, { year: 2025 })!)).not.toContain("pace");
+  });
+
+  it.each([[0, "0초"], [45, "45초"], [60, "1분"], [94, "1분 34초"], [325, "5분 25초"]])("%i초 → %s", (sec, text) => expect(paceText(sec)).toBe(text));
 });

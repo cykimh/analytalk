@@ -26,6 +26,27 @@ describe("computeFun", () => {
     expect(fun([["민지", "2026-03-01", 8, 0]]).rally).toBeNull();
   });
 
+  it("사람 가리는 칼답: 상대마다 10분 안 답장의 평균 간격. 50번을 넘긴 상대가 둘은 있어야 하고, 10분 넘은 답은 빼고 센다", () => {
+    // 민지는 철수에게 1분, 영희에게 4분 만에 답한다. 지훈에게는 49번뿐이라 견주지 않는다
+    const rows: Raw[] = [];
+    let min = 0;
+    const say = (who: string, after: number) => rows.push([who, "2026-03-01", 0, (min += after)]);
+    for (let i = 0; i < 50; i++) {
+      say("철수", 30);
+      say("민지", 1);
+      say("영희", 30);
+      say("민지", i % 2 ? 3 : 5);
+      if (i > 0) {
+        say("지훈", 30);
+        say("민지", 9);
+      }
+    }
+    say("철수", 30);
+    say("민지", 10);
+    expect(fun(rows).pace).toEqual({ 민지: { fast: { to: "철수", sec: 60, n: 50 }, slow: { to: "영희", sec: 240, n: 50 } } });
+    expect(fun(duet("민지", "철수", "2026-03-01", 8, 200)).pace).toEqual({});
+  });
+
   it("웃음 타율: 첫 답에 ㅋㅋ가 있으면 1. 웃기만 한 차례는 치지 않는다", () => {
     const f = fun([
       ["민지", "2026-03-01", 8, 0, "나 지각"],

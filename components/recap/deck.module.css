@@ -123,7 +123,7 @@
   from { transform: translateY(0) rotate(var(--r, -4deg)); }
   to { transform: translateY(-1.6vh) rotate(calc(var(--r, -4deg) * -0.6)); }
 }
-.scene:not([data-on]) :is(.blob, .chat, .rays, .marquee > div, .ripple i, .ringSpin, .hearts i, .rain i, .ball, .ball i, .heart i) {
+.scene:not([data-on]) :is(.blob, .chat, .rays, .marquee > div, .ripple i, .ringSpin, .hearts i, .rain i, .ball, .ball i, .heart i, .water svg, .bubbles i) {
   animation-play-state: paused;
 }
 /* 표지의 말풍선 자리: 휴대폰은 글 위아래, 넓은 화면은 오른쪽 절반(글을 가리지 않게) */
@@ -221,6 +221,12 @@
   font-size: clamp(16px, 1.8vw, 24px);
   font-weight: 700;
   line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.fact {
+  font-size: clamp(19px, 2.5vw, 36px);
+  font-weight: 900;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 .tag {
@@ -790,6 +796,239 @@
   font-weight: 700;
   text-anchor: middle;
   dominant-baseline: central;
+}
+
+/* ── v4.4 떡상·잠수: 화면 가운데가 수면이다. 위쪽 이름은 물에서 솟고 아래쪽 이름은 가라앉는다 */
+.sea {
+  --level: 50%;
+  position: absolute;
+  inset: 0;
+}
+.sea[data-only="up"] {
+  --level: 80%;
+}
+.sea[data-only="down"] {
+  --level: 24%;
+}
+.water {
+  position: absolute;
+  inset: var(--level) 0 0;
+  background: linear-gradient(#1746b8, #0a1f63);
+}
+.water svg {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% - 1px);
+  width: 200%;
+  height: clamp(14px, 2.6vh, 26px);
+  fill: #1746b8;
+  animation: tide 9s linear infinite;
+}
+@keyframes tide { to { transform: translateX(-50%); } }
+.bubbles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.bubbles i {
+  position: absolute;
+  left: var(--x);
+  top: 100%;
+  width: var(--fs);
+  height: var(--fs);
+  border: 2px solid rgb(255 255 255 / 0.4);
+  border-radius: 50%;
+  animation: rise var(--t) linear var(--at) infinite;
+}
+.halves {
+  display: grid;
+  grid-template-rows: var(--level) minmax(0, 1fr);
+  height: 100%;
+}
+.halves > div {
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  padding: 64px var(--px) 18px;
+}
+.halves > div:last-child:not(:only-child),
+.sea[data-only="down"] .halves > div {
+  grid-row: 2;
+  padding-block: 18px 76px;
+  color: #fff;
+}
+.launch,
+.sink {
+  opacity: 0;
+}
+.launch {
+  transform: translateY(46vh) rotate(7deg);
+  transition: transform 1.1s var(--spring), opacity 0.15s;
+}
+.sink {
+  /* 수면 바로 아래에서 시작해 위쪽 글을 지나지 않는다 */
+  transform: translateY(-11vh) rotate(-5deg);
+  transition: transform 2s cubic-bezier(0.3, 0.1, 0.2, 1), opacity 0.5s;
+}
+.scene[data-on] :is(.launch, .sink) {
+  opacity: 1;
+  transform: none;
+  transition-delay: var(--base, 0s);
+}
+
+/* ── v4.4 사람 가리는 칼답: 왼쪽 말풍선에 오른쪽 답장이 뜬다. --base는 답장이 뜨는 때 */
+.threads {
+  display: grid;
+  gap: clamp(8px, 1.8vh, 18px);
+  max-width: 860px;
+  margin-top: 2.6vh;
+  list-style: none;
+}
+.threads > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  font-size: min(clamp(22px, 3.4vw, 46px), 5.6vh);
+  font-weight: 900;
+  line-height: 1.2;
+}
+.threads b {
+  justify-self: start;
+  max-width: 100%;
+  padding: 0.34em 0.8em 0.42em;
+  border-radius: 1em 1em 1em 0.2em;
+  background: var(--c);
+  overflow-wrap: anywhere;
+  opacity: 0;
+  transform: translateX(-40px);
+  transition: opacity 0.3s, transform 0.6s var(--spring);
+}
+.threads > li > span {
+  position: relative;
+  min-width: 3.6em;
+  text-align: right;
+}
+.threads em {
+  display: inline-block;
+  padding: 0.34em 0.8em 0.42em;
+  border-radius: 1em 1em 0.2em 1em;
+  background: var(--ink);
+  color: #fff;
+  font-style: normal;
+  white-space: nowrap;
+  opacity: 0;
+  transform: scale(0.3);
+  transform-origin: 100% 100%;
+  transition: opacity 0.15s, transform 0.5s var(--spring);
+}
+.scene[data-on] .threads b {
+  opacity: 1;
+  transform: none;
+  transition-delay: 1.1s;
+}
+.scene[data-on] .threads em {
+  opacity: 1;
+  transform: none;
+  transition-delay: var(--base);
+}
+/* 쓰는 중 점 세 개: 답장이 뜨기 전까지만 */
+.threads > li > span > i {
+  position: absolute;
+  right: 0.8em;
+  top: 50%;
+  display: flex;
+  gap: 0.22em;
+  opacity: 0;
+}
+.threads > li > span > i > i {
+  width: 0.3em;
+  height: 0.3em;
+  margin-top: -0.15em;
+  border-radius: 50%;
+  background: rgb(11 16 32 / 0.6);
+}
+.scene[data-on] .threads > li > span > i {
+  animation: typing 0.5s ease-in-out 1.3s infinite alternate, typed 0.01s linear var(--base) forwards;
+}
+@keyframes typing { from { opacity: 0.35; } to { opacity: 1; } }
+@keyframes typed { to { visibility: hidden; } }
+.paces > * {
+  background: rgb(255 255 255 / 0.4);
+}
+.paces b {
+  font-size: clamp(17px, 1.9vw, 26px);
+}
+@media (max-width: 760px) {
+  .paces {
+    gap: 6px;
+  }
+  .paces > * {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: baseline;
+    padding-block: 7px 8px;
+  }
+  .paces b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (max-height: 640px) {
+  .paces {
+    display: none;
+  }
+}
+
+/* ── v4.4 우리 방 유형: 딱지 세 장이 좌우에서 번갈아 날아와 붙는다 */
+.labels {
+  display: grid;
+  justify-items: start;
+  gap: clamp(8px, 1.6vh, 18px);
+  margin: 2.4vh 0 3.2vh;
+  list-style: none;
+}
+.labels > li {
+  max-width: 100%;
+  padding: 0.5vh clamp(16px, 2.2vw, 34px) 1.1vh;
+  border-radius: 10px;
+  background: var(--yellow);
+  color: var(--ink);
+  opacity: 0;
+  transform: translateX(-110vw) rotate(-9deg);
+  transition: transform 0.7s cubic-bezier(0.3, 1.3, 0.5, 1), opacity 0.1s;
+}
+.labels > li:nth-child(2) {
+  margin-left: clamp(12px, 5vw, 90px);
+  background: var(--coral);
+  transform: translateX(110vw) rotate(9deg);
+}
+.labels > li:nth-child(3) {
+  background: var(--green);
+}
+.scene[data-on] .labels > li {
+  opacity: 1;
+  transform: rotate(-1.4deg);
+  transition-delay: calc(0.4s + var(--k) * 0.6s);
+}
+.scene[data-on] .labels > li:nth-child(2) {
+  transform: rotate(1.2deg);
+}
+.labels b {
+  display: block;
+  font-size: min(clamp(46px, 9vw, 118px), 11.5vh, calc(70vw / var(--u, 3)));
+  font-weight: 900;
+  line-height: 1.16;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.labels span {
+  display: block;
+  font-size: clamp(15px, 1.6vw, 22px);
+  font-weight: 700;
+  line-height: 1.4;
 }
 
 /* ── v4.2 베스트 커플: 양쪽에서 온 말풍선 둘이 부딪치고 하트가 뛴다 */
@@ -1407,13 +1646,13 @@
 }
 .posterYear {
   display: flex;
-  font-size: 124px;
+  font-size: 96px;
   font-weight: 900;
   line-height: 1;
   letter-spacing: -0.03em;
 }
 .posterCard {
-  margin-top: 18px;
+  margin-top: 14px;
   padding: 18px 20px;
   border-radius: 24px;
   background: var(--paper, #f6f4ee);
@@ -1457,7 +1696,11 @@
     padding-right: var(--px);
   }
   .ticket {
-    padding-block: 12px;
+    padding-block: 10px;
+  }
+  .ticket dl {
+    margin-top: 6px;
+    padding-top: 6px;
   }
   .ticket dl > div:nth-child(n) {
     line-height: 1.2;
@@ -1485,7 +1728,14 @@
   .kicker { font-size: 16px; }
   .mid { font-size: 24px; }
   .sub { margin-top: 0; font-size: 15px; }
-  .calendar, .vs, .race, .bars, .years, .cards, .stamps, .split, .sticks, .table { margin-top: 10px; }
+  .calendar, .vs, .race, .bars, .years, .cards, .stamps, .split, .sticks, .table, .threads { margin-top: 10px; }
+  .halves > div { padding: 54px 196px 8px var(--px); }
+  .halves .sub { display: none; }
+  .halves > div:last-child:not(:only-child), .sea[data-only="down"] .halves > div { padding-block: 10px 12px; }
+  .labels { grid-auto-flow: column; justify-content: start; margin: 10px 0 14px; }
+  .labels > li { max-width: 34vw; }
+  .labels > li:nth-child(2) { margin-left: 0; }
+  .labels b { font-size: min(clamp(28px, 9vw, 60px), 12vh, calc(24vw / var(--u, 3))); }
   .runners { --cols: 3 !important; }
   .barcode, .receipt thead { display: none; }
   .receipt { padding-block: 8px 14px; line-height: 1.2; }

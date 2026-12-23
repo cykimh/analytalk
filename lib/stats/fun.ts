@@ -40,6 +40,8 @@ export const FUN_RULES = {
   arrowShare: 0.03,
   /** 새벽 커플: 새벽 답장 하한 */
   nightMin: 10,
+  /** 사람 가리는 칼답(v4.4): 상대마다 답장 하한(몇 번뿐인 우연을 거른다) */
+  paceMin: 50,
 } as const;
 
 /** 두 사람(이름 순)과 서로 답장한 횟수 */
@@ -53,6 +55,13 @@ export interface Arrow {
   to: string;
   n: number;
   times: number;
+}
+
+/** 한 상대에게 답한 빠르기: 답장 간격의 평균(초)과 답한 횟수 */
+export interface PaceTo {
+  to: string;
+  sec: number;
+  n: number;
 }
 
 export interface FunStats {
@@ -78,6 +87,11 @@ export interface FunStats {
   cries: Record<string, number>;
   /** 정해진 말마다: [키, 글 수, 가장 많이 쓴 사람(없으면 null), 그 사람의 글 수] */
   phrases: [key: PhraseKey, n: number, who: string | null, whoN: number][];
+  /**
+   * v4.4 사람 가리는 칼답: 사람마다 가장 빨리 답한 상대와 가장 늦게 답한 상대. 견줄 상대가 둘은 있어야 넣는다. v4.4 전에 만든 대화에는 없다.
+   * 카톡 파일의 시각은 분까지라 중앙값은 0분·1분뿐이다. 평균은 분으로 잘린 시각으로도 한쪽으로 치우치지 않아 초로 어림할 수 있다
+   */
+  pace?: Record<string, { fast: PaceTo; slow: PaceTo }>;
 }
 
 const HOUR_MS = 3_600_000;
@@ -158,6 +172,8 @@ export function computeFun(msgs: readonly (Pick<ChatMessage, "ts" | "kind" | "te
   const solo: Record<string, number> = {};
   const firsts: Record<string, number> = {};
   const cries: Record<string, number> = {};
+  /** 답한 사람 → 답을 받은 사람 → [간격의 합(ms), 횟수] */
+  const waits = new Map<string, Map<string, [number, number]>>();
   const seen: Record<string, Set<number>> = {};
   const phrases = PHRASE_KEYS.map((key) => ({ key, re: PHRASES[key] as RegExp, n: 0, by: new Map<string, number>() }));
 
@@ -204,6 +220,10 @@ export function computeFun(msgs: readonly (Pick<ChatMessage, "ts" | "kind" | "te
     const to = prev!.sender;
     const row = (got[to] ??= {});
     row[who] = (row[who] ?? 0) + 1;
+    const wait = waits.get(who) ?? new Map<string, [number, number]>();
+    waits.set(who, wait);
+    const [ms, times] = wait.get(to) ?? [0, 0];
+    wait.set(to, [ms + m.ts - prev!.ts, times + 1]);
     const key = pairKey(who, to);
     let p = details.get(key);
     if (!p) details.set(key, (p = { n: 0, night: 0, days: new Set(), hours: new Array<number>(24).fill(0) }));
@@ -224,6 +244,14 @@ export function computeFun(msgs: readonly (Pick<ChatMessage, "ts" | "kind" | "te
 
   const { pairs, hiddenPair, arrows } = pairFun(got);
   const of = (p: PairCount) => details.get(pairKey(p.a, p.b))!;
+  const pace: NonNullable<FunStats["pace"]> = {};
+  for (const [who, row] of waits) {
+    const all = [...row]
+      .filter(([, [, n]]) => n >= FUN_RULES.paceMin)
+      .map(([to, [ms, n]]) => ({ to, sec: Math.round(ms / n / 1000), n }))
+      .sort((x, y) => x.sec - y.sec || byName(x.to, y.to));
+    if (all.length > 1) pace[who] = { fast: all[0], slow: all[all.length - 1] };
+  }
   const night = pairs
     .map((p) => ({ a: p.a, b: p.b, n: of(p).night, of: p.n }))
     .filter((p) => p.n >= FUN_RULES.nightMin)
@@ -250,5 +278,6 @@ export function computeFun(msgs: readonly (Pick<ChatMessage, "ts" | "kind" | "te
       const top = [...p.by].sort((x, y) => y[1] - x[1] || byName(x[0], y[0]))[0];
       return [p.key, p.n, top?.[0] ?? null, top?.[1] ?? 0];
     }),
+    pace,
   };
 }

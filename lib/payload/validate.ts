@@ -30,6 +30,7 @@ const counts = z.record(z.string(), count);
 const hourHistogram = z.array(z.number()).length(24);
 const pairCount = { a: z.string(), b: z.string(), n: count };
 
+const paceTo = z.strictObject({ to: z.string(), sec: count, n: count });
 /** v4.2 재미 순위(lib/stats/fun). 이름·횟수·날짜와 정해진 말의 키뿐이다 */
 const funSchema = z.strictObject({
   pairs: z.array(z.strictObject({ ...pairCount, days: count, hour: count.max(23) })).max(FUN_RULES.pairs),
@@ -43,6 +44,8 @@ const funSchema = z.strictObject({
   days: counts,
   cries: counts,
   phrases: z.array(z.tuple([z.enum(PHRASE_KEYS), count, z.string().nullable(), count])).max(PHRASE_KEYS.length),
+  // v4.4. 이 브라우저에 남은 예전 페이로드에는 없다
+  pace: z.record(z.string(), z.strictObject({ fast: paceTo, slow: paceTo })).optional(),
 });
 
 const statsSchema = z.strictObject({
@@ -162,7 +165,8 @@ function funPeople(f: ChatStats["fun"]): string[] {
   if (!f) return [];
   const pairs = [...f.pairs, f.nightPair, f.hiddenPair, f.rally].flatMap((p) => (p ? [p.a, p.b] : []));
   const maps = [f.arrows, f.laughs, f.solo, f.firsts, f.days, f.cries].flatMap((m) => Object.keys(m));
-  return [...pairs, ...maps, ...Object.values(f.arrows).map((x) => x.to), ...f.phrases.flatMap(([, , who]) => (who === null ? [] : [who]))];
+  const pace = Object.entries(f.pace ?? {}).flatMap(([who, x]) => [who, x.fast.to, x.slow.to]);
+  return [...pairs, ...maps, ...Object.values(f.arrows).map((x) => x.to), ...f.phrases.flatMap(([, , who]) => (who === null ? [] : [who])), ...pace];
 }
 
 /** 결산할 해만 센 통계에서 사람 이름이 들어가는 모든 자리 */

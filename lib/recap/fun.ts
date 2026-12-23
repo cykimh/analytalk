@@ -1,9 +1,9 @@
 // 연말결산의 재미 순위(v4.2, 2026-12-22 사용자: "좀 더 재밌는 랭킹이나 지표 있으면 좋겠는데 베스트 커플이런거").
 // 센 값(lib/stats/fun과 기존 통계)에서 화면에 낼 만한 것만 고르고 말을 붙인다. 문구는 고정이고 AI는 없다. 모자라면 빈 목록·null이라 장면이 빠진다.
-// 커플 순위·작대기는 세 사람부터다(둘뿐인 방은 둘이 서로뿐)
+// 커플 순위·작대기·사람 가리는 칼답은 세 사람부터다(둘뿐인 방은 둘이 서로뿐)
 import { formatCount, formatPercent } from "@/components/stats/format";
 import type { YearStats } from "@/lib/stats/compute";
-import { type Arrow, type FunStats, type PairCount, pairFun, type PhraseKey } from "@/lib/stats/fun";
+import { type Arrow, type FunStats, type PairCount, pairFun, type PaceTo, type PhraseKey } from "@/lib/stats/fun";
 import { PAIR_RULES, type ReplyPairs } from "@/lib/stats/pairs";
 import { dealTitles, desc, type Draft, type Row, type TitleCard } from "@/lib/stats/titles";
 
@@ -33,6 +33,8 @@ export const RECAP_FUN_RULES = {
   /** 웃음 타율을 견줄 사람의 말차례 하한과, 1위가 이만큼은 돼야 장면이 있다 */
   minTurns: 30,
   minLaughRate: 0.05,
+  /** 사람 가리는 칼답(v4.4): 늦은 상대가 빠른 상대의 몇 배는 돼야 하는지 */
+  minPaceTimes: 1.3,
   /** 티키타카: 말한 사람이 바뀐 횟수 하한 */
   minRally: 10,
   /** 말 영수증: 한 줄의 글 수 하한, 줄 수 하한·상한 */
@@ -62,6 +64,8 @@ export interface RecapFun {
   nightPair: FunStats["nightPair"];
   /** 사랑의 작대기(그해 순위 순). mutual이면 서로 가리킨다 */
   arrows: (Arrow & { from: string; mutual: boolean })[];
+  /** v4.4 사람 가리는 칼답(차이가 큰 순). v4.4부터 만든 대화에만 있다 */
+  pace: { name: string; fast: PaceTo; slow: PaceTo; times: number }[];
   rally: FunStats["rally"];
   /** 웃음 타율 순위 */
   laughs: { name: string; rate: number; hits: number; turns: number }[];
@@ -122,6 +126,12 @@ export function recapFun(stats: YearStats, order: readonly string[], whole: bool
     return x && here.has(x.to) ? [{ ...x, from, mutual: map[x.to]?.to === from }] : [];
   });
 
+  // 0초(모두 같은 분에 답함)로는 나눌 수 없어 1초로 본다
+  const pace = Object.entries(f?.pace ?? {})
+    .map(([name, x]) => ({ name, ...x, times: x.slow.sec / Math.max(1, x.fast.sec) }))
+    .filter((x) => group && [x.name, x.fast.to, x.slow.to].every((n) => here.has(n)) && x.times >= R.minPaceTimes)
+    .sort((x, y) => y.times - x.times || (x.name < y.name ? -1 : 1));
+
   const laughs = Object.entries(f?.laughs ?? {})
     .filter(([name, l]) => here.has(name) && l.turns >= R.minTurns)
     .map(([name, l]) => ({ name, rate: l.hits / l.turns, ...l }))
@@ -138,6 +148,7 @@ export function recapFun(stats: YearStats, order: readonly string[], whole: bool
     hiddenPair: sure ? other(f?.hiddenPair ?? old?.hiddenPair) : null,
     nightPair: other(f?.nightPair),
     arrows: arrows.length > 2 ? arrows : [],
+    pace,
     rally: f?.rally && f.rally.turns >= R.minRally ? f.rally : null,
     laughs: laughs.length > 1 && laughs[0].rate >= R.minLaughRate ? laughs : [],
     phrases: receipt,
@@ -158,6 +169,19 @@ export function arrowHeadline(arrows: RecapFun["arrows"]): string {
 
 /** 웃음 타율을 야구처럼: 0.187 → ".187" */
 export const battingAverage = (rate: number) => (rate >= 1 ? "1.000" : rate.toFixed(3).slice(1));
+
+/** 초 → "45초" · "1분 30초" · "2분" */
+export function paceText(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const rest = sec % 60;
+  return [...(m > 0 ? [`${m}분`] : []), ...(rest > 0 || m === 0 ? [`${rest}초`] : [])].join(" ");
+}
+
+/** 사람 가리는 칼답 한 줄 */
+export function paceQuip(times: number): string {
+  if (times >= 2) return "알림을 보고 고민한 게 분명하다";
+  return times >= 1.6 ? "손가락에도 온도 차가 있다" : "티 안 나게 조금 가린다";
+}
 
 /** 티키타카 한 줄 */
 export function rallyQuip(turns: number): string {

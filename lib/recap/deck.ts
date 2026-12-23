@@ -3,9 +3,9 @@ import type { Recap } from "./build";
 
 export type SceneKey =
   | "cover" | "total" | "days" | "streak" | "busiest" | "months" | "lastYear" | "hours"
-  | "king" | "ranking" | "kings"
-  | "couple" | "arrows" | "rally" | "laughs" | "receipt" | "titles" | "awards"
-  | "final";
+  | "king" | "ranking" | "kings" | "swing"
+  | "couple" | "arrows" | "pace" | "rally" | "laughs" | "receipt" | "titles" | "awards"
+  | "room" | "final";
 
 /** 칭호는 한 화면에 여섯 개까지. 넘으면 앞에서부터(lib/stats/titles의 순서) 여섯만 보이고 나머지는 카드 보기에 있다 */
 export const DECK_TITLES = 6;
@@ -14,8 +14,8 @@ export const DECK_TITLES = 6;
 export const DECK_ARROWS = 8;
 
 /**
- * 이 결산에 있는 장면: 방(메시지·날·달·시간) → 사람(수다왕·순위) → 사이(커플·작대기·티키타카)와 재미 순위 → 마지막.
- * 보여 줄 값이 없는 장면은 뺀다(기록이 한 달뿐이면 월별·이달의 수다왕, 하루뿐인 연속, 견줄 작년, 한 해만 센 통계의 시간대·칭호, 모자란 재미 순위)
+ * 이 결산에 있는 장면: 방(메시지·날·달·시간) → 사람(수다왕·순위·떡상 잠수) → 사이(커플·작대기·칼답·티키타카)와 재미 순위 → 방 유형 → 마지막.
+ * 보여 줄 값이 없는 장면은 뺀다(기록이 한 달뿐이면 월별·이달의 수다왕, 하루뿐인 연속, 견줄 작년, 한 해만 센 통계의 시간대·칭호, 크게 달라진 사람이 없는 떡상·잠수, 모자란 재미 순위)
  */
 export function deckScenes(r: Recap): SceneKey[] {
   const months = r.months.filter((n) => n !== null && n > 0).length;
@@ -31,13 +31,16 @@ export function deckScenes(r: Recap): SceneKey[] {
     ["king", true],
     ["ranking", true],
     ["kings", r.monthKings.length > 1],
+    ["swing", r.swing !== null],
     ["couple", r.fun.couples.length > 0],
     ["arrows", deckArrows(r).length > 2],
+    ["pace", r.fun.pace.length > 0],
     ["rally", r.fun.rally !== null],
     ["laughs", r.fun.laughs.length > 0],
     ["receipt", r.fun.phrases.length > 0],
     ["titles", r.titles.length > 0],
     ["awards", r.fun.awards.length > 1],
+    ["room", true],
     ["final", true],
   ];
   return scenes.flatMap(([key, on]) => (on ? [key] : []));

@@ -42,6 +42,9 @@ const STYLE: Record<DemoName, Style> = {
   수아: { start: 0.08, talk: 0.6, laugh: [2, 3], laughP: 0.02, replyMin: [0.2, 1.5], photoP: 0.02, longP: 0 },
 };
 
+/** 7월부터는 지훈이 부쩍 떠들고 영희가 뜸해진다(v4.4 떡상·잠수): 말 거는 몫과 말 많은 정도에 곱한다 */
+const SECOND_HALF: Partial<Record<DemoName, number>> = { 지훈: 1.8, 영희: 0.5 };
+
 /** 사람마다 말끝 버릇(v2.9 대화 버릇)과 자주 꺼내는 말(자주 쓰는 단어). [붙일 말, 확률] */
 const HABIT: Record<DemoName, [string, number][]> = {
   민지: [["!!", 0.3]],
@@ -177,11 +180,12 @@ export function demoChat(days = 184): ChatMessage[] {
   for (let d = 0; d < days; d++) {
     // 하루 0~3번 대화가 열린다(주말엔 조금 더). 열리는 시각은 저녁·밤이 많고 새벽도 있다
     const weekend = new Date(start + d * DAY + 9 * HOUR).getUTCDay() % 6 === 0;
+    const mood = (n: DemoName) => (start + d * DAY >= kst(2025, 7, 1, 0, 0) ? (SECOND_HALF[n] ?? 1) : 1);
     const sessions = rand() < 0.08 ? 0 : 1 + Math.floor(rand() * (weekend ? 3 : 2.4));
     for (let k = 0; k < sessions; k++) {
       const hour = pick([8, 9, 12, 12, 13, 18, 19, 19, 20, 20, 21, 22, 23, 1]);
       let ts = start + d * DAY + hour * HOUR + Math.floor(rand() * 50) * MINUTE + k * 2 * HOUR;
-      let who = weighted((n) => STYLE[n].start);
+      let who = weighted((n) => STYLE[n].start * mood(n));
       const length = 6 + Math.floor(rand() * 34);
       for (let i = 0; i < length; i++) {
         const s = STYLE[who];
@@ -200,7 +204,7 @@ export function demoChat(days = 184): ChatMessage[] {
           rows.push({ ts, sender: who, kind: "text", text: topic && randTopic() < 0.12 ? `${topic} ${said}` : said });
         }
         // 다음 사람: 같은 사람이 이어 말할 때도 있다(말 많은 사람일수록)
-        const next = rand() < 0.22 * STYLE[who].talk ? who : weighted((n) => STYLE[n].talk, who);
+        const next = rand() < 0.22 * STYLE[who].talk * mood(who) ? who : weighted((n) => STYLE[n].talk * mood(n), who);
         ts += Math.max(1, Math.round(between(STYLE[next].replyMin))) * MINUTE;
         who = next;
       }

@@ -6,7 +6,9 @@ import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef } from 
 import { formatCount, formatPercent } from "@/components/stats/format";
 import { dayWithWeekday, type Recap, recapTitle, shortDay, streakQuip, yearChange } from "@/lib/recap/build";
 import { busiestTimes, coupleRunners, DECK_ARROWS, DECK_TITLES, deckArrows, deckRanking, perDot, type SceneKey, textUnits, titleFace, topMonthKing } from "@/lib/recap/deck";
-import { arrowHeadline, battingAverage, rallyQuip } from "@/lib/recap/fun";
+import { arrowHeadline, battingAverage, paceQuip, paceText, rallyQuip } from "@/lib/recap/fun";
+import { roomName, roomWord } from "@/lib/recap/room";
+import { downLines, upLines } from "@/lib/recap/swing";
 import { hourLabel, messageQuip, peakQuip } from "@/lib/stats/quips";
 import type { TitleCard } from "@/lib/stats/titles";
 import { paintDots } from "./confetti";
@@ -38,13 +40,16 @@ export const LOOK: Record<SceneKey, { bg?: string; dark?: boolean; ms?: number }
   king: { bg: "#ff5fa2", dark: true, ms: 8000 },
   ranking: { bg: "#f6f4ee", dark: true, ms: 7000 },
   kings: { bg: "#5b8cff", dark: true, ms: 6500 },
+  swing: { bg: "#d6efff", dark: true, ms: 7500 },
   couple: { bg: "#ff4f70", dark: true, ms: 8000 },
   arrows: { bg: "#3a1259", ms: 8500 },
+  pace: { bg: "#b49bff", dark: true, ms: 9000 },
   rally: { bg: "#0b6b48", ms: 6500 },
   laughs: { bg: "#ff9f2e", dark: true, ms: 7000 },
   receipt: { bg: "#2dd4bf", dark: true, ms: 8500 },
   titles: { bg: "#7340ee", ms: 8000 },
   awards: { bg: "#ffd84d", dark: true, ms: 8000 },
+  room: { bg: "#0b1020", ms: 8000 },
   final: {},
 };
 
@@ -411,6 +416,45 @@ function Kings({ recap: r, people }: DeckData) {
   );
 }
 
+/** 떡상·잠수(제목은 이름이 가라앉으며 지나간 다음에 나온다): 물 위로 솟는 이름과 가라앉는 이름. 한 사람뿐이면 물 높이를 옮겨 그 쪽만 보인다 */
+function SwingScene({ recap: r }: DeckData) {
+  const { up, down } = r.swing!;
+  const half = (title: string, name: string, [fact, detail]: [string, string], move: string, at: number, titleAt = at) => (
+    <div>
+      <h2 className={s.kicker}>
+        <Words at={titleAt}>{title}</Words>
+      </h2>
+      <p className={`${s.big} ${move}`} style={{ ...base(at + 0.2), ...v({ "--u": nameFit(name).units }), overflowWrap: "anywhere", fontSize: "min(clamp(62px, 8vw, 110px), 13vh, calc(84vw / var(--u)))" }}>
+        {name}
+      </p>
+      <p className={`${s.fact} ${s.a}`} style={base(at + 1)}>
+        {fact}
+      </p>
+      <p className={`${s.sub} ${s.a}`} style={base(at + 1.2)}>
+        {detail}
+      </p>
+    </div>
+  );
+  return (
+    <div className={s.sea} data-only={!down ? "up" : !up ? "down" : undefined}>
+      <div aria-hidden className={s.water}>
+        <svg viewBox="0 0 1200 40" preserveAspectRatio="none">
+          <path d="M0 20 Q75 0 150 20 T300 20 T450 20 T600 20 T750 20 T900 20 T1050 20 T1200 20 V41 H0Z" />
+        </svg>
+        <div className={s.bubbles}>
+          {Array.from({ length: 12 }, (_, i) => (
+            <i key={i} style={v({ "--x": `${(i * 41 + 9) % 100}%`, "--t": `${5 + ((i * 5) % 6)}s`, "--at": `${-((i * 7) % 11)}s`, "--fs": `${8 + ((i * 13) % 26)}px` })} />
+          ))}
+        </div>
+      </div>
+      <div className={`${s.z} ${s.halves}`}>
+        {up && half("하반기 떡상", up.name, upLines(up), s.launch, 0.2)}
+        {down && half("하반기 잠수", down.name, downLines(down), s.sink, up ? 1.5 : 0.2, up ? 2.6 : 1.3)}
+      </div>
+    </div>
+  );
+}
+
 function Streak({ recap: r }: DeckData) {
   const n = r.streak.days;
   const start = Date.parse(`${r.streak.from}T00:00:00Z`);
@@ -650,6 +694,54 @@ function Arrows({ recap: r, people }: DeckData) {
   );
 }
 
+/** 사람 가리는 칼답: 두 사람의 말풍선에 답장이 하나는 바로, 하나는 한참 '…' 뒤에 뜬다 */
+function Pace({ recap: r, people }: DeckData) {
+  const color = personHex(people);
+  const [top, ...others] = r.fun.pace;
+  return (
+    <div className={s.z}>
+      <h2 className={s.kicker}>
+        <Words>사람 가리는 칼답왕</Words>
+      </h2>
+      <p className={`${s.big} ${s.pop}`} style={{ ...base(0.35), ...v({ "--u": nameFit(top.name).units }), overflowWrap: "anywhere", fontSize: "min(clamp(62px, 8vw, 110px), 13vh, calc(84vw / var(--u)))" }}>
+        {top.name}
+      </p>
+      <p className={`${s.sub} ${s.a}`} style={base(0.8)}>
+        {paceQuip(top.times)}.
+      </p>
+      <ul role="list" className={s.threads}>
+        {[top.fast, top.slow].map((x, k) => (
+          <li key={x.to} style={base(k === 0 ? 1.5 : 3.6)}>
+            <b style={v({ "--c": color(x.to) })}>{x.to}</b>
+            <span>
+              <span className="sr-only">에게는 </span>
+              <i aria-hidden>
+                <i /> <i /> <i />
+              </i>
+              <em>{paceText(x.sec)}</em>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {others.length > 0 && (
+        <ul role="list" className={`${s.cards} ${s.paces}`} style={v({ "--cols": 3, "--cols-m": 1 })}>
+          {others.slice(0, 3).map((x, k) => (
+            <li key={x.name} style={v({ "--k": k + 28 })}>
+              <b>{x.name}</b>
+              <small>
+                {x.fast.to} {paceText(x.fast.sec)}, {x.slow.to} {paceText(x.slow.sec)}
+              </small>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className={`${s.sub} ${s.a}`} style={{ ...base(4.2), marginTop: "2.4vh" }}>
+        10분 안에 답한 것만 평균 냈어요.
+      </p>
+    </div>
+  );
+}
+
 function RallyScene({ recap: r, people, pair }: DeckData) {
   const color = personHex(people);
   const y = r.fun.rally!;
@@ -824,6 +916,31 @@ function Awards({ recap: r }: DeckData) {
   );
 }
 
+/** 우리 방 유형: 낱말이 하나씩 딱지로 붙고, 딱지마다 그렇게 부른 까닭이 적혀 있다 */
+function Room({ recap: r, pair }: DeckData) {
+  return (
+    <div className={s.z}>
+      <h2 className={s.kicker}>
+        <Words>{pair ? "숫자로 본 우리 둘은" : "숫자로 본 우리 방은"}</Words>
+      </h2>
+      <ul role="list" className={s.labels}>
+        {r.room.parts.map((p, k) => {
+          const word = roomWord(p, pair);
+          return (
+            <li key={p.key} style={v({ "--k": k, "--u": textUnits(word).toFixed(2) })}>
+              <b>{word}</b>
+              <span>{p.why}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className={`${s.mid} ${s.a}`} style={base(2.6)}>
+        {r.room.quip}
+      </p>
+    </div>
+  );
+}
+
 /** 마지막 장면과 저장할 그림(RecapPoster)이 같이 쓰는 값 */
 export function facts(r: Recap): [label: string, value: string][] {
   const couple = r.fun.couples.at(0);
@@ -843,9 +960,12 @@ function Final({ recap: r, pair, extra }: DeckData & { extra: ReactNode }) {
       <div className={s.a} style={base(0.1)}>
         <div className={s.ticket}>
           <h2 className={s.mid}>{recapTitle(r.year, pair ? "couple" : "group")}</h2>
-          <p className="text-base font-bold text-[#4d5470]">
-            {shortDay(r.from)} ~ {shortDay(r.to)}
-          </p>
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <p className={s.fact}>{roomName(r.room, pair)}</p>
+            <p className="text-base font-bold text-[#4d5470]">
+              {shortDay(r.from)} ~ {shortDay(r.to)}
+            </p>
+          </div>
           <dl>
             {facts(r).map(([k, value], i) => (
               <div key={k} style={v({ "--k": i })}>
@@ -881,16 +1001,19 @@ export function SceneBody({ scene, on, calm, extra, ...data }: DeckData & { scen
     case "king": return <King {...data} />;
     case "ranking": return <Ranking {...data} />;
     case "kings": return <Kings {...data} />;
+    case "swing": return <SwingScene {...data} />;
     case "streak": return <Streak {...data} />;
     case "lastYear": return <LastYear {...data} />;
     case "hours": return <Hours {...data} />;
     case "couple": return <Couple {...data} />;
     case "arrows": return <Arrows {...data} />;
+    case "pace": return <Pace {...data} />;
     case "rally": return <RallyScene {...data} />;
     case "laughs": return <Laughs {...data} />;
     case "receipt": return <Receipt {...data} />;
     case "titles": return <Titles {...data} />;
     case "awards": return <Awards {...data} />;
+    case "room": return <Room {...data} />;
     case "final": return <Final {...data} extra={extra} />;
   }
 }

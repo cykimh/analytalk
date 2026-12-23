@@ -8,6 +8,8 @@ import type { ChatStats, YearStats } from "@/lib/stats/compute";
 import { peakHour } from "@/lib/stats/quips";
 import { type TitleCard, titleCards } from "@/lib/stats/titles";
 import { type RecapFun, recapFun } from "./fun";
+import { type RoomType, roomType } from "./room";
+import { halfSwing, type Swing } from "./swing";
 
 export const RECAP_RULES = {
   /** 그해 메시지가 이보다 적으면 결산을 만들지 않는다 */
@@ -48,6 +50,11 @@ export interface Recap {
   hours: number[] | null;
   /** v4.2 재미 순위: 베스트 커플·사랑의 작대기·티키타카·웃음 타율·말 영수증·이색 시상식(lib/recap/fun) */
   fun: RecapFun;
+  // ── v4.4
+  /** 우리 방 유형: "새벽 폭주형 칼답방"(lib/recap/room) */
+  room: RoomType;
+  /** 떡상·잠수: 상반기와 하반기 견주기(lib/recap/swing). 크게 달라진 사람이 없으면 null */
+  swing: Swing | null;
 }
 
 /** 마지막 메시지 날짜(KST YYYY-MM-DD)로 결산할 해: 10~12월이면 그해, 1~2월이면 지난해, 그 밖에는 null */
@@ -144,6 +151,13 @@ export function buildRecap(stats: ChatStats, opts: { year?: number; yearStats?: 
       return day < first || day > last ? null : (stats.dailyCounts[day] ?? 0);
     }),
   );
+  const recorded = calendar.map((m) => m.filter((n) => n !== null).length);
+  const half = (from: number) => {
+    const counts: Record<string, number> = {};
+    for (let m = from; m < from + 6; m++) for (const [name, n] of Object.entries(monthCounts.get(m + 1) ?? {})) counts[name] = (counts[name] ?? 0) + n;
+    return { counts, days: sum(recorded.slice(from, from + 6)) };
+  };
+  const hours = exact ? Array.from({ length: 24 }, (_, h) => exact.hourHistogram[h] ?? 0) : null;
   return {
     year,
     from: days[0],
@@ -162,8 +176,18 @@ export function buildRecap(stats: ChatStats, opts: { year?: number; yearStats?: 
     // 커플 순위가 있으면 같은 두 사람인 '베프 페어' 칭호는 뺀다
     titles: exact ? titleCards(exact).filter((c) => c.key !== "bff" || fun.couples.length === 0) : [],
     calendar,
-    hours: exact ? Array.from({ length: 24 }, (_, h) => exact.hourHistogram[h] ?? 0) : null,
+    hours,
     fun,
+    room: roomType({
+      hours,
+      replyMs: exact?.replyMedianAll ?? null,
+      total,
+      weekend: sum(days.filter((d) => new Date(`${d}T00:00:00Z`).getUTCDay() % 6 === 0).map((d) => stats.dailyCounts[d])),
+      busiest: busiest.count,
+      activeDays: days.length,
+      recordedDays: sum(recorded),
+    }),
+    swing: halfSwing(half(0), half(6), ranking.map((x) => x.name)),
   };
 }
 

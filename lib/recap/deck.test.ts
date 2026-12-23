@@ -10,8 +10,8 @@ describe("deckScenes", () => {
   it("데모(한 해만 센 통계, 작년 없음): 작년과 비교만 빠진다", () => {
     expect(deckScenes(demo)).toEqual([
       "cover", "total", "days", "streak", "busiest", "months", "hours",
-      "king", "ranking", "kings",
-      "couple", "arrows", "rally", "laughs", "receipt", "titles", "awards", "final",
+      "king", "ranking", "kings", "swing",
+      "couple", "arrows", "pace", "rally", "laughs", "receipt", "titles", "awards", "room", "final",
     ]);
   });
 
@@ -24,9 +24,10 @@ describe("deckScenes", () => {
       hours: null,
       topHour: null,
       titles: [],
-      fun: { whole: false, couples: [], hiddenPair: null, nightPair: null, arrows: [], rally: null, laughs: [], phrases: [], loves: null, awards: [] },
+      fun: { whole: false, couples: [], hiddenPair: null, nightPair: null, arrows: [], pace: [], rally: null, laughs: [], phrases: [], loves: null, awards: [] },
+      swing: null,
     };
-    expect(deckScenes(thin)).toEqual(["cover", "total", "days", "busiest", "king", "ranking", "final"]);
+    expect(deckScenes(thin)).toEqual(["cover", "total", "days", "busiest", "king", "ranking", "room", "final"]);
     expect(deckScenes({ ...thin, lastYear: { before: 10, now: 20, until: "12-31" } })).toContain("lastYear");
   });
 });

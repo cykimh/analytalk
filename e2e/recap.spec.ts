@@ -38,6 +38,11 @@ test.describe("데모 결산", () => {
     await expect(card(page, "올해의 베스트 커플").getByRole("listitem")).toHaveCount(6);
     await expect(card(page, "사랑의 작대기").getByRole("listitem")).toHaveCount(5);
     await expect(card(page, "최장 티키타카")).toContainText("31번 연속");
+    // v4.4 방 유형·떡상과 잠수·사람 가리는 칼답
+    await expect(card(page, "떡상과 잠수")).toContainText("지훈");
+    await expect(card(page, "떡상과 잠수").getByRole("listitem")).toHaveCount(5);
+    await expect(card(page, "사람 가리는 칼답")).toContainText("철수");
+    await expect(card(page, "우리 방 유형")).toContainText("새벽 개근형 수다방");
     await expect(card(page, "웃음 타율").getByRole("listitem")).toHaveCount(5);
     await expect(card(page, "말 영수증").getByRole("listitem")).toHaveCount(8);
     await expect(card(page, "이색 시상식")).toContainText("갑분싸상");
@@ -46,18 +51,18 @@ test.describe("데모 결산", () => {
     expect(sent.filter((u) => /\/api\//.test(u))).toEqual([]);
   });
 
-  test("넘겨 보기: 열여덟 장면을 단추·방향키로 넘기고, 화면에 든 장면만 켜진다. Esc로 닫고 다시 재생한다", async ({ page }) => {
+  test("넘겨 보기: 스물한 장면을 단추·방향키로 넘기고, 화면에 든 장면만 켜진다. Esc로 닫고 다시 재생한다", async ({ page }) => {
     const sent = recordOutgoing(page);
     await page.goto("/demo/recap");
     await expect(deck(page)).toBeFocused();
     await expect(deck(page).getByRole("heading", { level: 1 })).toHaveText(/^2025 우리 방 결산/);
-    await expect(progress(page)).toHaveAttribute("aria-valuemax", "18");
+    await expect(progress(page)).toHaveAttribute("aria-valuemax", "21");
     await expect(scene(page, "cover")).toHaveAttribute("data-on", "true");
     await expect(page.getByRole("button", { name: "이전 장면" })).toBeDisabled();
 
     await page.getByRole("button", { name: "다음 장면" }).click();
     await expect(progress(page)).toHaveAttribute("aria-valuenow", "2");
-    await expect(scene(page, "total")).toContainText("7,061개");
+    await expect(scene(page, "total")).toContainText("7,058개");
     await expect(scene(page, "cover")).not.toHaveAttribute("data-on");
     await page.keyboard.press("ArrowDown");
     await expect(progress(page)).toHaveAttribute("aria-valuenow", "3");

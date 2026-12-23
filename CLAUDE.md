@@ -28,6 +28,7 @@
 - 연말결산(v4.0)은 통계만으로 `lib/recap/build.ts`가 센다. 통계 전체가 여러 해면 날짜·달로 나뉜 값만 쓰고, 시간대·칭호는 그해만 센 통계가 있을 때만 싣는다(v4.2부터 여러 해 대화의 페이로드 `stats.yearOnly`가 그 통계다). AI 리포트의 "올해만"은 페이로드 `recapYear`
 - 넘겨 보는 결산(v4.1): 결산 주소를 열면 `RecapStage`가 전체 화면 `RecapDeck`(장면 `components/recap/scenes.tsx`, 차례 `lib/recap/deck.ts`)을 먼저 띄우고 뒤에 카드 화면 `RecapView`가 있다. 결산에 값을 더하면 두 화면을 함께 고친다
 - 재미 순위(v4.2): 셈은 `lib/stats/fun.ts`(`stats.fun`, 이름·횟수·날짜만), 고르기·문구는 `lib/recap/fun.ts`. `fun`·`yearOnly`는 화면 전용이라 모델에게 보이지 않는다(`ScreenOnlyStats`). 예전 대화는 방 전체 기간으로 세고 `whole`로 밝힌다. `validate.ts`의 칸 순서는 `computeStats`가 넣는 순서와 같아야 한다(페이로드 해시)
+- 방 유형·떡상 잠수·칼답(v4.4): 방 유형 `lib/recap/room.ts`와 상·하반기 견주기 `lib/recap/swing.ts`는 이미 저장된 통계로 화면에서 세므로 예전 결산에도 나온다. 사람 가리는 칼답은 `stats.fun.pace`(v4.4부터 만든 대화에만, 선택 칸)라서 다시 올려야 나온다. 카톡 파일의 시각은 분 단위라 답장 간격은 중앙값이 아니라 평균으로 초를 어림한다
 - 연말결산만 만들기(v4.3): `POST /api/recaps`(`lib/server/handlers/recaps.ts`)가 이름·횟수·날짜 통계(`lib/recap/only.ts`의 `recapStats`)만 받아 `conversations` 1행을 만든다. AI·원가·월 한도·전역 정지와 상관없고 코드마다 하루 20개. 리포트 행(`episodes`)이 없고 `prompt_version`이 `recap-1`인 행이며 화면에서는 `report.status === "none"`(`NO_REPORT`)이다. 대화에서 나온 말이 든 통계 칸(`topWords`·`nicknames`·`monthKeywords`·`habits`·`unanswered`·`addressTerms`)은 보내지도 받지도 않는다(`validateRecapStats`)
 - `/try`(v4.0)는 초대 코드 없이 열리고 서버로 아무것도 보내지 않는다. API·DB·AI 호출을 붙이지 않는다
 - 되돌리기: Vercel env `ANTHROPIC_MODEL`·`INPUT_TOKEN_BUDGET`·`REPORT_MAX_TOKENS`·`ANTHROPIC_EFFORT`(Config 타입, 재배포 필요). 비우면 기본값(`lib/llm/settings.ts`)
