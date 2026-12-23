@@ -18,8 +18,8 @@ import { type DeckData, LOOK, SceneBody } from "./scenes";
 import { RecapPoster } from "./RecapPoster";
 
 const STAY_MS = 5500;
-/** 폭죽이 터지는 장면과 그때(ms): 도장이 찍힌 뒤, 이름이 멈춘 뒤, 두 이름이 부딪친 뒤, 카드가 뜬 뒤 */
-const BURST: Partial<Record<SceneKey, [at: number, theme?: BurstTheme]>> = { busiest: [900], king: [3000], couple: [1250, "heart"], laughs: [900, "laugh"], awards: [1500], final: [900] };
+/** 폭죽이 터지는 장면과 그때(ms): 도장이 찍힌 뒤, 이름이 멈춘 뒤, 두 이름이 부딪친 뒤, 카드가 뜬 뒤, 한마디에 도장이 찍힌 뒤 */
+const BURST: Partial<Record<SceneKey, [at: number, theme?: BurstTheme]>> = { busiest: [900], king: [3000], couple: [1250, "heart"], laughs: [900, "laugh"], awards: [1500], quote: [3300], prizes: [1500], final: [900] };
 
 const LINK_NOTICE = {
   shared: "공유했어요.",

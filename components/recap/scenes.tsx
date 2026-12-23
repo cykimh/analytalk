@@ -5,6 +5,7 @@
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef } from "react";
 import { formatCount, formatPercent } from "@/components/stats/format";
 import { dayWithWeekday, type Recap, recapTitle, shortDay, streakQuip, yearChange } from "@/lib/recap/build";
+import { eventsTitle, orderProphecies, prizePages, prophecyWho, saidDay } from "@/lib/recap/ai";
 import { busiestTimes, coupleRunners, DECK_ARROWS, DECK_TITLES, deckArrows, deckRanking, perDot, type SceneKey, textUnits, titleFace, topMonthKing } from "@/lib/recap/deck";
 import { arrowHeadline, battingAverage, paceQuip, paceText, rallyQuip } from "@/lib/recap/fun";
 import { roomName, roomWord } from "@/lib/recap/room";
@@ -49,7 +50,13 @@ export const LOOK: Record<SceneKey, { bg?: string; dark?: boolean; ms?: number }
   receipt: { bg: "#2dd4bf", dark: true, ms: 8500 },
   titles: { bg: "#7340ee", ms: 8000 },
   awards: { bg: "#ffd84d", dark: true, ms: 8000 },
+  events: { bg: "#c8102e", ms: 10500 },
+  quote: { bg: "#a9c8e6", dark: true, ms: 8500 },
+  prizes: { bg: "#ffd84d", dark: true, ms: 9500 },
+  prizes2: { bg: "#ffd84d", dark: true, ms: 9500 },
+  prizes3: { bg: "#ffd84d", dark: true, ms: 9500 },
   room: { bg: "#0b1020", ms: 8000 },
+  prophecy: { bg: "#1b0b3b", ms: 10500 },
   final: {},
 };
 
@@ -916,6 +923,166 @@ function Awards({ recap: r }: DeckData) {
   );
 }
 
+/** AI가 고른 올해의 사건(v4.5): 뉴스 속보. 작은 소식이 뒤에서부터 뜨고 마지막에 1위가 도장처럼 찍힌다 */
+function Events({ recap: r }: DeckData) {
+  const { events } = r.ai!;
+  const [top, ...rest] = events;
+  const at = 0.7 + rest.length * 0.4;
+  const ticker = Array.from({ length: 4 }, () => events.map((e) => `${e.title}  ●  `).join("")).join("");
+  return (
+    <>
+      <div aria-hidden className={`${s.ticker} ${s.marquee}`} style={v({ "--t": "36s" })}>
+        <div className="whitespace-pre">{ticker}</div>
+      </div>
+      <div className={`${s.z} ${s.newsroom}`}>
+        <h2 className={s.breaking}>
+          <b aria-hidden>속보</b>
+          <span>
+            <Words>{`AI가 고른 ${eventsTitle(events.length)}`}</Words>
+          </span>
+        </h2>
+        <div className={s.headline}>
+          <p className={`${s.mid} ${s.stamp}`} style={base(at)}>
+            {top.title}
+          </p>
+          <p className={`${s.sub} ${s.a}`} style={base(at + 0.5)}>
+            {top.story}
+          </p>
+          <p className={`${s.said} ${s.a}`} style={base(at + 0.9)}>
+            <q>{top.quote}</q>
+            <small>
+              {top.sender}, {saidDay(top.at)}
+            </small>
+          </p>
+        </div>
+        {rest.length > 0 && (
+          <ol start={2} className={s.news}>
+            {rest.map((e, k) => (
+              <li key={e.msg_id} style={v({ "--k": rest.length - 1 - k })}>
+                <b aria-hidden>{k + 2}</b>
+                <span>{e.title}</span>
+                <small>{saidDay(e.at)}</small>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** 큰 말풍선의 글자 크기: 긴 말일수록 한 줄에 더 담는다. --u는 한 줄 폭(em), --l은 줄 수(어림, 낱말 단위로 접히는 몫 하나 더) */
+function quoteFit(text: string): Record<"--u" | "--l", string> {
+  const units = textUnits(text);
+  const [, perLine] = [[5, 5], [12, 6], [24, 7], [40, 9], [60, 11]].find(([max]) => units <= max) ?? [0, 13];
+  return { "--u": (Math.min(units, perLine) + 2.6).toFixed(2), "--l": String(Math.ceil(units / perLine) + (units > perLine ? 1 : 0)) };
+}
+
+/** 올해의 한마디: 대화창에 후보가 먼저 올라오고, 점 셋 뒤에 뽑힌 말이 크게 뜬다 */
+function Quote({ recap: r, people }: DeckData) {
+  const color = personHex(people);
+  const [top, ...others] = r.ai!.lines;
+  const at = 0.7 + others.length * 0.5;
+  return (
+    <div className={s.z}>
+      <h2 className={s.kicker}>
+        <Words>AI가 뽑은 올해의 한마디</Words>
+      </h2>
+      <div className={s.room}>
+        {[...others].reverse().map((x, k) => (
+          <figure key={x.msg_id} className={s.minor} style={v({ "--k": k })}>
+            <figcaption>{x.sender}, 후보</figcaption>
+            <blockquote>{x.quote}</blockquote>
+          </figure>
+        ))}
+        <figure className={s.major} style={{ ...base(at + 1.4), ...v({ "--c": color(top.sender) }) }}>
+          <figcaption>
+            <b>{top.sender}</b>, {saidDay(top.at)}
+          </figcaption>
+          <div>
+            <span aria-hidden className={s.typing}>
+              <i /> <i /> <i />
+            </span>
+            <blockquote style={v(quoteFit(top.quote))}>{top.quote}</blockquote>
+            <span aria-hidden className={s.pick}>
+              올해의
+              <br />
+              한마디
+            </span>
+          </div>
+        </figure>
+      </div>
+      <p className={`${s.fact} ${s.a}`} style={base(at + 2.4)}>
+        {top.why}
+      </p>
+    </div>
+  );
+}
+
+/** AI가 주는 상: 상장이 한 장씩 놓이고 붉은 도장이 찍힌다. 넷이 넘으면 장면을 나눈다(lib/recap/ai의 prizePages) */
+function Prizes({ recap: r, people, page }: DeckData & { page: number }) {
+  const color = personHex(people);
+  const awards = prizePages(r.ai!.awards)[page];
+  return (
+    <>
+      <div aria-hidden className={s.rays} />
+      <div className={s.z}>
+        <h2 className={s.mid}>
+          <Words>{page === 0 ? "AI가 주는 상" : "상은 아직 남았다"}</Words>
+        </h2>
+        <ul role="list" className={s.diplomas} data-n={awards.length}>
+          {awards.map((x, k) => (
+            <li key={x.to} style={v({ "--k": k })}>
+              <b>{x.name}</b>
+              <span style={v({ "--c": color(x.to) })}>{x.to}</span>
+              <p>{x.reason}</p>
+              <i aria-hidden>
+                AI
+                <br />
+                시상
+              </i>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
+/** 내년 예언: 수정 구슬 속 안개가 걷히며 방 전체의 예언이 보이고, 사람마다의 예언이 뒤따라 맑아진다 */
+function Prophecy({ recap: r, people, pair }: DeckData) {
+  const color = personHex(people);
+  const [first, ...rest] = orderProphecies(r.ai!);
+  return (
+    <div className={`${s.z} ${s.seance}`}>
+      <div>
+        <h2 className={s.kicker}>
+          <Words>{`AI가 내다본 ${r.year + 1}년`}</Words>
+        </h2>
+        <div className={s.crystal}>
+          <span aria-hidden className={s.mist}>
+            <i /> <i /> <i />
+          </span>
+          <p className={s.vision} style={base(1)}>
+            <b>{prophecyWho(first.who, pair)}</b>
+            {first.text}
+          </p>
+        </div>
+      </div>
+      {rest.length > 0 && (
+        <ul role="list" className={s.fortunes}>
+          {rest.map((x, k) => (
+            <li key={x.who} className={s.vision} style={{ ...base(2.4 + k * 0.7), ...v({ "--c": color(x.who) }) }}>
+              <b>{prophecyWho(x.who, pair)}</b>
+              {x.text}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** 우리 방 유형: 낱말이 하나씩 딱지로 붙고, 딱지마다 그렇게 부른 까닭이 적혀 있다 */
 function Room({ recap: r, pair }: DeckData) {
   return (
@@ -1013,6 +1180,12 @@ export function SceneBody({ scene, on, calm, extra, ...data }: DeckData & { scen
     case "receipt": return <Receipt {...data} />;
     case "titles": return <Titles {...data} />;
     case "awards": return <Awards {...data} />;
+    case "events": return <Events {...data} />;
+    case "quote": return <Quote {...data} />;
+    case "prizes": return <Prizes {...data} page={0} />;
+    case "prizes2": return <Prizes {...data} page={1} />;
+    case "prizes3": return <Prizes {...data} page={2} />;
+    case "prophecy": return <Prophecy {...data} />;
     case "room": return <Room {...data} />;
     case "final": return <Final {...data} extra={extra} />;
   }

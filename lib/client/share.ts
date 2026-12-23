@@ -33,6 +33,21 @@ export async function revokeShare(id: string, fetcher: Fetcher = fetch): Promise
   }
 }
 
+/** 결산만 보이는 링크(v4.5, AI 장면과 리포트가 없다). 원문 토큰을 가진 이 브라우저만 만들 수 있다 */
+export async function createRecapLink(id: string, shareUrl: string, fetcher: Fetcher = fetch): Promise<{ ok: true; url: string } | Failed> {
+  const token = /\/s\/([^/?#]+)/.exec(shareUrl)?.[1];
+  let res: Response;
+  try {
+    res = await fetcher("/api/shares/recap", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, token }) });
+  } catch {
+    return { ok: false, status: 0 };
+  }
+  if (!res.ok) return { ok: false, status: res.status };
+  const body: unknown = await res.json().catch(() => null);
+  const url = typeof body === "object" && body !== null ? (body as { url?: unknown }).url : null;
+  return typeof url === "string" ? { ok: true, url } : { ok: false, status: 0 };
+}
+
 /** 공유·복사에 쓰는 navigator 부분(테스트는 주입한다) */
 export interface ShareNavigator {
   share?: (data: ShareData) => Promise<void>;

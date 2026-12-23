@@ -1,4 +1,5 @@
 // /s/[token]/recap: 공유 링크로 여는 연말결산(v4.0). 공유 화면과 같은 토큰·같은 통계(loadSharedView)로 코드가 센다(lib/recap/build, AI·DB 쓰기 없음).
+// v4.5: 리포트가 있으면 AI가 쓴 장면도 붙는다. AI 장면을 뺀 링크(lib/server/recapLink)로 열면 리포트가 없어 숫자만 나온다.
 // 폐기·만료·삭제된 토큰이면 공유 화면과 같은 404
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -10,6 +11,7 @@ import { topPeople } from "@/components/stats/format";
 import { buttonVariants } from "@/components/ui/button";
 import { ogFacts, recapOgFacts } from "@/lib/og/facts";
 import { ogMetadata, requestOrigin } from "@/lib/og/metadata";
+import { withAi } from "@/lib/recap/ai";
 import { buildRecap } from "@/lib/recap/build";
 import { loadSharedView } from "@/lib/server/handlers/shares";
 import { getRepo } from "@/lib/server/repo";
@@ -32,7 +34,7 @@ export default async function SharedRecapPage({ params }: Props) {
   const { token } = await params;
   const view = await loadSharedView(getRepo(), token);
   if (!view) notFound();
-  const recap = buildRecap(view.stats);
+  const recap = withAi(buildRecap(view.stats), view.report);
   const page = (
     <PageFrame width="page">
       {view.report && (

@@ -24,11 +24,34 @@ describe("데모 리포트(v2.8 /demo)", () => {
     }
   });
 
+  it("AI 결산 장면(v4.5)도 검증을 그대로 통과한다: 말이 실제 메시지이고, 글자 수가 맞고, 다섯 명이 상을 하나씩 받는다", () => {
+    // 가짜 대화는 8월에 끝나 결산 철이 아니다. 날짜만 석 달 밀어 11월에 끝나게 한다(해는 그대로 2025)
+    const later = demoMessages.map((m) => ({ ...m, ts: m.ts + 90 * 86_400_000 }));
+    const payload = buildPayload({ messages: later, tone: "fact", concept: "group", kind: "group", tokenBudget: 10_000_000, tokensPerChar: 1 });
+    const recap = demoReport.recap!;
+    const said = <T extends { msg_id: string; quote: string }>({ msg_id, quote }: T) => ({ msg_id, quote });
+    const raw = {
+      ...demoReport,
+      sections: demoReport.sections.map(({ evidence, ...s }) => ({ ...s, persona: null, evidence: evidence.map(({ id, msg_id, quote }) => ({ id, msg_id, quote })) })),
+      recap: {
+        events: recap.events.map((e) => ({ title: e.title, story: e.story, ...said(e) })),
+        lines: recap.lines.map((l) => ({ ...said(l), why: l.why })),
+        awards: recap.awards.map((a) => ({ to: a.to, name: a.name, reason: a.reason, ...said(a.said!) })),
+        prophecies: recap.prophecies,
+      },
+    };
+    const kept = validateReport(raw, payloadIndex(payload), payload.stats, { truncated: false, tone: "fact", members: payload.members }).content!.recap!;
+    const words = JSON.parse(JSON.stringify(kept), (key, x) => (key === "at" ? undefined : x));
+    expect(words).toEqual(JSON.parse(JSON.stringify(recap), (key, x) => (key === "at" ? undefined : x)));
+    expect(new Set(recap.awards.map((a) => a.to))).toEqual(new Set(DEMO_NAMES));
+  });
+
   it("손으로 쓴 리포트가 저장 전 검증을 그대로 통과한다: 근거·따옴표 대사가 실제 메시지이고, 자리표시자가 풀리고, 지우는 것이 없다", () => {
     const payload = buildPayload({ messages: demoMessages, tone: "fact", concept: "group", kind: "group", tokenBudget: 10_000_000, tokensPerChar: 1 });
     expect(payload.msgSent).toBe(payload.msgTotal);
     const raw = {
       ...demoReport,
+      recap: null,
       sections: demoReport.sections.map(({ evidence, persona, ...s }) => ({
         ...s,
         // 모델 출력 모양: 명대사는 번호·원문만

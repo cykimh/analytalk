@@ -430,14 +430,14 @@ describe("runReportJob (v2.5 나눠 쓰기: ① 인트로 → ② 개인별 → 
       { payload },
     );
     await s.run();
-    expect([...s.sent()].sort()).toEqual(["intro", "outro", "people", "people_2", "people_3"]);
+    expect([...s.sent()].sort()).toEqual(["intro", "outro", "people", "people_2", "people_3", "recap"]);
     expect(s.sent()[0]).toBe("intro");
     const c = await s.content();
     expect((await s.report()).status).toBe("done");
     expect(c.sections.map((x) => x.about)).toEqual(["group", ...GROUP_NAMES, "group"].map((a) => (a === "group" ? "pair" : a)));
     expect(c.checks).toMatchObject({ calls: { intro: "ok", people: "ok", people_2: "ok", people_3: "ok", outro: "ok" }, off_stage: 1 });
-    // ②a·②b·②c는 이 테스트에서 캐시 읽기 없이 답했다(마무리만 읽었다)
-    expect(lastFinish(s.finish).usage).toEqual({ ...times(5), cache_read_input_tokens: CACHE_READ });
+    // ②a·②b·②c는 이 테스트에서 캐시 읽기 없이 답했다(마무리와 결산만 읽었다)
+    expect(lastFinish(s.finish).usage).toEqual({ ...times(6), cache_read_input_tokens: 2 * CACHE_READ });
   });
 
   it("about에 범례 기호를 쓴 사람 섹션도 표시 이름으로 바꿔 합치고, 다른 개인별 호출이 맡은 사람이면 뺀다(리뷰 minor 6)", async () => {

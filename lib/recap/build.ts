@@ -4,6 +4,7 @@
 // 통계 전체가 그 한 해이거나(올해만 리포트) 그 해만 따로 센 통계(무료 체험의 yearStats, v4.2부터 만든 대화의 stats.yearOnly)가 있을 때만 넣는다. 어림한 값은 싣지 않는다.
 // 재미 순위(v4.2 fun)는 그런 통계가 없으면 방 전체 기간으로 세고 whole로 알린다(화면이 "전체 기간"이라고 밝힌다).
 // 어느 해인지는 시계가 아니라 마지막 메시지 날짜로 정한다(같은 링크는 언제 열어도 같은 결산): 10~12월이면 그해, 1~2월이면 지난해, 그 밖에는 없다
+import type { StoredRecap } from "@/lib/llm/schema";
 import type { ChatStats, YearStats } from "@/lib/stats/compute";
 import { peakHour } from "@/lib/stats/quips";
 import { type TitleCard, titleCards } from "@/lib/stats/titles";
@@ -55,6 +56,9 @@ export interface Recap {
   room: RoomType;
   /** 떡상·잠수: 상반기와 하반기 견주기(lib/recap/swing). 크게 달라진 사람이 없으면 null */
   swing: Swing | null;
+  // ── v4.5
+  /** AI가 쓴 장면(사건·한마디·상·예언). 통계에는 없고, 리포트가 있는 화면이 lib/recap/ai의 withAi로 붙인다 */
+  ai: StoredRecap | null;
 }
 
 /** 마지막 메시지 날짜(KST YYYY-MM-DD)로 결산할 해: 10~12월이면 그해, 1~2월이면 지난해, 그 밖에는 null */
@@ -188,6 +192,7 @@ export function buildRecap(stats: ChatStats, opts: { year?: number; yearStats?: 
       recordedDays: sum(recorded),
     }),
     swing: halfSwing(half(0), half(6), ranking.map((x) => x.name)),
+    ai: null,
   };
 }
 

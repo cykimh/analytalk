@@ -6,13 +6,14 @@ import { RecapStage } from "@/components/recap/RecapStage";
 import { RecapView } from "@/components/recap/RecapView";
 import { topPeople } from "@/components/stats/format";
 import { buttonVariants } from "@/components/ui/button";
-import { DEMO_RECAP_YEAR, demoStats } from "@/lib/demo/report";
+import { DEMO_RECAP_YEAR, demoReport, demoStats } from "@/lib/demo/report";
 import { recapOgFacts } from "@/lib/og/facts";
 import { ogMetadata, requestOrigin } from "@/lib/og/metadata";
+import { withAi } from "@/lib/recap/ai";
 import { buildRecap } from "@/lib/recap/build";
 
 // 데모 대화는 늘 결산할 만큼 있다(lib/recap/build.test가 본다)
-const recap = buildRecap(demoStats, { year: DEMO_RECAP_YEAR })!;
+const recap = withAi(buildRecap(demoStats, { year: DEMO_RECAP_YEAR })!, demoReport);
 
 export async function generateMetadata(): Promise<Metadata> {
   return ogMetadata(recapOgFacts(recap, "group"), await requestOrigin(), { titlePrefix: "데모 · " });

@@ -1,8 +1,10 @@
 // 연말결산의 카드 보기(v4.0). v4.1부터는 넘겨 보는 결산(RecapDeck)이 먼저 화면을 덮고, 거기서 [카드로 보기]를 누르면 나온다(RecapStage).
 // 공유 링크(/s/[token]/recap)·데모·대화 홈(/c/[id]/recap)·무료 체험(/try)이 쓴다. 사람 모두의 순위와 카드별 이미지 저장은 여기에만 있다. 카드 줄: 표지 → 폴라로이드 → 뜨거웠던 날 → 월별 → 수다왕 순위 → 이달의 수다왕 → 떡상과 잠수(v4.4) → 연속 → 작년과 비교 → (한 해만 센 통계면) 시간대
-// → 재미 순위(v4.2: 베스트 커플·사랑의 작대기·사람 가리는 칼답(v4.4)·티키타카·웃음 타율·말 영수증) → 칭호 → 이색 시상식 → 우리 방 유형(v4.4) → 한 장 요약. 칭호 묶음을 뺀 카드마다 data-recap-card가 있어 하나씩 이미지로 저장한다(RecapActions). 값은 모두 lib/recap/build가 센 것이고 AI가 쓴 글은 없다.
+// → 재미 순위(v4.2: 베스트 커플·사랑의 작대기·사람 가리는 칼답(v4.4)·티키타카·웃음 타율·말 영수증) → 칭호 → 이색 시상식 → (AI 리포트가 있으면 v4.5) 올해의 사건·한마디·AI가 주는 상 → 우리 방 유형(v4.4) → (v4.5) 내년 예언 → 한 장 요약. 칭호 묶음을 뺀 카드마다 data-recap-card가 있어 하나씩 이미지로 저장한다(RecapActions). 숫자는 모두 lib/recap/build가 센 것이고, AI가 쓴 글은 v4.5 네 카드뿐이다(표지가 밝힌다).
 // 이 화면은 스크랩북 규칙대로 움직임이 없다. 사람 목록은 줄이지 않고 세로로만 늘어난다. 훅이 없어 서버·클라이언트 어디서나 쓴다
 import type { ReactNode } from "react";
+import { Evidence } from "@/components/episode/Evidence";
+import { ChatRoom } from "@/components/scrap/ChatBubble";
 import { Highlight } from "@/components/scrap/Highlight";
 import { Paper } from "@/components/scrap/Paper";
 import { Polaroid, PolaroidStrip } from "@/components/scrap/Polaroid";
@@ -11,6 +13,8 @@ import { highlightAt, tapeAt } from "@/components/scrap/tilt";
 import { Columns, ColumnTicks, MeterBar, PALETTE, personColor } from "@/components/stats/charts";
 import { formatCount, formatPercent } from "@/components/stats/format";
 import { TitleCards } from "@/components/stats/TitleCards";
+import type { StoredRecap } from "@/lib/llm/schema";
+import { eventsTitle, orderProphecies, prophecyWho } from "@/lib/recap/ai";
 import { arrowHeadline, battingAverage, paceQuip, paceText, rallyQuip } from "@/lib/recap/fun";
 import { roomName, roomWord } from "@/lib/recap/room";
 import { downLines, perDayText, type Swing, type SwingRow, upLines } from "@/lib/recap/swing";
@@ -55,7 +59,11 @@ export function recapCards(r: Recap): { key: string; label: string }[] {
     ...(r.fun.rally ? [{ key: "rally", label: "최장 티키타카" }] : []),
     ...(r.fun.laughs.length > 0 ? [{ key: "laughs", label: "웃음 타율" }] : []),
     ...(r.fun.phrases.length > 0 ? [{ key: "receipt", label: "말 영수증" }] : []),
+    ...(r.ai?.events.length ? [{ key: "events", label: "올해의 사건" }] : []),
+    ...(r.ai?.lines.length ? [{ key: "quote", label: "올해의 한마디" }] : []),
+    ...(r.ai?.awards.length ? [{ key: "prizes", label: "AI가 주는 상" }] : []),
     { key: "room", label: "우리 방 유형" },
+    ...(r.ai?.prophecies.length ? [{ key: "prophecy", label: `${r.year + 1}년 예언` }] : []),
   ];
 }
 
@@ -229,6 +237,90 @@ function FunCards({ recap: r, color }: { recap: Recap; color: (name: string) => 
   );
 }
 
+/** AI가 쓴 사건·한마디·상(v4.5). 넘겨 보는 결산에서 줄인 인용까지 모두 적는다 */
+function AiCards({ ai, color }: { ai: StoredRecap; color: (name: string) => string }) {
+  const [line, ...others] = ai.lines;
+  return (
+    <>
+      {ai.events.length > 0 && (
+        <Card id="events" title={eventsTitle(ai.events.length)} index={0} big={ai.events[0].title}>
+          <Note>AI가 대화를 읽고 고른 일이에요. 말풍선은 그날 실제로 오간 말이에요.</Note>
+          <ol className="grid grid-cols-1 gap-5">
+            {ai.events.map((e, i) => (
+              <li key={e.msg_id} className="grid min-w-0 grid-cols-1 gap-2">
+                <p className="text-[1.0625rem] font-bold wrap-anywhere">
+                  {i + 1}. {e.title}
+                </p>
+                <p className="text-base wrap-anywhere">{e.story}</p>
+                <ChatRoom>
+                  <Evidence sender={e.sender} at={e.at} quote={e.quote} />
+                </ChatRoom>
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
+      {line && (
+        <Card id="quote" title="올해의 한마디" index={1}>
+          <ChatRoom>
+            <Evidence sender={line.sender} at={line.at} quote={line.quote} />
+          </ChatRoom>
+          <Note>{line.why}</Note>
+          {others.length > 0 && (
+            <>
+              <h3 className="text-[1.0625rem] font-bold">아깝게 떨어진 말</h3>
+              <ChatRoom>
+                {others.map((x) => (
+                  <Evidence key={x.msg_id} sender={x.sender} at={x.at} quote={x.quote} />
+                ))}
+              </ChatRoom>
+            </>
+          )}
+        </Card>
+      )}
+      {ai.awards.length > 0 && (
+        <Card id="prizes" title="AI가 주는 상" index={2}>
+          <ul role="list" className="grid grid-cols-1 divide-y divide-ink/10">
+            {ai.awards.map((x) => (
+              <li key={x.to} className="grid min-w-0 grid-cols-1 gap-2 py-4 first:pt-1 last:pb-0">
+                <p className="text-[1.0625rem] font-bold wrap-anywhere">
+                  {x.name}
+                  <span className="ml-2 font-normal text-ink-soft">
+                    <span aria-hidden className="mr-1.5 inline-block size-2.5 rounded-sm align-middle" style={{ backgroundColor: color(x.to) }} />
+                    {x.to}
+                  </span>
+                </p>
+                <p className="text-base wrap-anywhere">{x.reason}</p>
+                {x.said && (
+                  <ChatRoom>
+                    <Evidence sender={x.said.sender} at={x.said.at} quote={x.said.quote} />
+                  </ChatRoom>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  );
+}
+
+function ProphecyCard({ ai, pair }: { ai: StoredRecap; pair: boolean }) {
+  return (
+    <Card id="prophecy" title={`${ai.year + 1}년 예언`} index={1}>
+      <Note>AI가 올해 버릇을 보고 지어낸 이야기예요. 내년 이맘때 맞았는지 열어 보세요.</Note>
+      <dl className="grid divide-y divide-ink/10">
+        {orderProphecies(ai).map((x) => (
+          <div key={x.who} className="py-2.5 text-base">
+            <dt className="font-bold wrap-anywhere">{prophecyWho(x.who, pair)}</dt>
+            <dd className="wrap-anywhere">{x.text}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
 /** 단톡방에 올릴 한 장. 다른 카드를 안 봐도 읽히게 이름표와 값을 한 줄씩 */
 function Summary({ recap: r, title, pair }: { recap: Recap; title: string; pair: boolean }) {
   const couple = r.fun.couples.at(0);
@@ -274,7 +366,7 @@ export function RecapView({ recap: r, stats, concept, link }: { recap: Recap; st
   return (
     <>
       <Paper as="header" tape={tapeAt(0)} className="grid grid-cols-1 gap-3 px-5 pt-7 pb-5">
-        <p className="text-[0.8125rem] text-ink-soft">코드가 센 숫자로만 만든 결산이에요</p>
+        <p className="text-[0.8125rem] text-ink-soft">{r.ai ? "숫자는 코드가 세고, 사건·한마디·상·예언은 AI가 썼어요" : "코드가 센 숫자로만 만든 결산이에요"}</p>
         <h1 id="recap-title" tabIndex={-1} className="text-[1.75rem] leading-tight font-bold tracking-tight outline-none">
           <Highlight>{title}</Highlight>
         </h1>
@@ -401,10 +493,12 @@ export function RecapView({ recap: r, stats, concept, link }: { recap: Recap; st
       <TitleCards cards={r.titles} colorOf={color} />
       <TitleCards cards={r.fun.awards} colorOf={color} id="recap-awards" heading={r.fun.whole ? "이색 시상식 · 방 전체 기간" : "이색 시상식"} />
 
+      {r.ai && <AiCards ai={r.ai} color={color} />}
       <Card id="room" title={pair ? "우리 둘 유형" : "우리 방 유형"} index={0} big={roomName(r.room, pair)}>
         <Note>{r.room.quip}</Note>
         <Rows rows={r.room.parts.map((p) => ({ key: p.key, label: roomWord(p, pair), value: p.why }))} />
       </Card>
+      {r.ai && r.ai.prophecies.length > 0 && <ProphecyCard ai={r.ai} pair={pair} />}
       <Summary recap={r} title={title} pair={pair} />
       <RecapActions cards={recapCards(r)} title={title} link={link} />
     </>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { copyLink, createShare, forgetShareUrl, recallShareUrl, rememberShareUrl, revokeShare, shareOrCopy } from "./share";
+import { copyLink, createRecapLink, createShare, forgetShareUrl, recallShareUrl, rememberShareUrl, revokeShare, shareOrCopy } from "./share";
 
 const ID = "0b6c3f1e-2a4d-4c5b-9e8f-7a6b5c4d3e2f";
 const URL_ = "https://analytalk.example.com/s/AAAAAAAAAAAAAAAAAAAAAA";
@@ -15,6 +15,23 @@ const sent = (f: ReturnType<typeof fakeFetch>) => {
   const [url, init] = f.mock.calls[0];
   return { url, method: init?.method, type: new Headers(init?.headers).get("content-type"), body: JSON.parse(String(init?.body)) };
 };
+
+describe("createRecapLink(v4.5 결산만 보이는 링크)", () => {
+  const SEALED = `https://analytalk.example.com/s/${"b".repeat(59)}/recap`;
+  it("공유 링크의 토큰을 떼어 보내고 새 주소를 돌려준다", async () => {
+    for (const from of [URL_, `${URL_}/recap`]) {
+      const f = fakeFetch(Response.json({ url: SEALED }));
+      expect(await createRecapLink(ID, from, f)).toEqual({ ok: true, url: SEALED });
+      expect(sent(f)).toEqual({ url: "/api/shares/recap", method: "POST", type: "application/json", body: { id: ID, token: "A".repeat(22) } });
+    }
+  });
+
+  it("거절·끊김·모양이 다른 응답은 실패다", async () => {
+    expect(await createRecapLink(ID, URL_, fakeFetch(Response.json({}, { status: 409 })))).toEqual({ ok: false, status: 409 });
+    expect(await createRecapLink(ID, URL_, fakeFetch(new Error("끊김")))).toEqual({ ok: false, status: 0 });
+    expect(await createRecapLink(ID, URL_, fakeFetch(Response.json({ url: 1 })))).toEqual({ ok: false, status: 0 });
+  });
+});
 
 describe("createShare", () => {
   it("POST /api/shares에 {id}를 JSON으로 보내고, 새 링크면 url을 돌려준다", async () => {

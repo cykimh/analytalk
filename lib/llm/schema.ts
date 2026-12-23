@@ -10,6 +10,8 @@
 //   개수·글자 수·명대사 원문 확인은 validateReport가 한다
 // v3.3: 페르소나 맨 앞에 title(별명 칩, 2~14자)을 더했다. 모델 출력 스키마에서는 required(모든 속성이 required다)이고,
 //   예전 출력·저장 리포트에는 없다(validateReport의 손질이 빈 글로 채우고, 저장 리포트의 title은 선택이다)
+// v4.5: 연말결산 화면의 AI 장면(recap)을 더했다. 결산 응답 하나만 쓰고 나머지는 null이다(호출마다 스키마를 나누지 않는 까닭은 위와 같다).
+//   개수·글자 수·날짜·원문 확인은 validateReport가 한다(lib/llm/recapGuide)
 import { z } from "zod";
 
 export const SAFETY_FLAGS = ["none", "self_harm", "violence", "minor", "abuse"] as const;
@@ -76,6 +78,17 @@ const relationship = z
   .nullable()
   .describe("마무리 응답만 쓴다. 맡지 않은 응답은 null");
 
+const said = evidence.omit({ id: true });
+const recap = z
+  .object({
+    events: z.array(said.extend({ title: z.string(), story: z.string() })).describe("올해의 사건, 큰 것부터"),
+    lines: z.array(said.extend({ why: z.string() })).describe("올해의 한마디 후보, 좋은 것부터"),
+    awards: z.array(said.extend({ name: z.string().describe("상 이름"), to: z.string().describe("받는 사람의 표시 이름"), reason: z.string() })),
+    prophecies: z.array(z.object({ who: z.string().describe("표시 이름 | group"), text: z.string() })).describe("내년 예언"),
+  })
+  .nullable()
+  .describe("연말결산 응답만 쓴다. 맡지 않은 응답은 null");
+
 export const reportSchema = z.object({
   safety: z.object({ flag: z.enum(SAFETY_FLAGS) }),
   declined_topics: z.array(z.enum(DECLINED_TOPICS)),
@@ -84,6 +97,7 @@ export const reportSchema = z.object({
   dek: z.string(),
   chemistry,
   relationship,
+  recap,
   sections: z.array(section),
 });
 
@@ -95,6 +109,7 @@ export type Report = z.infer<typeof reportSchema>;
  * inline_quote·fake_evidence·ungrounded는 v2.4 행에만 있다(v2.5부터 그런 문단을 지우지 않는다: 따옴표만 떼거나 근거 id만 뺀다).
  * v2.8: chemistry_invalid(케미 온도 점수가 0~100 정수가 아니거나 모양이 틀려 케미 온도를 버림).
  * v2.9: persona_quote_unmatched(페르소나 명대사가 그 사람의 실제 메시지와 맞지 않아 뺌). v3.7.1: persona_quote_short(정규화해 두 글자가 안 되는 명대사를 뺌).
+ * v4.5: recap_unmatched(AI 결산의 사건·한마디·시상 근거가 그해의 실제 메시지와 맞지 않음), recap_text(AI 결산 글이 길거나 금지 표현·개인정보·자리표시자가 듦).
  * 이것들은 문단 삭제율(partial 판정)에 넣지 않는다
  */
 export const DROP_REASONS = [
@@ -112,6 +127,8 @@ export const DROP_REASONS = [
   "chemistry_invalid",
   "persona_quote_unmatched",
   "persona_quote_short",
+  "recap_unmatched",
+  "recap_text",
 ] as const;
 export type DropReason = (typeof DROP_REASONS)[number];
 /**
@@ -154,15 +171,30 @@ export type StoredPersona = Omit<NonNullable<Report["sections"][number]["persona
 export type StoredRelationship = NonNullable<Report["relationship"]>;
 
 /**
+ * AI 결산 장면(v4.5). 사건·한마디는 모두 year(그해)의 실제 메시지에 붙어 있고 날짜·보낸 사람은 그 메시지의 것이다. 사건은 큰 것부터,
+ * 한마디는 첫 번째가 뽑힌 말이고 나머지는 후보다. 상은 한 사람에 하나, 근거 말은 그 사람이 보낸 것으로 확인됐을 때만 있다.
+ * 예언의 who는 표시 이름이거나 "group"(방 전체·둘 사이)
+ */
+export type StoredRecap = {
+  year: number;
+  events: (StoredQuote & { title: string; story: string })[];
+  lines: (StoredQuote & { why: string })[];
+  awards: { name: string; to: string; reason: string; said?: StoredQuote }[];
+  prophecies: { who: string; text: string }[];
+};
+
+/**
  * 저장하는 리포트. 근거에는 페이로드에서 찾은 발신자 표시 이름과 시각(ISO +09:00)을 채운다. part는 구성 키이거나 "".
  * checks는 v2.4부터 저장한다(예전 행에는 없고, v2.4 행에는 requoted·unquoted·calls가 없다).
  * v2.8: chemistry는 검증을 통과했을 때만, v3.0에서 사람 섹션의 성격 유형 추측 필드를 뺐다. 예전 행에 남은 값은 화면이 읽지 않는다
  */
-export type StoredReport = Omit<Report, "sections" | "chemistry" | "relationship"> & {
+export type StoredReport = Omit<Report, "sections" | "chemistry" | "relationship" | "recap"> & {
   checks?: ValidationChecks;
   chemistry?: Chemistry;
   /** v2.9: 검증을 거쳐 남은 것이 있을 때만 */
   relationship?: StoredRelationship;
+  /** v4.5: 결산 철의 대화이고 결산 응답에서 남은 것이 있을 때만 */
+  recap?: StoredRecap;
   sections: (Omit<Report["sections"][number], "evidence" | "persona"> & {
     evidence: ({ id: string } & StoredQuote)[];
     /** v2.9: 사람 섹션에서 검증을 거쳐 남은 것이 있을 때만 */

@@ -44,6 +44,8 @@
 //   payload 본문의 "¦"는 모두 전각 "￤"로 바꿔 보내므로 모델 글의 "¦"는 늘 경계다. 따옴표 대조는 정규화가 기호를 지워 그대로 맞는다
 // v3.7.1(report-23 실측): 사람 섹션에서 앞 인용을 받아치는(…하면·…하자) 뒤 인용은 둘레에 이름이 없으면 섹션 주인의 말도 대 본다(speakersFor).
 //   정규화해 두 글자가 안 되는 명대사(야·응)는 버린다(persona_quote_short)
+// v4.5: AI 결산 장면(recap)은 그해의 메시지에 붙은 사건·한마디만 남기고(recap_unmatched), 글은 칸마다 제목과 같은 검사에 자리표시자 없음을 더한다(recap_text).
+//   한 칸이라도 걸리면 그 항목을 통째로 뺀다(반쪽짜리 장면을 만들지 않는다). 날짜·보낸 사람은 모델이 아니라 그 메시지에서 온다
 import "server-only";
 import { MAX_QUOTES_PER_REPORT, PARTIAL_DROP_RATIO } from "@/lib/config";
 import { isBannedFor } from "@/lib/payload/banned";
@@ -55,6 +57,7 @@ import { resolveStat } from "@/lib/stats/paths";
 import { type Tone, TONES } from "./concepts";
 import { sanitizeNotes } from "./notes";
 import { closestSpeech, isSpeech, normalizeQuote, OVERLAP_MIN, originalSpan, overlapRatio, type SpeechIndex, speechIndex } from "./quoteMatch";
+import { aiRecapYear, RECAP_CHARS, RECAP_LIMITS } from "./recapGuide";
 import {
   type Chemistry,
   DECLINED_TOPICS,
@@ -63,6 +66,7 @@ import {
   reportSchema,
   type StoredPersona,
   type StoredQuote,
+  type StoredRecap,
   type StoredRelationship,
   type StoredReport,
   type ValidationChecks,
@@ -128,6 +132,8 @@ const PERSONA_QUOTE_MIN = 2;
 export const PERSONA_QUOTE_FILL = 3;
 /** v3.8.1: 본문 인용으로 명대사를 채울 때의 글자 수 하한(정규화한 글자). 미안·운동 같은 짧은 말은 명대사로 약하다 */
 const PERSONA_FILL_BODY_MIN = 4;
+/** v4.5: AI 결산의 말 하나 글자 수 상한. 지시(RECAP_CHARS.line)보다 넉넉히 받는다: 화면에 크게 뜨는 말이라 이보다 길면 뺀다 */
+const MAX_RECAP_QUOTE = 80;
 const length = (text: string) => Array.from(text).length;
 
 /** 마지막 구성(마무리) 섹션 몫으로 따로 남겨 두는 근거 수. 그 섹션이 쓰는 만큼만(많아야 이만큼) 남긴다 */
@@ -454,6 +460,19 @@ function prepareRelationship(v: unknown): unknown {
   return { one_line: str(v.one_line), to_each_other: str(v.to_each_other), inside_jokes: strs(v.inside_jokes), conflict: str(v.conflict) };
 }
 
+/** v4.5 AI 결산 손질: 객체가 아니면 null, 목록이 아니면 빈 목록, 칸이 글이 아니면 빈 글(그 항목만 뒤에서 빠진다) */
+function prepareRecap(v: unknown): unknown {
+  if (!isRecord(v)) return null;
+  const rows = (list: unknown, keys: readonly string[]) =>
+    Array.isArray(list) ? list.filter(isRecord).map((x) => Object.fromEntries(keys.map((k) => [k, str(x[k])]))) : [];
+  return {
+    events: rows(v.events, ["msg_id", "quote", "title", "story"]),
+    lines: rows(v.lines, ["msg_id", "quote", "why"]),
+    awards: rows(v.awards, ["msg_id", "quote", "name", "to", "reason"]),
+    prophecies: rows(v.prophecies, ["who", "text"]),
+  };
+}
+
 /** 케미 온도의 모양(정수 점수 + 글). 범위(0~100)는 validateReport가 본다 */
 const isChemistryShape = (v: unknown): v is Chemistry =>
   isRecord(v) && typeof v.score === "number" && Number.isInteger(v.score) && typeof v.line === "string";
@@ -473,6 +492,7 @@ function prepare(raw: unknown, truncated: boolean): unknown {
   }
   if (!isChemistryShape(obj.chemistry)) obj.chemistry = null;
   obj.relationship = prepareRelationship(obj.relationship);
+  obj.recap = prepareRecap(obj.recap);
   if (Array.isArray(obj.sections)) {
     obj.sections = obj.sections.map((s) =>
       isRecord(s)
@@ -862,6 +882,67 @@ export function validateReport(
       persona.interests.length + persona.values.length + quotes.length === 0;
     return empty ? null : persona;
   };
+  /** v4.5 AI 결산 장면. 결산할 해가 아니거나 남은 것이 없으면 null */
+  const recapOf = (raw: NonNullable<Report["recap"]>): StoredRecap | null => {
+    const year = aiRecapYear(stats);
+    if (year === null) return null;
+    /** 글 한 칸. 비었거나 자리표시자가 있거나 검사에 걸리면 빈 글(그 항목을 뺀다) */
+    const text = (t: string, max: number) => (t.includes("{{") ? "" : line(t.trim(), max));
+    /** 그해에 실제로 오간 말. 너무 짧거나(한 글자 대답) 너무 길면 화면에 크게 띄울 수 없다 */
+    const said = (x: { msg_id: string; quote: string }, prefer: string | null): StoredQuote | null => {
+      const found = x.quote.trim() === "" ? null : verify({ id: "", ...x }, prefer);
+      if (found === null || !found.at.startsWith(`${year}-`)) return null;
+      const quote = found.quote.trim();
+      return length(normalizeQuote(quote)) < PERSONA_QUOTE_MIN || length(quote) > MAX_RECAP_QUOTE ? null : { msg_id: found.msg_id, quote, sender: found.sender, at: found.at };
+    };
+    const seen = new Set<string>();
+    const lose = (reason: "recap_unmatched" | "recap_text"): [] => {
+      drop(reason);
+      return [];
+    };
+    /** 말 하나 + 글 몇 칸으로 된 항목. 같은 메시지를 두 번 쓰지 않는다 */
+    const item = <T extends { msg_id: string; quote: string }, K extends string>(x: T, texts: Record<K, string>): [StoredQuote & Record<K, string>] | [] => {
+      if (Object.values(texts).some((t) => t === "")) return lose("recap_text");
+      const found = said(x, null);
+      if (found === null || seen.has(found.msg_id)) return lose("recap_unmatched");
+      seen.add(found.msg_id);
+      return [{ ...texts, ...found }];
+    };
+    const events = raw.events
+      .flatMap((x) => item(x, { title: text(x.title, RECAP_CHARS.eventTitle), story: text(x.story, RECAP_CHARS.story) }))
+      .slice(0, RECAP_LIMITS.events.keep);
+    seen.clear();
+    const lines = raw.lines.flatMap((x) => item(x, { why: text(x.why, RECAP_CHARS.why) })).slice(0, RECAP_LIMITS.lines.keep);
+
+    const winners = new Set<string>();
+    const awards = raw.awards
+      .flatMap((x): StoredRecap["awards"] => {
+        const to = memberOfAbout(x.to, opts.members);
+        const [name, reason] = [text(x.name, RECAP_CHARS.awardName), text(x.reason, RECAP_CHARS.reason)];
+        if (to === null || !people.includes(to) || winners.has(to) || name === "" || reason === "") return lose("recap_text");
+        winners.add(to);
+        // 상은 인물의 판정이라 근거 말이 안 맞아도 남긴다. 다른 사람의 말이면 붙이지 않는다
+        const proof = said(x, to);
+        if (proof === null || proof.sender !== to) {
+          drop("recap_unmatched");
+          return [{ name, to, reason }];
+        }
+        return [{ name, to, reason, said: proof }];
+      })
+      .slice(0, RECAP_LIMITS.awards);
+
+    const told = new Set<string>();
+    const prophecies = raw.prophecies
+      .flatMap((x): StoredRecap["prophecies"] => {
+        const who = ABOUT_FIXED.has(x.who.trim()) ? "group" : memberOfAbout(x.who, opts.members);
+        const words = text(x.text, RECAP_CHARS.prophecy);
+        if (who === null || told.has(who) || words === "") return lose("recap_text");
+        told.add(who);
+        return [{ who, text: words }];
+      })
+      .slice(0, RECAP_LIMITS.prophecies);
+    return events.length + lines.length + awards.length + prophecies.length === 0 ? null : { year, events, lines, awards, prophecies };
+  };
   const sections: StoredSection[] = judged.map((j) => {
     const closing = isClosing(j);
     const budget = closing ? quotesLeft : quotesLeft - reserveLeft;
@@ -887,7 +968,7 @@ export function validateReport(
   });
 
   // v2.8 케미 온도: null·없음(맡지 않은 응답·예전 출력)은 세지 않고, 모양(prepare가 null로 바꾼 것)·범위가 틀리면 chemistry_invalid
-  const { chemistry: parsedChemistry, relationship: parsedRelationship, ...rest } = report;
+  const { chemistry: parsedChemistry, relationship: parsedRelationship, recap: parsedRecap, ...rest } = report;
   // v2.9 관계 카드: 칸마다 검사하고, 남은 것이 없으면 저장하지 않는다(세지 않는다)
   let relationship: StoredRelationship | null = null;
   if (parsedRelationship) {
@@ -899,6 +980,7 @@ export function validateReport(
     };
     if ([r.one_line, r.to_each_other, r.conflict].some((t) => t !== "") || r.inside_jokes.length > 0) relationship = r;
   }
+  const recap = parsedRecap ? recapOf(parsedRecap) : null;
   const rawChemistry = isRecord(raw) ? raw.chemistry : undefined;
   let chemistry: Chemistry | null = null;
   if (rawChemistry !== null && rawChemistry !== undefined) {
@@ -920,6 +1002,7 @@ export function validateReport(
     ...rest,
     ...(chemistry === null ? {} : { chemistry }),
     ...(relationship === null ? {} : { relationship }),
+    ...(recap === null ? {} : { recap }),
     checks,
     reading_notes: sanitizeNotes(report.reading_notes.map((n) => ({ ...n, note: named(n.note) }))),
     headline: clean(named(report.headline), MAX_CHARS.headline, stats, corpus, opts.members, checks),

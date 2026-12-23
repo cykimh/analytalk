@@ -30,6 +30,8 @@
 - 재미 순위(v4.2): 셈은 `lib/stats/fun.ts`(`stats.fun`, 이름·횟수·날짜만), 고르기·문구는 `lib/recap/fun.ts`. `fun`·`yearOnly`는 화면 전용이라 모델에게 보이지 않는다(`ScreenOnlyStats`). 예전 대화는 방 전체 기간으로 세고 `whole`로 밝힌다. `validate.ts`의 칸 순서는 `computeStats`가 넣는 순서와 같아야 한다(페이로드 해시)
 - 방 유형·떡상 잠수·칼답(v4.4): 방 유형 `lib/recap/room.ts`와 상·하반기 견주기 `lib/recap/swing.ts`는 이미 저장된 통계로 화면에서 세므로 예전 결산에도 나온다. 사람 가리는 칼답은 `stats.fun.pace`(v4.4부터 만든 대화에만, 선택 칸)라서 다시 올려야 나온다. 카톡 파일의 시각은 분 단위라 답장 간격은 중앙값이 아니라 평균으로 초를 어림한다
 - 연말결산만 만들기(v4.3): `POST /api/recaps`(`lib/server/handlers/recaps.ts`)가 이름·횟수·날짜 통계(`lib/recap/only.ts`의 `recapStats`)만 받아 `conversations` 1행을 만든다. AI·원가·월 한도·전역 정지와 상관없고 코드마다 하루 20개. 리포트 행(`episodes`)이 없고 `prompt_version`이 `recap-1`인 행이며 화면에서는 `report.status === "none"`(`NO_REPORT`)이다. 대화에서 나온 말이 든 통계 칸(`topWords`·`nicknames`·`monthKeywords`·`habits`·`unanswered`·`addressTerms`)은 보내지도 받지도 않는다(`validateRecapStats`)
+- AI 결산 장면(v4.5): 리포트 호출 하나(`CALL_PARTS`의 `recap`, 지시 `lib/llm/recapGuide.ts`)가 사건·한마디·상·예언을 더 쓰고 `report.recap`에 저장한다(DB 변경 없음). 앞부분 캐시를 읽어 리포트마다 약 $0.15가 더 든다. 결산 철이고 그해 메시지 300개 이상일 때만 부르고, 실패해도 리포트는 `done`이다. 화면은 `lib/recap/ai.ts`의 `withAi`로 붙이고 결산만 만들기·`/try`에는 없다
+- 결산만 보이는 링크(v4.5, `lib/server/recapLink.ts`·`POST /api/shares/recap`): 공유 토큰을 `SESSION_SECRET`에서 뽑은 키로 잠근 59글자 토큰이다. `loadSharedView`가 풀어 리포트 없이 이름·숫자 통계(`numbersOnly`)만 준다. DB에 남는 것이 없고 원래 링크를 폐기하면 같이 닫힌다. `SESSION_SECRET`을 바꾸면 이 링크들은 열리지 않는다
 - `/try`(v4.0)는 초대 코드 없이 열리고 서버로 아무것도 보내지 않는다. API·DB·AI 호출을 붙이지 않는다
 - 기본 모델은 Sonnet 5.6(v4.5, `DEFAULT_MODEL`). 5.5로 되돌리려면 `ANTHROPIC_MODEL=claude-sonnet-5-5`
 - 되돌리기: Vercel env `ANTHROPIC_MODEL`·`INPUT_TOKEN_BUDGET`·`REPORT_MAX_TOKENS`·`ANTHROPIC_EFFORT`(Config 타입, 재배포 필요). 비우면 기본값(`lib/llm/settings.ts`)

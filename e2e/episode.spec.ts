@@ -142,6 +142,15 @@ function longContent() {
   };
 }
 
+/** v4.5 리포트에 든 AI 결산 장면(1:1, 2026년) */
+const aiRecap = {
+  year: 2026,
+  events: [{ title: "집에서 쉬기 대작전", story: "둘 다 집에서 쉬겠다고 우겼다.", msg_id: "m1", quote: "집에서 쉬는 중", sender: "민지", at: "2026-10-01T20:04:00+09:00" }],
+  lines: [],
+  awards: [{ name: "집이 최고상", to: "민지", reason: "한 해 내내 집을 지켰다." }],
+  prophecies: [{ who: "group", text: "내년에도 집에서 쉰다." }],
+};
+
 /** 공유 API가 처음 만들 때 돌려주는 링크 */
 const SHARE_URL = "http://localhost:3100/s/AAAAAAAAAAAAAAAAAAAAAA";
 
@@ -163,6 +172,8 @@ async function fakeApi(
     v28?: boolean;
     /** v4.0: 연말결산이 있는 통계 */
     recap?: boolean;
+    /** v4.5: AI 결산 장면이 든 리포트(recap과 같이 쓴다) */
+    ai?: boolean;
     /** v3.3: 12명 단톡 통계(표지 이름 칩·부록이 모두 보이는지) */
     big?: boolean;
   } = {},
@@ -204,13 +215,15 @@ async function fakeApi(
         shared: api.shared,
         report: {
           status: api.status,
-          content: hasContent()
-            ? o.long
+          content: !hasContent()
+            ? null
+            : o.ai
+              ? { ...content("집에서 쉬는 중"), recap: aiRecap }
+            : o.long
               ? longContent()
               : o.v28
                 ? v28Content()
-                : content(o.quote ?? "집에서 쉬는 중", o.statText, o.paragraph, o.emptyHeadline)
-            : null,
+                : content(o.quote ?? "집에서 쉬는 중", o.statText, o.paragraph, o.emptyHeadline),
           errorCode: errorCode(),
         },
       },
@@ -988,6 +1001,8 @@ test.describe("AI 리포트", () => {
       await expect(panel(page).getByText("공유했어요")).toBeVisible();
       const shared = await page.evaluate(() => (window as unknown as { __shared?: ShareData[] }).__shared);
       expect(shared).toEqual([{ title: "2026 우리 둘 결산", url: `${SHARE_URL}/recap` }]);
+      // AI 장면이 없는 리포트(v4.5 전)에는 뺄 것이 없다
+      await expect(panel(page).getByRole("checkbox")).toHaveCount(0);
 
       await page.getByRole("complementary", { name: "연말결산" }).getByRole("link", { name: "결산 보기" }).click();
       await expect(page).toHaveURL(`/c/${ID}/recap`);
@@ -1001,6 +1016,46 @@ test.describe("AI 리포트", () => {
       await expect(page.getByRole("button", { name: "결산 링크 보내기" })).toHaveCount(0);
       await page.getByRole("navigation").getByRole("button", { name: "공유" }).click();
       await expect(page.getByRole("dialog").getByRole("button", { name: "연말결산 보내기" })).toBeVisible();
+    });
+
+    test("v4.5 AI 장면 넣기를 끄면 서버가 만든 결산 전용 링크를 보내고, 다시 켜면 원래 링크다. 못 만들면 켜진 채로 알린다", async ({ page, context }) => {
+      await withNativeShare(page);
+      await fakeApi(context, "done", { shared: true, recap: true, ai: true });
+      const posts: unknown[] = [];
+      const sealed = `${SHARE_URL.replace(/A+$/, "b".repeat(59))}/recap`;
+      let status = 503;
+      await context.route("**/api/shares/recap", (route) => {
+        posts.push(route.request().postDataJSON());
+        return route.fulfill(status === 200 ? { json: { url: sealed } } : { status, json: { error: "not_ready" } });
+      });
+      await page.addInitScript(([id, url]) => localStorage.setItem(`analytalk:share:${id}`, url), [ID, SHARE_URL] as const);
+      await page.goto(`/c/${ID}`);
+      const box = panel(page).getByRole("checkbox", { name: "연말결산에 AI 장면 넣기" });
+      await expect(box).toBeChecked();
+      await expect(panel(page)).toContainText("실제 대화 몇 줄이 보여요");
+      await box.click();
+      await expect(panel(page).getByRole("alert")).toBeVisible();
+      await expect(box).toBeChecked();
+
+      status = 200;
+      await box.click();
+      await expect(box).not.toBeChecked();
+      await expect(panel(page)).toContainText("이름과 숫자만 보이고");
+      const send = panel(page).getByRole("button", { name: "연말결산 보내기" });
+      await send.click();
+      await expect(panel(page).getByText("공유했어요")).toBeVisible();
+      await box.click();
+      await expect(box).toBeChecked();
+      await send.click();
+      await expect(panel(page).getByText("공유했어요")).toBeVisible();
+      const shared = await page.evaluate(() => (window as unknown as { __shared?: ShareData[] }).__shared);
+      expect(shared).toEqual([sealed, `${SHARE_URL}/recap`].map((url) => ({ title: "2026 우리 둘 결산", url })));
+      expect(posts).toEqual([1, 2].map(() => ({ id: ID, token: "A".repeat(22) })));
+
+      // 만든 사람의 결산 화면에는 AI 장면이 나온다
+      await page.goto(`/c/${ID}/recap`);
+      await expect(page.locator('[data-scene="events"]')).toContainText("집에서 쉬기 대작전");
+      await expect(page.locator('[data-scene="prophecy"]')).toContainText("AI가 내다본 2027년");
     });
 
     test("v4.0 결산 철이 아니거나 대화가 적으면 연말결산 안내도 [연말결산 보내기]도 없고, 결산 주소는 까닭을 알린다", async ({ page, context }) => {

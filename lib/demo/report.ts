@@ -3,7 +3,7 @@
 // v2.9: 사람마다 페르소나(명대사는 가짜 대화의 실제 줄)와 관계 카드도 넣었다. v3.3: 페르소나마다 별명 칩(title)
 // 숫자는 {{stat:…}}로만 쓰고, 근거와 문단 속 큰따옴표 대사는 가짜 대화에 그대로 있는 말이다(lib/demo/report.test가 검증을 통과하는지 본다).
 // dev 전용 코드(app/dev/preview)에 기대지 않는다. 서버 컴포넌트(/demo)가 쓰면 이 모듈은 서버에서만 돈다
-import type { StoredPersona, StoredReport } from "@/lib/llm/schema";
+import type { StoredPersona, StoredRecap, StoredReport } from "@/lib/llm/schema";
 import type { ChatMessage } from "@/lib/parse/parse";
 import { type ChatStats, computeStats } from "@/lib/stats/compute";
 import { DEMO_NAMES, type DemoName, demoChat } from "./chat";
@@ -44,6 +44,37 @@ const persona = (
   quotes: p.quotes.map((q) => quote(sender, q)),
 });
 
+/** AI 결산 장면(v4.5 /demo/recap). 말은 모두 가짜 대화의 실제 줄이다 */
+const demoRecap: StoredRecap = {
+  year: DEMO_RECAP_YEAR,
+  events: [
+    { title: "새벽 두 시 라면 사건", story: "철수가 새벽에 라면을 끓인다고 알리는 바람에 자려던 영희까지 배가 고파졌다.", ...quote("영희", "나도 먹고 싶어") },
+    { title: "자정 직전 대박 소식", story: "모두가 대박만 외치다가 자세한 얘기는 수아의 내일 점심으로 미뤄졌다.", ...quote("영희", "대박이다 진짜로 어떻게 그런 일이 있지") },
+    { title: "날짜는 누가 정해 사태", story: "주말에 보자는 말에 모두 좋다고 했지만 날짜를 정하겠다는 사람은 없었다.", ...quote("민지", "날짜는 누가 정해?") },
+    { title: "둘만의 아침 달리기", story: "다들 자는 아침에 철수와 수아 둘이서만 뛰고 온 것이 들통났다.", ...quote("철수", "다른 애들은 자겠지") },
+    { title: "저녁 메뉴 무한 회의", story: "저녁 메뉴를 묻는 말 한마디로 시작해 아무거나로 끝났다.", ...quote("민지", "오늘 저녁 뭐 먹을까?") },
+  ],
+  lines: [
+    { why: "모두가 잠든 시간에 가장 당당했던 자기소개다.", ...quote("철수", "새벽 두 시에 라면 끓이는 사람 나야 나") },
+    { why: "이 방의 모든 큰일은 이 한 줄로 미뤄졌다.", ...quote("수아", "내일 점심에 말해 줄게") },
+    { why: "한 해를 닫는 말로 이만한 것이 없었다.", ...quote("민지", "우리 다음 달에도 이렇게 떠들자") },
+  ],
+  awards: [
+    { name: "날짜는 남이 정해상", to: "민지", reason: "약속은 늘 먼저 꺼내고 날짜는 끝까지 남에게 넘겼다.", said: quote("민지", "날짜는 누가 정해?") },
+    { name: "또 시작이다상", to: "영희", reason: "무슨 말이 나와도 긴 웃음부터 보내 방을 살려 냈다.", said: quote("영희", "또 시작이다") },
+    { name: "새벽 라면 대상", to: "철수", reason: "모두 잠든 시간에 물부터 올리고 방에 알렸다.", said: quote("철수", "새벽 두 시에 라면 끓이는 사람 나야 나") },
+    { name: "주말만 기다렸상", to: "지훈", reason: "주말이 다가올 때마다 다 같이 보자는 말을 던졌다.", said: quote("지훈", "주말에 다 같이 보자") },
+    { name: "내일 점심상", to: "수아", reason: "아무리 급한 얘기도 내일 점심으로 예약해 뒀다.", said: quote("수아", "내일 점심에 말해 줄게") },
+  ],
+  prophecies: [
+    { who: "group", text: "저녁 메뉴 회의는 하루도 빠짐없이 열리고, 결론은 여전히 아무거나다." },
+    { who: "민지", text: "드디어 날짜를 직접 정한다. 그리고 그날 본인만 못 온다." },
+    { who: "영희", text: "웃음이 점점 길어져 한 화면에 다 들어가지 않는다." },
+    { who: "철수", text: "새벽 라면을 끊겠다고 선언하고, 그날 새벽에 우동을 끓인다." },
+    { who: "지훈", text: "계획만 짜던 여행을 진짜로 떠나는데 계획표를 두고 온다." },
+  ],
+};
+
 const KEKS = (n: number) => "ㅋ".repeat(n);
 
 export const demoReport: StoredReport = {
@@ -54,6 +85,7 @@ export const demoReport: StoredReport = {
     { range: "05-01~06-30", note: "새벽 라면 사진이 늘어난 초여름" },
     { range: "07-01~08-31", note: "큰일이 터진 밤, 내일로 미룬 얘기들" },
   ],
+  recap: demoRecap,
   headline: "저녁 메뉴로 시작해 새벽 라면으로 끝나는 방에 하는 잔소리",
   dek: "{{stat:longestStreakDays}} 내리 떠든 방이다. 다 지켜봤다. 한 사람씩 할 말이 있다.",
   chemistry: { score: 87, line: "잔소리할 게 이렇게 많은데 하루도 안 빠지고 모인다. 이 정도면 합격이다." },

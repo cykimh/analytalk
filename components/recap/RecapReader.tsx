@@ -8,6 +8,7 @@ import { useDoneAlert } from "@/components/episode/DoneAlert";
 import { blocking, PageFrame, PageState } from "@/components/episode/PageState";
 import { ShareButton } from "@/components/episode/SharePanel";
 import { useConversation } from "@/components/episode/useConversation";
+import { withAi } from "@/lib/recap/ai";
 import { buildRecap } from "@/lib/recap/build";
 import { topPeople } from "@/components/stats/format";
 import { RecapStage } from "./RecapStage";
@@ -17,7 +18,7 @@ export function RecapReader({ id }: { id: string }) {
   const { conversation: c, error, reload } = useConversation(id);
   // 리포트를 쓰는 동안 결산을 보고 있어도 [다 되면 알려 주기]가 된다
   useDoneAlert(id, c?.report.status ?? "");
-  const recap = useMemo(() => (c ? buildRecap(c.stats) : null), [c]);
+  const recap = useMemo(() => (c ? withAi(buildRecap(c.stats), c.report.content) : null), [c]);
   if (!c || blocking(error, true)) return <PageState error={error} onReload={reload} />;
   const page = (
     <PageFrame width="page">

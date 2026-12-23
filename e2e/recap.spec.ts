@@ -46,6 +46,12 @@ test.describe("데모 결산", () => {
     await expect(card(page, "웃음 타율").getByRole("listitem")).toHaveCount(5);
     await expect(card(page, "말 영수증").getByRole("listitem")).toHaveCount(8);
     await expect(card(page, "이색 시상식")).toContainText("갑분싸상");
+    // v4.5 AI가 쓴 카드 넷. 표지가 무엇을 AI가 썼는지 밝힌다
+    await expect(page.getByText("숫자는 코드가 세고, 사건·한마디·상·예언은 AI가 썼어요")).toBeVisible();
+    await expect(card(page, "올해의 사건 TOP 5").getByRole("listitem")).toHaveCount(5);
+    await expect(card(page, "올해의 한마디")).toContainText("새벽 두 시에 라면 끓이는 사람 나야 나");
+    await expect(card(page, "AI가 주는 상").getByRole("listitem")).toHaveCount(5);
+    await expect(card(page, "2026년 예언").getByRole("definition")).toHaveCount(5);
     await expect(page.getByRole("region", { name: "2025 우리 방 결산 한 장 요약" }).getByRole("definition")).toHaveCount(7);
     await expect(page.locator(".tape")).toHaveCount(1);
     expect(sent.filter((u) => /\/api\//.test(u))).toEqual([]);
@@ -60,12 +66,28 @@ test.describe("데모 결산", () => {
     for (const k of [0, 1]) await expect(replies.nth(k).locator("span > i").first()).toBeHidden({ timeout: 8000 });
   });
 
-  test("넘겨 보기: 스물한 장면을 단추·방향키로 넘기고, 화면에 든 장면만 켜진다. Esc로 닫고 다시 재생한다", async ({ page }) => {
+  test("v4.5 AI 장면: 사건·한마디·상(모두에게)·예언이 나오고, 한마디가 뜨면 '쓰는 중' 점이 사라진다", async ({ page }) => {
+    await page.goto("/demo/recap");
+    await expect(deck(page)).toBeFocused();
+    const show = (key: string) => scene(page, key).evaluate((el) => el.parentElement!.scrollTo({ top: (el as HTMLElement).offsetTop, behavior: "instant" }));
+    await show("events");
+    await expect(scene(page, "events")).toContainText("AI가 고른 올해의 사건 TOP 5");
+    await expect(scene(page, "events").getByRole("listitem")).toHaveCount(4);
+    await show("quote");
+    await expect(scene(page, "quote").getByRole("blockquote")).toHaveCount(3);
+    await expect(scene(page, "quote").locator("[aria-hidden]:has(> i)")).toBeHidden({ timeout: 8000 });
+    await expect(scene(page, "prizes").getByRole("listitem")).toHaveCount(3);
+    await expect(scene(page, "prizes2").getByRole("listitem")).toHaveCount(2);
+    await expect(scene(page, "awards")).toHaveCount(0);
+    await expect(scene(page, "prophecy")).toContainText("AI가 내다본 2026년");
+  });
+
+  test("넘겨 보기: 스물다섯 장면을 단추·방향키로 넘기고, 화면에 든 장면만 켜진다. Esc로 닫고 다시 재생한다", async ({ page }) => {
     const sent = recordOutgoing(page);
     await page.goto("/demo/recap");
     await expect(deck(page)).toBeFocused();
     await expect(deck(page).getByRole("heading", { level: 1 })).toHaveText(/^2025 우리 방 결산/);
-    await expect(progress(page)).toHaveAttribute("aria-valuemax", "21");
+    await expect(progress(page)).toHaveAttribute("aria-valuemax", "25");
     await expect(scene(page, "cover")).toHaveAttribute("data-on", "true");
     await expect(page.getByRole("button", { name: "이전 장면" })).toBeDisabled();
 
@@ -318,10 +340,23 @@ test.describe("연말결산만 만들기(초대 코드)", () => {
     expect(meta("og:description")).not.toMatch(/민지|철수|영희/);
     for (const image of [`${path}/opengraph-image`, `${path.replace(/\/recap$/, "")}/opengraph-image`]) expect((await guest.request.get(image)).status()).toBe(200);
 
+    // v4.5 결산만 보이는 링크: 만든 사람만 만들고, 원래 토큰이 들어 있지 않고, 토큰 주소만 열어도 결산이다
+    const token = path.split("/")[2];
+    const ask = { data: { id: page.url().split("/c/")[1], token } };
+    expect((await guest.request.post("/api/shares/recap", ask)).status()).toBe(401);
+    const made = await page.request.post("/api/shares/recap", ask);
+    expect(made.status()).toBe(200);
+    const sealed = new URL(((await made.json()) as { url: string }).url).pathname;
+    expect(sealed).toMatch(/^\/s\/[A-Za-z0-9_-]{59}\/recap$/);
+    expect(sealed).not.toContain(token);
+    await friend.goto(sealed.replace(/\/recap$/, ""));
+    await expect(friend).toHaveURL(new RegExp(`${sealed}$`));
+    await expect(deck(friend, "2026 우리 둘 결산")).toBeFocused();
+
     await panel.getByRole("button", { name: "링크 폐기" }).click();
     await panel.getByRole("button", { name: "정말 폐기" }).click();
     await expect(panel.getByRole("button", { name: "링크 만들기" })).toBeVisible();
-    expect((await guest.request.get(path)).status()).toBe(404);
+    for (const gone of [path, sealed]) expect((await guest.request.get(gone)).status()).toBe(404);
     await guest.close();
   });
 

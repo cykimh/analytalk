@@ -41,6 +41,7 @@ import { legendText, memberCodes, type Payload, readBlock } from "@/lib/payload/
 import { STAT_PATHS } from "@/lib/stats/paths";
 import { type PromptStats, statsForPrompt } from "@/lib/stats/view";
 import { type Concept, type Part, type PartOf, type PickableTone, type Stage, type Tone, TONES, toneLabelFor } from "./concepts";
+import { aiRecapYear, recapGuide } from "./recapGuide";
 import { reportSchema } from "./schema";
 import { type Effort, type ModelSettings, modelSettings } from "./settings";
 import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS, PERSONA_TITLE_MIN } from "./validate";
@@ -101,7 +102,7 @@ import { CLOSING_QUOTE_RESERVE, MAX_CHARS, PERSONA_LIMITS, PERSONA_TITLE_MIN } f
 //   대화를 뒤지게 하는 말(찾는다·대조한다)은 쓰지 않는다(report-33·36: 생각이 길어진다)
 //   실측 뒤 원문 대조: 틀림 34 → 26건, 근거 없음 54 → 23건. 문단마다 장면이 된 대화 줄을 글 앞에 쓰게 해 본 판(출력 칸 하나 추가)은
 //   틀림 38·근거 없음 29건에 원가가 더 들어 뺐다(생성 순서로 막는 길은 여기까지다. 더 줄이려면 쓴 뒤 원문을 다시 보여 주고 고치게 한다)
-export const PROMPT_VERSION = "2026-12-report-45";
+export const PROMPT_VERSION = "2026-12-report-46";
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /**
@@ -312,6 +313,7 @@ JSON 스키마를 따르고 필드를 이 순서로 쓴다.
 - headline: 리포트 제목 한 줄(${MAX_CHARS.headline}자 이하). dek: 한두 문장 소개(${MAX_CHARS.dek}자 이하). 둘 다 컨셉의 목소리로 쓴다.
 - relationship: 마무리를 맡은 응답만 쓴다(맡지 않은 응답은 null). 이 관계를 컨셉 인물의 목소리로 정리한 카드다. one_line은 관계 한 줄(${MAX_CHARS.relationLine}자 이하), to_each_other는 1:1이면 서로에게 어떤 존재인지, 단톡이면 이 방이 멤버들에게 어떤 곳인지(${MAX_CHARS.relationText}자 이하), inside_jokes는 이 방에서 되풀이된 내부 농담·밈 1~${PERSONA_LIMITS.insideJokes}개(각 ${MAX_CHARS.insideJoke}자 이하), conflict는 부딪히는 패턴과 풀리는 방식 한두 문장(${MAX_CHARS.relationText}자 이하)이다.
 - chemistry: 이 방(1:1이면 두 사람)의 케미 온도. score는 컨셉 인물이 0~100 정수로 매긴 점수, line은 그 점수에 대한 인물의 한 줄 판정(${MAX_CHARS.chemistryLine}자 이하, %를 쓰지 않는다)이다. 대화 습관을 재료로 과감하게 매긴다(틀려도 좋다). 지시가 맡긴 응답만 쓰고 맡지 않은 응답은 null.
+- recap: 연말결산 화면에 뜨는 글이다(올해의 사건·올해의 한마디·상·내년 예언). 지시가 [연말결산]을 맡긴 응답만 쓰고, 그 응답은 recap만 채운다. 나머지 응답은 모두 null.
 - 리포트 한 편은 응답 여러 개가 같은 대화를 보고 나눠 쓰고, 화면이 인트로 종합 → 개인별 → 마무리 순서로 붙인다. reading_notes·headline·dek는 지시가 맡긴 응답만 쓰고, 맡지 않은 응답은 빈 배열·빈 글("")로 둔다.
 - sections: 지시가 이번 응답에 맡긴 구성만, 지시의 순서대로 쓴다. 다른 응답이 맡은 구성의 섹션은 쓰지 않는다.
   - persona: about이 참여자인 개인별 섹션에만 쓴다(그 밖의 섹션은 null). 컨셉 인물이 본 그 사람의 프로필이다: title은 컨셉 인물이 그 사람에게 붙이는 별명·감투 하나(${PERSONA_TITLE_MIN}~${MAX_CHARS.personaTitle}자, 예: 소집 반장, 간보기 장인. 화면에 칩으로 보인다. 실제 호칭을 살려도 된다), intro는 한 줄 소개(${MAX_CHARS.personaIntro}자 이하), traits는 communication(말하는 방식)·emotion(감정 표현)·humor(유머)·energy(대화 에너지) 각 한두 문장(${MAX_CHARS.personaTrait}자 이하), interests는 자주 꺼내는 주제 3~${PERSONA_LIMITS.interests}개, values는 가치관 해시태그 3~${PERSONA_LIMITS.values}개(# 없이 띄어 쓰지 않고, 각 ${MAX_CHARS.personaTag}자 이하), quotes는 그 사람이 실제로 보낸 메시지 하나의 본문을 글자 그대로 잘라 온 명대사 3~${PERSONA_LIMITS.quotes}개(msg_id는 근거와 같은 규칙, 원문과 안 맞거나 다른 사람의 말이면 빠진다), hidden은 대화 속에서 보인 숨겨진 면모 한두 문장(${MAX_CHARS.personaHidden}자 이하), tip은 이 사람과 대화할 때 팁 한 문장(${MAX_CHARS.personaTip}자 이하)이다.
@@ -829,9 +831,10 @@ export function reportParts(p: Payload): { intro: Part[]; people: Part; others: 
 
 /**
  * 나눠 쓰는 호출의 몫: ① 인트로 ② 개인별(v3.15: 사람 2명씩 people, people_2 … people_6) ③ 마무리. 이 순서로 섹션을 붙인다.
+ * v4.5: 결산 철의 대화면 ④ recap(연말결산 화면의 AI 장면)이 하나 더 붙는다. 섹션을 쓰지 않아 callPlans의 분량·인용 몫에는 들지 않는다.
  * 예전 저장 리포트의 checks.calls에는 people_rest(v2.5~v3.2의 두 번째 개인별 호출)가 있을 수 있다(문자열 기록일 뿐 읽는 곳은 없다)
  */
-export const CALL_PARTS = ["intro", "people", "people_2", "people_3", "people_4", "people_5", "people_6", "outro"] as const;
+export const CALL_PARTS = ["intro", "people", "people_2", "people_3", "people_4", "people_5", "people_6", "outro", "recap"] as const;
 export type CallPart = (typeof CALL_PARTS)[number];
 /** 개인별 호출인지(예전 기록의 people_rest도) */
 export const isPeoplePart = (part: string): boolean => part === "people" || part.startsWith("people_");
@@ -875,11 +878,36 @@ export function quoteShares(sections: number[], vol: Pick<Volume, "quotes" | "qu
 
 const comma = (n: number) => n.toLocaleString("en-US");
 
+const guideOf = (p: Payload) => (loveCouple(p) ? LOVE_COUPLE_GUIDE : TONE_GUIDES[p.tone]) as ToneGuide<Tone>;
+/** 그 컨셉의 인물 한 줄(인물·판정·예시·시점·욕 세기·숫자 규칙). 모든 호출이 같은 줄을 받는다 */
+function toneLine(p: Payload): string {
+  const guide = guideOf(p);
+  const examples = guide.examples.map((e) => `"${e}"`).join(" / ");
+  return `${toneLabelFor(p.tone, p.concept)}. ${guide.persona} ${guide.judge} 예: ${examples} ${loveCouple(p) ? SOFT_COMMON_LOVE_COUPLE : (SOFT_COMMON[p.tone] ?? TONE_COMMON)} ${SWEAR[p.tone]} ${TONE_NUMBERS} ${EXAMPLE_NOTE}`;
+}
+
+/** v4.5 결산 응답의 지시. 말투 인물은 리포트와 같고, 구성·분량 대신 recapGuide를 받는다 */
+function recapInstruction(p: Payload, year: number): string {
+  return [
+    `말투: ${toneLabelFor(p.tone, p.concept)}`,
+    toneLine(p),
+    "",
+    `방: ${KIND_LABEL[p.kind]} · 참여자 ${p.members.length}명(<members>의 범례)`,
+    periodLine(p),
+    CONCEPT_MATERIAL[p.concept],
+    "",
+    ...recapGuide(year, speakerCount(p), isPair(p)),
+    "",
+    `이번 응답: [연말결산]의 recap만 쓴다. sections·reading_notes는 빈 배열, headline·dek는 빈 글(""), chemistry·relationship은 null로 둔다.`,
+  ].join("\n");
+}
+/** 이 페이로드로 AI 결산 장면을 만들 해. 결산 철이 아니거나 재료가 적으면 null(결산 응답이 없다) */
+export const recapCallYear = (p: Payload): number | null => (volumeTier(p.msgSent) === "small" ? null : aiRecapYear(p.stats));
+
 /** 지시. 첫 줄(말투: 라벨)이 테스트 훅이고 둘째 줄이 그 컨셉의 인물이다. 참여자 이름은 싣지 않는다(데이터 블록의 범례에 있고, 기호로 가리킨다) */
 function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at: number): string {
   const label = toneLabelFor(p.tone, p.concept);
-  const guide = (loveCouple(p) ? LOVE_COUPLE_GUIDE : TONE_GUIDES[p.tone]) as ToneGuide<Tone>;
-  const examples = guide.examples.map((e) => `"${e}"`).join(" / ");
+  const guide = guideOf(p);
   const tier = volumeTier(p.msgSent);
   const vol = VOLUMES[tier];
   const order = peopleOrder(p);
@@ -955,7 +983,7 @@ function reportInstruction(p: Payload, stats: PromptStats, plans: CallPlan[], at
         ];
   return [
     `말투: ${label}`,
-    `${label}. ${guide.persona} ${guide.judge} 예: ${examples} ${loveCouple(p) ? SOFT_COMMON_LOVE_COUPLE : (SOFT_COMMON[p.tone] ?? TONE_COMMON)} ${SWEAR[p.tone]} ${TONE_NUMBERS} ${EXAMPLE_NOTE}`,
+    toneLine(p),
     "",
     `방: ${KIND_LABEL[p.kind]} · 참여자 ${p.members.length}명(<members>의 범례)`,
     periodLine(p),
@@ -1011,7 +1039,7 @@ export interface ReportCall {
 export const TONE_EFFORT: Partial<Record<PickableTone, Effort>> = { roast: "low", spicy: "low" };
 
 /**
- * 리포트 요청들(v2.5, v3.3, v3.15): ① 인트로 → ② 개인별(사람 2명씩 많아야 여섯) → ③ 마무리 순서. model·max_tokens·effort는 s(기본은 env의 modelSettings)에서.
+ * 리포트 요청들(v2.5, v3.3, v3.15): ① 인트로 → ② 개인별(사람 2명씩 많아야 여섯) → ③ 마무리 순서, 결산 철이면 ④ recap(v4.5). model·max_tokens·effort는 s(기본은 env의 modelSettings)에서.
  * 호출끼리 system·데이터 블록(cache_control)·thinking·output_config·betas가 같고 마지막 지시만 다르다(캐시 앞부분이 같아야 읽는다).
  * <stats>에는 모델용 요약(statsForPrompt)을 넣는다. 자리표시자 해석(validateReport)은 전체 p.stats를 쓴다
  */
@@ -1021,26 +1049,31 @@ export function buildRequests(p: Payload, s: ModelSettings = modelSettings()): R
   const anchors = p.anchors === "" ? "" : `<anchors>${p.anchors}</anchors>`;
   const data = `<members>${legendText(p.members)}</members><stats>${JSON.stringify(stats)}</stats>${anchors}<conversation>${p.transcript}</conversation>`;
   const plans = callPlans(p);
-  return plans.map((plan, at) => {
-    const isPeople = isPeoplePart(plan.part);
-    return {
-      part: plan.part,
-      // others 섹션은 그 밖의 멤버를 맡은 호출(마지막 개인별 호출)만 쓴다. 다른 개인별 호출이 쓴 others 섹션은 합칠 때 뺀다
-      stages: isPeople ? (plan.others.length > 0 ? ["people", "others"] : ["people"]) : [plan.part === "intro" ? "intro" : "outro"],
-      people: plan.persons.map((i) => p.members[i]),
-      others: plan.others.map((i) => p.members[i]),
-      req: {
-        model: s.model,
-        max_tokens: s.maxTokens,
-        thinking: { type: "adaptive" },
-        output_config: { effort: TONE_EFFORT[p.tone] ?? s.effort, format: OUTPUT_FORMAT },
-        betas: [FALLBACK_BETA],
-        fallbacks: "default",
-        system: SYSTEM_PROMPT,
-        messages: requestMessages(data, reportInstruction(p, stats, plans, at), INSTRUCTION_ROLE),
-      },
-    };
+  const request = (instruction: string): BetaMessageStreamParams => ({
+    model: s.model,
+    max_tokens: s.maxTokens,
+    thinking: { type: "adaptive" },
+    output_config: { effort: TONE_EFFORT[p.tone] ?? s.effort, format: OUTPUT_FORMAT },
+    betas: [FALLBACK_BETA],
+    fallbacks: "default",
+    system: SYSTEM_PROMPT,
+    messages: requestMessages(data, instruction, INSTRUCTION_ROLE),
   });
+  const year = recapCallYear(p);
+  return [
+    ...plans.map((plan, at): ReportCall => {
+      const isPeople = isPeoplePart(plan.part);
+      return {
+        part: plan.part,
+        // others 섹션은 그 밖의 멤버를 맡은 호출(마지막 개인별 호출)만 쓴다. 다른 개인별 호출이 쓴 others 섹션은 합칠 때 뺀다
+        stages: isPeople ? (plan.others.length > 0 ? ["people", "others"] : ["people"]) : [plan.part === "intro" ? "intro" : "outro"],
+        people: plan.persons.map((i) => p.members[i]),
+        others: plan.others.map((i) => p.members[i]),
+        req: request(reportInstruction(p, stats, plans, at)),
+      };
+    }),
+    ...(year === null ? [] : [{ part: "recap" as const, stages: [], people: [], others: [], req: request(recapInstruction(p, year)) }]),
+  ];
 }
 
 /** 입력 토큰을 셀 요청: 지시가 가장 긴 호출(데이터 블록은 모두 같다). 입력 예산 검사(countTokens)와 측정 스크립트가 쓴다 */

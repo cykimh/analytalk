@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import nextConfig from "@/next.config";
-import { harness, makePayload, request } from "@/test/generation";
+import { harness, makeGroupPayload, makePayload, request } from "@/test/generation";
 import { handleCreateConversation } from "./conversations";
-import { handleCreateShare, handleRevokeShare, loadSharedView } from "./shares";
+import { buildRecap } from "@/lib/recap/build";
+import { openRecapToken, sealRecapToken } from "@/lib/server/recapLink";
+import { handleCreateShare, handleRecapLink, handleRevokeShare, loadSharedView } from "./shares";
 
 async function created() {
   const h = await harness();
@@ -180,6 +182,62 @@ describe("공유 화면 읽기(loadSharedView)", () => {
     const { h, token } = await shared();
     const view = await loadSharedView(h.repo, token);
     expect(Object.keys(view!).sort()).toEqual(["concept", "displayNames", "recapOnly", "report", "stats", "tone"]);
+  });
+});
+
+describe("결산만 보이는 링크(v4.5, POST /api/shares/recap)", () => {
+  const link = (cookie: string | null, body: unknown) => request("POST", "/api/shares/recap", cookie, body);
+  /** 결산 철의 다섯 명 단톡을 공유하고 결산만 보이는 링크까지 만든다 */
+  async function sealed() {
+    const h = await harness();
+    const res = await handleCreateConversation(request("POST", "/api/conversations", h.cookie, makeGroupPayload()), h.deps);
+    await h.settle();
+    const id = (res.body as { id: string }).id;
+    const share = await handleCreateShare(post(h.cookie, { id }), h.deps);
+    const token = tokenOf((share.body as { url: string }).url);
+    const made = await handleRecapLink(link(h.cookie, { id, token }), h.deps);
+    /** 운영에서는 만들 때와 열 때 같은 SESSION_SECRET을 쓴다 */
+    const open = (t: string) => loadSharedView(h.repo, t, h.deps.secrets.session);
+    return { h, id, token, made, open, closed: /\/s\/([^/]+)\/recap$/.exec((made.body as { url: string }).url)![1] };
+  }
+
+  it("열면 리포트 없이 이름·숫자만 있고, 결산은 원래 링크와 같다", async () => {
+    const { token, made, closed, open } = await sealed();
+    expect(made).toMatchObject({ status: 200, headers: { "cache-control": "no-store" } });
+    const [full, only] = [(await open(token))!, (await open(closed))!];
+    expect(full.report).not.toBeNull();
+    expect(only).toMatchObject({ report: null, recapOnly: true });
+    expect(buildRecap(only.stats)).toEqual(buildRecap(full.stats));
+    expect(buildRecap(only.stats)).not.toBeNull();
+    for (const key of ["habits", "unanswered", "topWords", "nicknames", "monthKeywords"]) expect(only.stats).not.toHaveProperty(key);
+    expect(only.stats.addressTerms).toEqual({});
+    // 원래 토큰은 주소에도 데이터에도 없다
+    expect(closed).not.toContain(token);
+    expect(JSON.stringify(only)).not.toContain(token);
+  });
+
+  it("고친 토큰·다른 비밀값이면 열리지 않고, 원래 링크를 폐기하면 같이 사라진다", async () => {
+    const { h, id, token, closed, open } = await sealed();
+    expect(await open(closed)).not.toBeNull();
+    const flipped = closed[20] === "A" ? "B" : "A";
+    expect(await open(closed.slice(0, 20) + flipped + closed.slice(21))).toBeNull();
+    expect(await loadSharedView(h.repo, closed, "another-secret")).toBeNull();
+    expect(await loadSharedView(h.repo, closed, "")).toBeNull();
+    expect(openRecapToken(sealRecapToken(token, "k")!, "k")).toBe(token);
+    expect(sealRecapToken(token, "")).toBeNull();
+    await handleRevokeShare(del(h.cookie, { id }), h.deps);
+    expect(await open(closed)).toBeNull();
+  });
+
+  it("지금 공유 중인 자기 대화의 토큰일 때만 만든다", async () => {
+    const { h, id, token } = await sealed();
+    expect((await handleRecapLink(link(null, { id, token }), h.deps)).status).toBe(401);
+    expect((await handleRecapLink(link(h.otherCookie, { id, token }), h.deps)).status).toBe(404);
+    expect((await handleRecapLink(link(h.cookie, { id, token: "x".repeat(22) }), h.deps)).status).toBe(409);
+    expect((await handleRecapLink(link(h.cookie, { id, token: "short" }), h.deps)).status).toBe(400);
+    expect((await handleRecapLink(link(h.cookie, { id, token }), { ...h.deps, secrets: { session: h.deps.secrets.session, turnstile: undefined } })).status).toBe(200);
+    await handleRevokeShare(del(h.cookie, { id }), h.deps);
+    expect((await handleRecapLink(link(h.cookie, { id, token }), h.deps)).status).toBe(409);
   });
 });
 

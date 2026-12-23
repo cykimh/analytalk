@@ -48,6 +48,7 @@ const report = (sections: Section[], extra: Partial<Report> = {}): Report => ({
   dek: "사흘 동안의 흐름",
   chemistry: null,
   relationship: null,
+  recap: null,
   sections,
   ...extra,
 });

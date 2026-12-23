@@ -12,7 +12,7 @@ import { isBanned } from "@/lib/payload/banned";
 /** transcript에 한 줄이라도 쓴 범례 기호 */
 const readCodes = (p: Payload) => readBlock(p.transcript).flatMap((l) => (l.type === "message" ? [l.code] : []));
 import {
-  buildRequests,
+  buildRequests as allRequests,
   type CallPart,
   countRequest,
   DEADLINE_ESTIMATE,
@@ -40,6 +40,9 @@ import {
   volumeTier,
 } from "./prompt";
 import { DEFAULT_REPORT_MAX_TOKENS, modelSettings } from "./settings";
+
+/** 리포트를 나눠 쓰는 호출들. 결산 철이면 붙는 연말결산 호출(v4.5)은 섹션·분량이 없어 recap.test.ts가 따로 본다 */
+const buildRequests = (...a: Parameters<typeof allRequests>) => allRequests(...a).filter((c) => c.part !== "recap");
 
 /** KST 벽시계 → UTC epoch ms */
 const kst = (d: number, h: number, mi: number) => Date.UTC(2026, 9, d, h, mi) - 9 * 3_600_000;
@@ -507,7 +510,7 @@ describe("buildRequest", () => {
   });
 
   it("PROMPT_VERSION", () => {
-    expect(PROMPT_VERSION).toBe("2026-12-report-45");
+    expect(PROMPT_VERSION).toBe("2026-12-report-46");
   });
 
   it("기본값(호출마다): Sonnet 5.6, max_tokens 32000, effort medium, adaptive thinking, 서버 측 fallback, 데이터 블록에 cache_control(ephemeral)", () => {
@@ -1435,8 +1438,8 @@ describe("buildRequest", () => {
       required: string[];
     };
     // v2.8: 케미 온도는 섹션 앞(끊긴 응답에서도 남게), 모두 required다
-    // v2.9: 관계 카드도 섹션 앞, 페르소나는 사람 섹션 끝
-    const top = ["safety", "declined_topics", "reading_notes", "headline", "dek", "chemistry", "relationship", "sections"];
+    // v2.9: 관계 카드도 섹션 앞, 페르소나는 사람 섹션 끝. v4.5: AI 결산도 섹션 앞
+    const top = ["safety", "declined_topics", "reading_notes", "headline", "dek", "chemistry", "relationship", "recap", "sections"];
     expect(Object.keys(schema.properties)).toEqual(top);
     expect(schema.required).toEqual(top);
     const section = schema.properties.sections.items!.properties;

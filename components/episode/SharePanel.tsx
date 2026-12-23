@@ -8,6 +8,7 @@
 // 상태·동작(useShareLink)과 버튼 묶음(ShareControls)은 두 곳이 같이 쓴다
 // v3.17: 리포트로 퀴즈를 낼 수 있으면 [퀴즈 보내기]가 같은 링크 뒤 /quiz('누가 한 말일까?')를 공유 시트로 보낸다(없으면 복사)
 // v4.3: AI 리포트 없이 결산만 만든 대화는 링크 자체가 /recap이다(제목도 결산 제목). 연재·말투·인용 이야기는 나오지 않는다
+// v4.5: AI가 쓴 장면이 있는 결산은 [연말결산 보내기] 앞에서 그 장면을 뺄 수 있다. 빼면 이름·숫자만 보이는 다른 링크를 보낸다(lib/server/recapLink)
 // v4.0: 연말결산을 낼 수 있는 대화(10월~이듬해 2월)면 [연말결산 보내기]가 같은 링크 뒤 /recap을 보낸다(없으면 복사)
 import { useMemo, useRef, useState } from "react";
 import { Highlight } from "@/components/scrap/Highlight";
@@ -15,6 +16,7 @@ import { Paper } from "@/components/scrap/Paper";
 import { Button } from "@/components/ui/button";
 import {
   copyLink,
+  createRecapLink,
   createShare,
   forgetShareUrl,
   recallShareUrl,
@@ -39,6 +41,8 @@ const SHARE_TEXT = {
   revoked: "링크를 폐기했어요. 이전 링크는 이제 열리지 않아요.",
   conflict: "다른 곳에서 바뀌었어요. 다시 시도해 주세요",
   generic: "처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+  aiOn: "사건·한마디·상·예언에 실제 대화 몇 줄이 보여요.",
+  aiOff: "[연말결산 보내기]로 보낸 링크에는 이름과 숫자만 보이고, 거기서 리포트로 넘어갈 수 없어요.",
   shared: "공유했어요.",
   copied: "링크를 복사했어요. 카톡 대화방에 붙여 넣어 주세요.",
   // 링크를 만든 요청을 기다리는 사이 사용자 활성화가 끊기면(Safari 등) 자동 복사가 막힌다. 버튼을 다시 누르면 된다
@@ -66,14 +70,14 @@ function useShareLink(id: string, c: ConversationView, onChanged: () => Promise<
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  /** AI 장면을 뺀 결산 링크(v4.5). null이면 넣어서 보낸다 */
+  const [numbersLink, setNumbersLink] = useState<string | null>(null);
   /** 다시 그리기 전의 두 번째 탭도 막는다(동시 요청은 409가 된다) */
   const inFlight = useRef(false);
 
   const recapOnly = c.report.status === NO_REPORT;
-  const recapName = useMemo(() => {
-    const r = buildRecap(c.stats);
-    return r && recapTitle(r.year, c.concept);
-  }, [c.stats, c.concept]);
+  const recapYear = useMemo(() => buildRecap(c.stats)?.year ?? null, [c.stats]);
+  const recapName = recapYear === null ? null : recapTitle(recapYear, c.concept);
   const title = recapOnly && recapName ? recapName : `${SERIES_TITLE[c.concept]} · ${toneLabel(c.tone, c.concept)}`;
   /** 보낼 주소. 결산만 만든 대화는 결산 화면을 바로 연다 */
   const toSend = (base: string) => (recapOnly ? `${base.replace(/\/+$/, "")}/recap` : base);
@@ -126,6 +130,7 @@ function useShareLink(id: string, c: ConversationView, onChanged: () => Promise<
     if (!r.ok && r.status !== 404) return failure(r.status);
     forgetShareUrl(id);
     setUrl(null);
+    setNumbersLink(null);
     await onChanged();
     return r.ok ? { text: SHARE_TEXT.revoked, error: false } : null;
   }
@@ -134,15 +139,29 @@ function useShareLink(id: string, c: ConversationView, onChanged: () => Promise<
   const hasQuiz = useMemo(() => (c.report.content ? buildQuiz(c.report.content, c.stats).length > 0 : false), [c.report.content, c.stats]);
   const quizLink = link && hasQuiz ? `${link.replace(/\/+$/, "")}/quiz` : null;
 
-  // 연말결산 링크(v4.0): 공유 링크 뒤 /recap. 결산만 만든 대화는 위 링크가 이미 결산이라 따로 없다
-  const recapLink = link && recapName && !recapOnly ? `${link.replace(/\/+$/, "")}/recap` : null;
+  // 연말결산 링크(v4.0): 공유 링크 뒤 /recap. 결산만 만든 대화는 위 링크가 이미 결산이라 따로 없다.
+  // v4.5: AI 장면을 뺐으면 서버가 만들어 준 결산 전용 링크. 스위치를 끌 때 미리 받아 둔다(보낼 때 받으면 공유 시트가 막힌다)
+  const recapLink = link && recapName && !recapOnly ? (numbersLink ?? `${link.replace(/\/+$/, "")}/recap`) : null;
+  const aiScenes = recapLink !== null && recapYear !== null && c.report.content?.recap?.year === recapYear;
+
+  /** AI 장면 넣기·빼기. 끄기는 결산 전용 링크를 받은 다음에만 꺼진 것으로 보인다 */
+  async function toggleAi(): Promise<Notice> {
+    if (numbersLink !== null || !url) {
+      setNumbersLink(null);
+      return null;
+    }
+    const r = await createRecapLink(id, url);
+    if (!r.ok) return failure(r.status);
+    setNumbersLink(r.url);
+    return null;
+  }
 
   const send = async () => (link ? RESULT_NOTICE[await shareOrCopy(link, title)] : null);
   const sendQuiz = async () => (quizLink ? RESULT_NOTICE[await shareOrCopy(quizLink, `누가 한 말일까? · ${title}`)] : null);
   const sendRecap = async () => (recapLink && recapName ? RESULT_NOTICE[await shareOrCopy(recapLink, recapName)] : null);
   const copy = async () => (link ? RESULT_NOTICE[await copyLink(link)] : null);
 
-  return { shared: c.shared, visible, link, quizLink, recapLink, canShare, busy, asking, setAsking, notice, run, submit, revoke, send, copy, sendQuiz, sendRecap };
+  return { shared: c.shared, visible, link, quizLink, recapLink, aiScenes, aiOn: numbersLink === null, toggleAi, canShare, busy, asking, setAsking, notice, run, submit, revoke, send, copy, sendQuiz, sendRecap };
 }
 
 /** [링크 만들기] 또는 링크 + [링크 공유](공유 시트, v3.6 사용자: "카톡으로 보내기"에서 바꿈)·[링크 복사] + [링크 폐기](한 번 더 묻는다) + 결과 한 줄 */
@@ -178,6 +197,15 @@ function ShareControls({ share: s }: { share: ShareLink }) {
                   </Button>
                 )}
               </div>
+              {s.aiScenes && (
+                <div>
+                  <label className="inline-flex min-h-11 cursor-pointer items-center gap-2.5 text-base">
+                    <input type="checkbox" className="size-5 accent-ink" checked={s.aiOn} disabled={s.busy} onChange={() => s.run(s.toggleAi)} />
+                    연말결산에 AI 장면 넣기
+                  </label>
+                  <p className="text-base text-muted-foreground">{s.aiOn ? SHARE_TEXT.aiOn : SHARE_TEXT.aiOff}</p>
+                </div>
+              )}
             </div>
           ) : (
             <p className="text-base">{SHARE_TEXT.otherDevice}</p>

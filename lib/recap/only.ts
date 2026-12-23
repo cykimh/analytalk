@@ -7,24 +7,27 @@ import { type ChatStats, computeStats, yearOnlyOf } from "@/lib/stats/compute";
 import { buildRecap } from "./build";
 
 /**
- * 결산만 저장할 통계. 결산 철이 아니거나 그해 메시지·사람이 모자라면 null.
- * 이 통계로 만든 결산(buildRecap)은 전체 통계로 만든 것과 같다. 여러 해가 든 대화는 그해만 센 통계(yearOnly)도 싣는다
+ * 결산 화면이 쓰는 이름·횟수·날짜만 남긴다. 대화에서 나온 말이 든 칸은 빼고, 달마다의 값은 그해 사람별 메시지 수만 둔다.
+ * 이 통계로 만든 결산(buildRecap)은 전체 통계로 만든 것과 같다
  */
+export function numbersOnly(all: ChatStats, year: number): ChatStats {
+  const stats: ChatStats = { ...all, addressTerms: {}, crossed: [] };
+  for (const key of ["habits", "unanswered", "topWords", "nicknames", "monthKeywords"] as const) delete stats[key];
+  stats.monthly = Object.fromEntries(
+    Object.entries(all.monthly)
+      .filter(([month]) => month.startsWith(`${year}-`))
+      .map(([month, m]) => [month, { count: m.count, replyMedianMs: {}, replyP75Ms: {}, questionRate: {}, avgLen: {} }]),
+  );
+  return stats;
+}
+
+/** 결산만 저장할 통계. 결산 철이 아니거나 그해 메시지·사람이 모자라면 null. 여러 해가 든 대화는 그해만 센 통계(yearOnly)도 싣는다 */
 export function recapStats(messages: ChatMessage[], hiddenNames: readonly string[]): ChatStats | null {
   const all = computeStats(messages, { hiddenNames });
   const recap = buildRecap(all);
   if (!recap) return null;
   const { year } = recap;
-  const inYear = (day: string) => day.startsWith(`${year}-`);
-
-  const stats: ChatStats = { ...all, addressTerms: {}, crossed: [] };
-  for (const key of ["habits", "unanswered", "topWords", "nicknames", "monthKeywords"] as const) delete stats[key];
-  // 결산은 그해 달마다 사람별 메시지 수만 본다
-  stats.monthly = Object.fromEntries(
-    Object.entries(all.monthly)
-      .filter(([month]) => inYear(month))
-      .map(([month, m]) => [month, { count: m.count, replyMedianMs: {}, replyP75Ms: {}, questionRate: {}, avgLen: {} }]),
-  );
-  if (Object.keys(all.dailyCounts).every(inYear)) return stats;
+  const stats = numbersOnly(all, year);
+  if (Object.keys(all.dailyCounts).every((day) => day.startsWith(`${year}-`))) return stats;
   return { ...stats, yearOnly: yearOnlyOf(computeStats(filterYear(messages, year), { hiddenNames }), year) };
 }

@@ -10,6 +10,7 @@
 //   진 쪽도 쓴 돈이라 usage·원가에 더한다(끊긴 쪽 출력은 max_tokens 상한으로 센다). 측정(report-43 주책 11명): 개인별 4개 중 2개가 글 0자로 마감
 // 합치기: 호출마다 구조를 보고(끊긴 것은 완결 섹션만 살려) ①→②→③ 순서로 섹션을 붙이고 한 번 검증한다(인용 몫·마무리 몫·삭제율이 리포트 단위다).
 //   어느 호출이든 safety면 safety. 실패한 호출의 몫은 빠지고 partial이다. 다른 호출 몫의 섹션(다른 자리의 구성, 다른 개인별 호출이 맡은 사람)은 뺀다.
+//   v4.5: ④ recap(연말결산의 AI 장면)은 리포트의 몫이 아니다. 실패하거나 끊겨도 리포트는 partial이 되지 않고 결산에서 그 장면만 없다(checks.calls에 남는다).
 //   headline·dek·reading_notes·chemistry(v2.8 케미 온도)는 ①의 것, relationship(v2.9 관계 카드)은 ③의 것이다. usage는 호출마다 더하고 원가는 호출마다 계산해 더한다(원장 한 행 = 실행 한 번).
 // 출력 원문·대화 내용은 로그에 남기지 않는다.
 import "server-only";
@@ -245,17 +246,19 @@ export function spentOf(results: CallResult[]): { usage: Usage | null; cost: num
  * 오류 코드는 한도 오류가 있으면 limit, 아니면 ok가 아닌 첫 호출의 코드. 모든 시작한 호출이 거절했으면 refused
  */
 export function mergeReportCalls(payload: Payload, results: CallResult[]): MergedReport {
-  const pieces = results.map(pieceOf);
+  const all = results.map(pieceOf);
+  const recapPiece = all.find((x) => x.call.part === "recap");
+  const pieces = all.filter((x) => x !== recapPiece);
   const started = pieces.filter((x) => x.r !== null && x.r.startedStream);
-  const limitHit = pieces.find((x) => x.r?.kind === "error" && (x.r.error === "spend_limit" || x.r.error === "credit_exhausted"));
+  const limitHit = all.find((x) => x.r?.kind === "error" && (x.r.error === "spend_limit" || x.r.error === "credit_exhausted"));
   const base = {
     ...spentOf(results),
     limit: limitHit ? (limitHit.r!.error as "spend_limit" | "credit_exhausted") : null,
     stopReason: (started.find((x) => x.r!.stopReason !== "end_turn") ?? started[0])?.r!.stopReason ?? null,
   };
   const kindOf = (bad: Piece | undefined) => (bad ? (bad.code === "empty" ? "ok" : (bad.r?.kind ?? "not_started")) : "ok");
-  if (pieces.some((x) => x.code === "safety")) {
-    return { ...base, kind: kindOf(pieces.find((x) => x.code !== "ok")), status: "safety", content: null, errorCode: null, raw: null };
+  if (all.some((x) => x.code === "safety")) {
+    return { ...base, kind: kindOf(all.find((x) => x.code !== "ok")), status: "safety", content: null, errorCode: null, raw: null };
   }
 
   // 다른 몫의 섹션을 뺀다: 다른 자리의 구성(모르는 키는 둔다), 다른 개인별 호출이 맡은 사람, 앞 호출이 이미 쓴 사람.
@@ -297,7 +300,7 @@ export function mergeReportCalls(payload: Payload, results: CallResult[]): Merge
   });
   const notOk = pieces.find((x) => x.code !== "ok");
   const common = { ...base, kind: kindOf(notOk) };
-  const calls = Object.fromEntries(pieces.map((x) => [x.call.part, x.code]));
+  const calls: Record<string, string> = Object.fromEntries(pieces.map((x) => [x.call.part, x.code]));
   const codeFor = (fallback: string) => (limitHit ? "limit" : notOk && notOk.code !== "not_started" && notOk.code !== "empty" ? notOk.code : fallback);
   const intro = pieces.find((x) => x.call.part === "intro")?.report ?? null;
   const outro = pieces.find((x) => x.call.part === "outro")?.report ?? null;
@@ -322,6 +325,7 @@ export function mergeReportCalls(payload: Payload, results: CallResult[]): Merge
     chemistry: intro?.chemistry ?? null,
     // v2.9: 관계 카드는 ③이 맡는다. 페르소나는 개인별 응답의 사람 섹션에 붙어 온다
     relationship: outro?.relationship ?? null,
+    recap: recapPiece?.report?.recap ?? null,
     sections,
   };
   const v = validateReport(raw, payloadIndex(payload), payload.stats, {
@@ -331,6 +335,7 @@ export function mergeReportCalls(payload: Payload, results: CallResult[]): Merge
   });
   // 합친 raw의 safety는 none이라 safety가 나오지 않는다. 섹션이 다 지워지면 failed
   if (v.status !== "done" && v.status !== "partial") return { ...common, status: "failed", content: null, errorCode: codeFor("invalid_output"), raw };
+  if (recapPiece) calls.recap = recapPiece.code === "ok" && !v.content!.recap ? "empty" : recapPiece.code;
   const content: StoredReport = { ...v.content!, checks: { ...v.dropped.checks, calls, off_stage: offStage } };
   return { ...common, status: v.status, content, errorCode: null, raw };
 }

@@ -280,6 +280,8 @@ export function stageJson(part: CallPart, over: Record<string, unknown> = {}) {
       return reportJson({ ...blank, sections: [personSection("철수"), personSection("민지")], ...over });
     case "outro":
       return reportJson({ ...blank, sections: [section("nag_last", "마지막 한마디")], ...over });
+    case "recap":
+      return reportJson({ ...blank, sections: [], recap: { events: [], lines: [], awards: [], prophecies: [] }, ...over });
   }
 }
 
@@ -288,6 +290,7 @@ export function partFromInstruction(body: StreamCall["body"]): CallPart {
   const last = instructionOf(body).split("\n").at(-1) ?? "";
   if (last.startsWith("이번 응답: [1.")) return "intro";
   if (last.startsWith("이번 응답: [3.")) return "outro";
+  if (last.startsWith("이번 응답: [연말결산]")) return "recap";
   return "people";
 }
 
