@@ -952,7 +952,8 @@
   animation: typing 0.5s ease-in-out 1.3s infinite alternate, typed 0.01s linear var(--base) forwards;
 }
 @keyframes typing { from { opacity: 0.35; } to { opacity: 1; } }
-@keyframes typed { to { visibility: hidden; } }
+/* from도 적는다: 끝 값만 적으면 진행률이 1에 조금 못 미쳐 점이 남는 때가 있다 */
+@keyframes typed { from, to { visibility: hidden; } }
 .paces > * {
   background: rgb(255 255 255 / 0.4);
 }

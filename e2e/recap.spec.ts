@@ -51,6 +51,15 @@ test.describe("데모 결산", () => {
     expect(sent.filter((u) => /\/api\//.test(u))).toEqual([]);
   });
 
+  test("사람 가리는 칼답: 답장이 뜨면 '쓰는 중' 점 셋이 사라진다", async ({ page }) => {
+    await page.goto("/demo/recap");
+    await expect(deck(page)).toBeFocused();
+    await scene(page, "pace").evaluate((el) => el.parentElement!.scrollTo({ top: (el as HTMLElement).offsetTop, behavior: "instant" }));
+    const replies = scene(page, "pace").getByRole("list").first().getByRole("listitem");
+    await expect(replies).toHaveCount(2);
+    for (const k of [0, 1]) await expect(replies.nth(k).locator("span > i").first()).toBeHidden({ timeout: 8000 });
+  });
+
   test("넘겨 보기: 스물한 장면을 단추·방향키로 넘기고, 화면에 든 장면만 켜진다. Esc로 닫고 다시 재생한다", async ({ page }) => {
     const sent = recordOutgoing(page);
     await page.goto("/demo/recap");
